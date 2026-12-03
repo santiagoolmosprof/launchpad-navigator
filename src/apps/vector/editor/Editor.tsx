@@ -91,6 +91,7 @@ export default function Editor() {
         if (k === "d") return run(A.duplicateSel);
         if (k === "a") return run(e.shiftKey ? A.deselect : A.selectAll);
         if (k === "s") return run(f.save);
+        if (k === "o" && e.shiftKey) return run(() => void A.outlineText());
         if (k === "o") return run(f.open);
         if (k === "n" && e.altKey) return run(f.newDoc);
         if (k === "e" && e.altKey) return run(f.exportDlg);

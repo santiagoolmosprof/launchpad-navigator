@@ -103,7 +103,7 @@ export function buildMenus(f: FileCmds, { ui, sel, past, fut, clip }: MenuState)
         "-",
         { label: "Convertir forma en trazado", run: A.convertToPath, disabled: none },
         { label: "Contornear trazo", run: () => void A.outlineStroke(), disabled: none },
-        { label: "Crear contornos de texto", disabled: true, why: "Todavía no disponible." },
+        { label: "Crear contornos de texto", sc: `Shift+${mod}O`, run: () => void A.outlineText(), disabled: none },
         "-",
         {
           sub: "Buscatrazos",

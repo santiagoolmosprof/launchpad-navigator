@@ -516,3 +516,41 @@ export async function outlineStroke() {
   if (out.length) ed().select(out);
   if (dashed) ed().notify("Los trazos discontinuos se contornean como si fueran continuos.");
 }
+
+/** Objeto › Crear contornos de texto: cada texto pasa a ser un trazado editable con su mismo estilo. */
+export async function outlineText() {
+  if (!need()) return;
+  const { doc } = ed();
+  const ids = styledSelection().filter((id) => find(doc, id)?.node.type === "text");
+  if (!ids.length) return ed().notify("Selecciona uno o más textos.", "error");
+  const { textToSubs } = await import("./textOutline");
+  const results = new Map<string, SubPath[]>();
+  const notes = new Set<string>();
+  try {
+    for (const id of ids) {
+      const n = find(doc, id)!.node;
+      if (n.type !== "text") continue;
+      const r = await textToSubs(n);
+      results.set(id, r.subs);
+      r.notes.forEach((t) => notes.add(t));
+    }
+  } catch (e) {
+    return ed().notify(`No se pudieron cargar las fuentes: ${(e as Error).message}`, "error");
+  }
+  const out: string[] = [];
+  ed().commit("Crear contornos de texto", (d) => {
+    for (const [id, subs] of results) {
+      const f = find(d as Doc, id);
+      if (!f || f.node.type !== "text" || !subs.length) continue;
+      const n = f.node;
+      const path: PathNode = {
+        id: uid("p"), type: "path", name: n.name, visible: n.visible, locked: false, opacity: n.opacity, m: [...n.m] as Mat,
+        subs, fillRule: "nonzero", style: deepClone(n.style),
+      };
+      f.parent[f.index] = path;
+      out.push(path.id);
+    }
+  });
+  if (out.length) ed().select(out);
+  if (notes.size) ed().notify([...notes].join(" "));
+}
