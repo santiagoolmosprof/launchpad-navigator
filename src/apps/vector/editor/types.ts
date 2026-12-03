@@ -22,7 +22,14 @@ export type Style = {
 export type Pt = { x: number; y: number; hix: number; hiy: number; hox: number; hoy: number; smooth?: boolean };
 export type SubPath = { closed: boolean; pts: Pt[] };
 
-type Base = { id: string; name: string; visible: boolean; locked: boolean; m: Mat; opacity: number };
+export type Blend =
+  | "normal" | "multiply" | "screen" | "overlay" | "darken" | "lighten" | "color-dodge" | "color-burn"
+  | "hard-light" | "soft-light" | "difference" | "exclusion" | "hue" | "saturation" | "color" | "luminosity";
+export type Shadow = { x: number; y: number; blur: number; color: string; opacity: number };
+/** Efectos no destructivos: se dibujan con filtros SVG y no cambian la geometría. */
+export type Effects = { shadow?: Shadow; blur?: number };
+
+type Base = { id: string; name: string; visible: boolean; locked: boolean; m: Mat; opacity: number; blend?: Blend; fx?: Effects };
 
 export type RectNode = Base & { type: "rect"; w: number; h: number; rx: number; style: Style };
 export type EllipseNode = Base & { type: "ellipse"; w: number; h: number; style: Style };

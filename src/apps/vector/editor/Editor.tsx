@@ -4,7 +4,7 @@ import { ControlBar, MenuBar, StatusBar, type FileCmds } from "./Bars";
 import { Canvas } from "./Canvas";
 import { Dialogs } from "./Dialogs";
 import { autosave, download, exportPDF, exportSVGString, importSVG, loadAutosave, safeName, validateDoc } from "./io";
-import { uid } from "./ops";
+import { uid, walk } from "./ops";
 import { RightPanels } from "./Panels";
 import { blankDoc, sampleDoc } from "./sample";
 import { installClipboard } from "./clipboard";
@@ -67,7 +67,9 @@ export default function Editor() {
       ed().notify("Creando PDF…");
       try {
         download(await exportPDF(d), `${safeName(d.name)}.pdf`);
-        ed().notify("PDF exportado. Las fuentes web se sustituyen por fuentes estándar del PDF.");
+        let fx = false;
+        walk(ed().doc, (n) => { if (n.fx || (n.blend && n.blend !== "normal")) fx = true; });
+        ed().notify(`PDF exportado. Las fuentes web se sustituyen por fuentes estándar del PDF.${fx ? " Las sombras, desenfoques y modos de fusión no se incluyen en el PDF (usa PNG o SVG)." : ""}`);
       } catch (err) { ed().notify(`No se pudo crear el PDF: ${(err as Error).message}`, "error"); }
     },
     loadSample: () => { ed().loadDoc(sampleDoc()); setTimeout(A.fitArtboard, 30); },

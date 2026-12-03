@@ -12,7 +12,7 @@ import { matRotation, mul } from "./geom";
 import { find, moveNodeTo, selectionBounds } from "./ops";
 import { ed, useEd } from "./store";
 import { paintCss, useActiveStyle } from "./Toolbar";
-import type { Doc, Node, Paint, Stop, TextNode } from "./types";
+import type { Blend, Doc, Node, Paint, Shadow, Stop, TextNode } from "./types";
 import { isStyled } from "./types";
 import { Circle as CircleIcon, Component, Hexagon, Image as ImageIcon, Spline, Square, Star as StarIcon, Type as TypeIcon } from "lucide-react";
 import { SymbolsPanel } from "./SymbolsPanel";
@@ -193,6 +193,51 @@ export function ColorPanel() {
 }
 
 /* ---------------- Stroke ---------------- */
+const BLENDS: [Blend, string][] = [
+  ["normal", "Normal"], ["multiply", "Multiplicar"], ["screen", "Trama"], ["overlay", "Superponer"], ["darken", "Oscurecer"],
+  ["lighten", "Aclarar"], ["color-dodge", "Sobreexponer color"], ["color-burn", "Subexponer color"], ["hard-light", "Luz fuerte"],
+  ["soft-light", "Luz suave"], ["difference", "Diferencia"], ["exclusion", "Exclusión"], ["hue", "Tono"], ["saturation", "Saturación"],
+  ["color", "Color"], ["luminosity", "Luminosidad"],
+];
+const DEFAULT_SHADOW = { x: 4, y: 6, blur: 10, color: "#000000", opacity: 0.35 };
+
+/** Panel Apariencia: modo de fusión, sombra paralela y desenfoque de la selección. */
+export function EffectsPanel() {
+  const doc = useEd((s) => s.doc);
+  const sel = useEd((s) => s.selection);
+  const n = sel.length ? find(doc, sel[0])?.node : null;
+  if (!n) return null;
+  const sh = n.fx?.shadow;
+  const setFx = (label: string, fn: (fx: NonNullable<Node["fx"]>) => void) =>
+    updateNodes((x) => { x.fx = { ...(x.fx ?? {}) }; fn(x.fx); if (!x.fx.shadow && !x.fx.blur) delete x.fx; }, label);
+  const setSh = (p: Partial<Shadow>) => setFx("Sombra", (fx) => { fx.shadow = { ...(fx.shadow ?? DEFAULT_SHADOW), ...p }; });
+  return (
+    <Section id="effects" title="Apariencia">
+      <div className="space-y-1.5 text-[11px]">
+        <label className="flex items-center gap-2"><span className="vs-muted w-14">Fusión</span>
+          <select className="vs-select flex-1" aria-label="Modo de fusión" value={n.blend ?? "normal"} onChange={(e) => updateNodes((x) => { const v = e.target.value as Blend; if (v === "normal") delete x.blend; else x.blend = v; }, "Modo de fusión")}>
+            {BLENDS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </select>
+        </label>
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={!!sh} onChange={(e) => setFx(e.target.checked ? "Añadir sombra" : "Quitar sombra", (fx) => { if (e.target.checked) fx.shadow = { ...DEFAULT_SHADOW }; else delete fx.shadow; })} />
+          Sombra paralela
+        </label>
+        {sh && (
+          <div className="grid grid-cols-2 gap-1.5 pl-5">
+            <Num label="X" value={sh.x} step={1} onChange={(v) => setSh({ x: v })} width={84} />
+            <Num label="Y" value={sh.y} step={1} onChange={(v) => setSh({ y: v })} width={84} />
+            <Num label="Desenf." value={sh.blur} min={0} step={1} onChange={(v) => setSh({ blur: v })} width={84} />
+            <Num label="Opac" value={Math.round(sh.opacity * 100)} min={0} max={100} suffix="%" onChange={(v) => setSh({ opacity: v / 100 })} width={84} />
+            <div className="col-span-2"><HexInput value={sh.color} onChange={(v) => setSh({ color: v })} /></div>
+          </div>
+        )}
+        <Num label="Desenfoque" value={n.fx?.blur ?? 0} min={0} max={200} step={0.5} suffix="pt" width={150} onChange={(v) => setFx("Desenfoque", (fx) => { if (v > 0) fx.blur = v; else delete fx.blur; })} />
+      </div>
+    </Section>
+  );
+}
+
 export function StrokePanel() {
   const st = useActiveStyle();
   return (
@@ -460,6 +505,7 @@ export function RightPanels({ className = "" }: { className?: string }) {
       <SymbolsPanel />
       <ColorPanel />
       <StrokePanel />
+      <EffectsPanel />
       <GradientPanel />
       <AlignPanel />
       <PathfinderPanel />

@@ -22,7 +22,7 @@ type Gesture =
   | { k: "marquee"; start: XY; add: boolean }
   | { k: "shape"; start: XY }
   | { k: "pen"; start: XY }
-  | { k: "pencil"; pts: XY[] }
+  | { k: "pencil"; pts: XY[]; pr: number[] }
   | { k: "anchor"; start: XY; id: string }
   | { k: "handle"; id: string; sub: number; idx: number; which: "in" | "out" }
   | { k: "grad"; id: string; which: "a" | "b" }
@@ -34,6 +34,9 @@ type Gesture =
   | { k: "sb"; picked: number[]; remove: boolean };
 
 type Cands = { xs: number[]; ys: number[] };
+
+/** Presión del lápiz (0–1). El ratón y el dedo no la tienen: cuentan como presión completa. */
+const pressureOf = (e: PointerEvent) => (e.pointerType === "pen" ? (e.pressure > 0 ? e.pressure : 0.5) : 1);
 
 const HANDLES = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
 const TOOL_CURSOR: Record<string, string> = {
@@ -360,7 +363,7 @@ export function Canvas() {
         return;
       }
       case "pencil": case "brush": case "eraser": case "knife":
-        g.current = { k: "pencil", pts: [w] };
+        g.current = { k: "pencil", pts: [w], pr: [pressureOf(e.nativeEvent)] };
         setPencil([w]);
         return;
       case "text": {
@@ -549,10 +552,13 @@ export function Canvas() {
         });
         return;
       }
-      case "pencil":
-        gg.pts.push(w);
+      case "pencil": {
+        // Con Apple Pencil llegan muchos más puntos agrupados: se usan todos para un trazo fino.
+        const evs = (e.nativeEvent.getCoalescedEvents?.() ?? []) as PointerEvent[];
+        for (const ce of evs.length ? evs : [e.nativeEvent]) { gg.pts.push(toWorld(ce.clientX, ce.clientY)); gg.pr.push(pressureOf(ce)); }
         setPencil([...gg.pts]);
         return;
+      }
       case "sb": {
         if (!sb) return;
         const i = regionAt(sb.regions, w.x, w.y);
@@ -743,6 +749,19 @@ export function Canvas() {
         setPencil([]);
         if (tool === "eraser") return void eraseAlong(pts);
         if (tool === "knife") return void knifeAlong(pts);
+        const tp = st.toolParams;
+        if (tool === "brush" && tp.brushMode === "variable") {
+          const ds = st.defaultStyle;
+          const fill = ds.stroke.type === "none" ? (ds.fill.type === "none" ? { type: "solid" as const, color: "#1b1b1b" } : ds.fill) : ds.stroke;
+          const { brushOutline } = await import("./brushOps");
+          const subs = await brushOutline(pts.map((q, i) => ({ ...q, p: gg.pr[i] ?? 1 })), tp.brushSize, tp.brushTaper, 0.5 / st.view.zoom);
+          if (!subs.length) return;
+          insertNode({
+            id: uid("p"), type: "path", name: "Pincelada", visible: true, locked: false, opacity: 1, m: [1, 0, 0, 1, 0, 0], fillRule: "nonzero", subs,
+            style: { ...ds, fill, stroke: { type: "none" }, strokeWidth: 0, dash: [] },
+          }, "Pincel");
+          return;
+        }
         if (pts.length < 2) return;
         const sub = await simplifyPoints(pts, st.toolParams.smooth / st.view.zoom);
         const ds = st.defaultStyle;

@@ -92,8 +92,33 @@ export function primitive(n: Node, extra: Record<string, unknown>, ctx: RenderCt
   }
 }
 
-export function ArtNode({ node: n, ctx, locked }: { node: Node; ctx: RenderCtx; locked?: boolean }) {
+/** Modo de fusión y efectos (sombra, desenfoque) envuelven al objeto en un grupo con filtro. */
+export function ArtNode(props: { node: Node; ctx: RenderCtx; locked?: boolean }) {
+  const n = props.node;
   if (!n.visible) return null;
+  const inner = <ArtNodeBody {...props} />;
+  if (props.ctx.outline) return inner;
+  const sh = n.fx?.shadow;
+  const blur = n.fx?.blur ?? 0;
+  const blend = n.blend && n.blend !== "normal" ? n.blend : undefined;
+  if (!sh && !blur && !blend) return inner;
+  const fid = `fx-${n.id}`;
+  return (
+    <g style={blend ? { mixBlendMode: blend } : undefined} filter={sh || blur ? `url(#${fid})` : undefined}>
+      {(sh || blur > 0) && (
+        <defs>
+          <filter id={fid} x="-50%" y="-50%" width="200%" height="200%" colorInterpolationFilters="sRGB">
+            {blur > 0 && <feGaussianBlur in="SourceGraphic" stdDeviation={blur} result="b" />}
+            {sh && <feDropShadow in={blur > 0 ? "b" : "SourceGraphic"} dx={sh.x} dy={sh.y} stdDeviation={sh.blur / 2} floodColor={sh.color} floodOpacity={sh.opacity} />}
+          </filter>
+        </defs>
+      )}
+      {inner}
+    </g>
+  );
+}
+
+function ArtNodeBody({ node: n, ctx, locked }: { node: Node; ctx: RenderCtx; locked?: boolean }) {
   const isLocked = locked || n.locked;
   const common: Record<string, unknown> = {
     transform: matStr(n.m),

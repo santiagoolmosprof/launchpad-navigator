@@ -67,7 +67,13 @@ export function ControlBar() {
   if (tool === "polygon") body = <Num label="Lados" value={tp.sides} min={3} max={64} precision={0} width={90} onChange={(v) => setTP({ sides: Math.round(v) })} />;
   else if (tool === "star") body = <><Num label="Puntas" value={tp.points} min={3} max={64} precision={0} width={90} onChange={(v) => setTP({ points: Math.round(v) })} /><Num label="Interior" value={Math.round(tp.inner * 100)} min={1} max={100} suffix="%" width={100} onChange={(v) => setTP({ inner: v / 100 })} /></>;
   else if (tool === "rrect") body = <Num label="Radio" value={tp.radius} min={0} width={90} onChange={(v) => setTP({ radius: v })} />;
-  else if (tool === "brush" || tool === "pencil") body = <>{tool === "brush" && <Num label="Grosor" value={tp.brushSize} min={0.5} width={90} onChange={(v) => setTP({ brushSize: v })} />}<Num label="Suavizado" value={tp.smooth} min={0.2} max={20} step={0.5} width={110} onChange={(v) => setTP({ smooth: v })} /></>;
+  else if (tool === "brush" || tool === "pencil") body = <>{tool === "brush" && <>
+    <Num label="Grosor" value={tp.brushSize} min={0.5} width={90} onChange={(v) => setTP({ brushSize: v })} />
+    <span className="flex items-center gap-1 text-[11px]">
+      {(["variable", "uniform"] as const).map((m) => <button key={m} className={`vs-seg ${tp.brushMode === m ? "is-active" : ""}`} title={m === "variable" ? "Forma rellena: el grosor sigue la presión del lápiz y se afina en los extremos" : "Trazo de grosor fijo, editable como trazo"} onClick={() => setTP({ brushMode: m })}>{m === "variable" ? "Variable" : "Uniforme"}</button>)}
+    </span>
+    {tp.brushMode === "variable" && <Num label="Afinar" value={Math.round(tp.brushTaper * 100)} min={0} max={100} suffix="%" width={100} onChange={(v) => setTP({ brushTaper: v / 100 })} />}
+  </>}<Num label="Suavizado" value={tp.smooth} min={0.2} max={20} step={0.5} width={110} onChange={(v) => setTP({ smooth: v })} /></>;
   else if (tool === "eraser") body = <><Num label="Tamaño" value={tp.eraserSize} min={1} max={500} width={100} onChange={(v) => setTP({ eraserSize: v })} /><span className="vs-muted">Borra de la selección o, sin selección, de todo lo que toques · [ ] cambia el tamaño</span></>;
   else if (tool === "shapebuilder") body = <span className="vs-muted">{sel.length < 2 ? "Selecciona dos o más formas cerradas superpuestas" : "Arrastra por varias zonas para unirlas · Alt+clic o Alt+arrastrar para eliminarlas"}</span>;
   else if (tool === "scissors") body = <span className="vs-muted">Clic en el contorno de una forma o trazado para abrirlo o partirlo en dos</span>;
