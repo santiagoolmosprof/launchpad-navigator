@@ -32,7 +32,7 @@ function applyTo(n: Node, s: StyleDef) {
   if (n.type === "text" && s.text) Object.assign(n, s.text);
 }
 
-export function saveStyle() {
+function saveStyle() {
   const { doc, selection } = ed();
   const n = selection.length ? find(doc, selection[0])?.node : null;
   const cap = n ? captureStyle(n) : null;
@@ -40,7 +40,7 @@ export function saveStyle() {
   const name = `${cap.text ? "Texto" : "Estilo"} ${(doc.styles?.length ?? 0) + 1}`;
   ed().commit("Guardar estilo", (d) => { (d.styles ??= []).push({ id: uid("st"), name, ...cap } as StyleDef); });
 }
-export function applyStyle(id: string) {
+function applyStyle(id: string) {
   const { doc, selection } = ed();
   const s = doc.styles?.find((x) => x.id === id);
   if (!s) return;
