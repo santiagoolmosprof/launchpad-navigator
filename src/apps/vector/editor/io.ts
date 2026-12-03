@@ -328,8 +328,17 @@ export async function importSVG(text: string): Promise<{ node: Node | null; warn
   }
 }
 
-/** PDF vectorial: una página por mesa de trabajo, con el mismo SVG que se exporta. */
-export async function exportPDF(doc: Doc) {
+export type PdfOpts = { bleed?: number; marks?: boolean };
+const MARK_LEN = 14, MARK_GAP = 4;
+
+/**
+ * PDF vectorial: una página por mesa de trabajo, con el mismo SVG que se exporta.
+ * Para imprenta: `bleed` (pt) incluye lo que sobresale de la mesa y `marks` añade marcas de corte.
+ */
+export async function exportPDF(doc: Doc, opts: PdfOpts = {}) {
+  const bleed = Math.max(0, opts.bleed ?? 0);
+  const slug = opts.marks ? MARK_LEN + MARK_GAP + 4 : 0;
+  const off = bleed + slug;
   const [{ jsPDF }, { svg2pdf }] = await Promise.all([import("jspdf"), import("svg2pdf.js")]);
   let pdf: InstanceType<typeof jsPDF> | null = null;
   const host = document.createElement("div");
@@ -337,12 +346,28 @@ export async function exportPDF(doc: Doc) {
   document.body.appendChild(host);
   try {
     for (const ab of doc.artboards) {
-      const orient = ab.w >= ab.h ? "landscape" : "portrait";
-      if (!pdf) pdf = new jsPDF({ unit: "pt", format: [ab.w, ab.h], orientation: orient });
-      else pdf.addPage([ab.w, ab.h], orient);
-      host.innerHTML = (await exportSVGString(doc, ab)).replace(/^<\?xml[^>]*>\s*/, "");
+      const pw = ab.w + off * 2, ph = ab.h + off * 2;
+      const orient = pw >= ph ? "landscape" : "portrait";
+      if (!pdf) pdf = new jsPDF({ unit: "pt", format: [pw, ph], orientation: orient });
+      else pdf.addPage([pw, ph], orient);
+      const area = { ...ab, x: ab.x - bleed, y: ab.y - bleed, w: ab.w + bleed * 2, h: ab.h + bleed * 2 };
+      host.innerHTML = (await exportSVGString(doc, area)).replace(/^<\?xml[^>]*>\s*/, "");
       const el = host.querySelector("svg")!;
-      await svg2pdf(el, pdf, { x: 0, y: 0, width: ab.w, height: ab.h });
+      await svg2pdf(el, pdf, { x: slug, y: slug, width: area.w, height: area.h });
+      if (opts.marks) {
+        // Marcas de corte en las esquinas de la mesa, fuera de la zona de sangrado.
+        pdf.setDrawColor(0, 0, 0);
+        pdf.setLineWidth(0.25);
+        const x0 = off, y0 = off, x1 = off + ab.w, y1 = off + ab.h;
+        const d = bleed + MARK_GAP;
+        for (const [x, y, sx, sy] of [[x0, y0, -1, -1], [x1, y0, 1, -1], [x0, y1, -1, 1], [x1, y1, 1, 1]] as const) {
+          pdf.line(x + sx * d, y, x + sx * (d + MARK_LEN), y);
+          pdf.line(x, y + sy * d, x, y + sy * (d + MARK_LEN));
+        }
+        pdf.setFontSize(6);
+        pdf.setTextColor(0, 0, 0);
+        pdf.text(`${doc.name} · ${ab.name} · ${Math.round(ab.w)}×${Math.round(ab.h)} pt${bleed ? ` · sangrado ${(bleed / 72 * 25.4).toFixed(1)} mm` : ""}`, off, Math.max(6, slug - 6));
+      }
     }
     return pdf!.output("blob");
   } finally {

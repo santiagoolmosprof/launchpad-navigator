@@ -72,6 +72,10 @@ export type Layer = { id: string; name: string; visible: boolean; locked: boolea
 export type Artboard = { id: string; name: string; x: number; y: number; w: number; h: number };
 export type Guide = { id: string; axis: "x" | "y"; pos: number };
 
+/** Estilo guardado: apariencia reutilizable (relleno, trazo, opacidad, efectos y, si viene de un texto, tipografía). */
+export type TextStyle = Pick<TextNode, "font" | "size" | "weight" | "italic" | "lineHeight" | "tracking">;
+export type StyleDef = { id: string; name: string; style: Style; opacity: number; blend?: Blend; fx?: Effects; text?: TextStyle };
+
 export type Doc = {
   version: 1;
   /** Identificador estable del documento (recientes y archivo enlazado). */
@@ -84,6 +88,7 @@ export type Doc = {
   swatches: string[];
   guides: Guide[];
   symbols?: SymbolDef[];
+  styles?: StyleDef[];
 };
 
 export type Rect = { x: number; y: number; w: number; h: number };

@@ -93,6 +93,7 @@ export function Canvas() {
   const [sbHover, setSbHover] = useState(-1);
   const [sbPick, setSbPick] = useState<{ picked: number[]; remove: boolean } | null>(null);
   const pointers = useRef(new Map<number, XY>());
+  const tap = useRef<{ t: number; max: number; moved: boolean; start: Map<number, XY> } | null>(null);
   const pinch = useRef<{ d: number; z: number; cx: number; cy: number; px: number; py: number } | null>(null);
 
   useLayoutEffect(() => {
@@ -237,6 +238,13 @@ export function Canvas() {
     const el = vpRef.current!;
     el.setPointerCapture(e.pointerId);
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (e.pointerType === "touch") {
+      // Toque con dos dedos = deshacer, con tres = rehacer (como en Linearity Curve y Procreate).
+      const n = pointers.current.size;
+      if (n === 1) tap.current = { t: Date.now(), max: 1, moved: false, start: new Map([[e.pointerId, { x: e.clientX, y: e.clientY }]]) };
+      else if (tap.current) { tap.current.max = Math.max(tap.current.max, n); tap.current.start.set(e.pointerId, { x: e.clientX, y: e.clientY }); }
+    }
+    if (pointers.current.size > 2) return;
     if (pointers.current.size === 2) {
       // start pinch, cancel others
       if (g.current && g.current.k !== "pan") ed().cancelGesture();
@@ -438,6 +446,9 @@ export function Canvas() {
 
   const onMove = (e: RPE<HTMLDivElement>) => {
     if (pointers.current.has(e.pointerId)) pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const tp0 = tap.current?.start.get(e.pointerId);
+    if (tp0 && Math.hypot(e.clientX - tp0.x, e.clientY - tp0.y) > 12) tap.current!.moved = true;
+    if (pointers.current.size > 2) return;
     if (pinch.current && pointers.current.size === 2) {
       const [a, b] = [...pointers.current.values()];
       const p = pinch.current;
@@ -570,7 +581,15 @@ export function Canvas() {
       case "pencil": {
         // Con Apple Pencil llegan muchos más puntos agrupados: se usan todos para un trazo fino.
         const evs = (e.nativeEvent.getCoalescedEvents?.() ?? []) as PointerEvent[];
-        for (const ce of evs.length ? evs : [e.nativeEvent]) { gg.pts.push(toWorld(ce.clientX, ce.clientY)); gg.pr.push(pressureOf(ce)); }
+        // Estabilizador: cada punto avanza solo una parte hacia el puntero (como una cuerda), y se filtra el temblor.
+        const stab = tool === "pencil" || tool === "brush" ? st.toolParams.stabilizer : 0;
+        const a = 1 / (1 + stab * 0.9);
+        for (const ce of evs.length ? evs : [e.nativeEvent]) {
+          const raw = toWorld(ce.clientX, ce.clientY);
+          const last = gg.pts[gg.pts.length - 1];
+          gg.pts.push(stab ? { x: last.x + (raw.x - last.x) * a, y: last.y + (raw.y - last.y) * a } : raw);
+          gg.pr.push(pressureOf(ce));
+        }
         setPencil([...gg.pts]);
         return;
       }
@@ -641,6 +660,17 @@ export function Canvas() {
 
   const onUp = async (e: RPE<HTMLDivElement>) => {
     pointers.current.delete(e.pointerId);
+    if (tap.current && pointers.current.size === 0) {
+      const t = tap.current;
+      tap.current = null;
+      if (t.max >= 2 && !t.moved && Date.now() - t.t < 350) {
+        pinch.current = null;
+        if (t.max === 2) ed().undo(); else ed().redo();
+        ed().notify(t.max === 2 ? "Deshacer" : "Rehacer");
+        return;
+      }
+    }
+    if (pointers.current.size >= 2) return;
     if (pinch.current) {
       if (pointers.current.size < 2) pinch.current = null;
       return;

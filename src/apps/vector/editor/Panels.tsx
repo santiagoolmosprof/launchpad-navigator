@@ -17,6 +17,7 @@ import type { Blend, Doc, Node, Paint, Shadow, Stop, TextNode } from "./types";
 import { isStyled } from "./types";
 import { Circle as CircleIcon, Component, Hexagon, Image as ImageIcon, Spline, Square, Star as StarIcon, Type as TypeIcon } from "lucide-react";
 import { SymbolsPanel } from "./SymbolsPanel";
+import { StylesPanel } from "./StylesPanel";
 
 const TYPE_ICONS = { rect: Square, ellipse: CircleIcon, polygon: Hexagon, star: StarIcon, path: Spline, text: TypeIcon, image: ImageIcon, symbol: Component } as const;
 import { HexInput, IconBtn, Num, Section, hexToRgb, rgbToHex } from "./ui";
@@ -563,6 +564,7 @@ export function RightPanels({ className = "" }: { className?: string }) {
     <aside className={`vs-panels ${className}`} aria-label="Paneles">
       <PropertiesPanel />
       <LayersPanel />
+      <StylesPanel />
       <SymbolsPanel />
       <ColorPanel />
       <StrokePanel />

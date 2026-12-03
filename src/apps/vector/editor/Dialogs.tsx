@@ -2,7 +2,7 @@ import { Fragment, useEffect, useState } from "react";
 import { listRecents, openRecent, removeRecent, type Recent } from "./files";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { fitArtboard } from "./actions";
-import { download, exportPNG, exportSVGString, safeName } from "./io";
+import { download, exportPDF, exportPNG, exportSVGString, safeName } from "./io";
 import { blankDoc } from "./sample";
 import { ed, useEd } from "./store";
 import { Num } from "./ui";
@@ -68,7 +68,9 @@ function RecentDlg({ close }: { close: () => void }) {
 function ExportDlg({ close }: { close: () => void }) {
   const doc = useEd((s) => s.doc);
   const [ab, setAb] = useState(doc.activeArtboard);
-  const [fmt, setFmt] = useState<"svg" | "png">("png");
+  const [fmt, setFmt] = useState<"svg" | "png" | "pdf">("png");
+  const [bleedMm, setBleedMm] = useState(3);
+  const [marks, setMarks] = useState(true);
   const [scale, setScale] = useState(2);
   const [transparent, setTransparent] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -77,6 +79,12 @@ function ExportDlg({ close }: { close: () => void }) {
     setBusy(true);
     try {
       const base = `${safeName(doc.name)}-${safeName(a.name)}`;
+      if (fmt === "pdf") {
+        download(await exportPDF(doc, { bleed: (bleedMm / 25.4) * 72, marks }), `${safeName(doc.name)}${marks || bleedMm ? "-imprenta" : ""}.pdf`);
+        ed().notify("PDF exportado (todas las mesas). Las fuentes web se sustituyen por fuentes estándar y los efectos no se incluyen.");
+        close();
+        return;
+      }
       if (fmt === "svg") download(new Blob([await exportSVGString(doc, a, transparent ? null : "#ffffff")], { type: "image/svg+xml" }), `${base}.svg`);
       else download(await exportPNG(doc, a, scale, transparent ? null : "#ffffff"), `${base}@${scale}x.png`);
       ed().notify("Exportación completada.");
@@ -91,9 +99,19 @@ function ExportDlg({ close }: { close: () => void }) {
       <div className="flex gap-1">
         <button className={`vs-seg ${fmt === "png" ? "is-active" : ""}`} onClick={() => setFmt("png")}>PNG</button>
         <button className={`vs-seg ${fmt === "svg" ? "is-active" : ""}`} onClick={() => setFmt("svg")}>SVG</button>
+        <button className={`vs-seg ${fmt === "pdf" ? "is-active" : ""}`} onClick={() => setFmt("pdf")}>PDF para imprenta</button>
       </div>
+      {fmt === "pdf" && (
+        <div className="space-y-2">
+          <div className="flex items-center gap-2">
+            <Num label="Sangrado" value={bleedMm} min={0} max={20} step={0.5} suffix="mm" width={130} onChange={setBleedMm} />
+            <label className="vs-check"><input type="checkbox" checked={marks} onChange={(e) => setMarks(e.target.checked)} /> Marcas de corte</label>
+          </div>
+          <p className="vs-muted text-[10px]">Una página por mesa de trabajo. El sangrado incluye lo que sobresale de la mesa (3 mm es lo habitual); deja que el fondo pase del borde. Color en RGB: si la imprenta pide CMYK, conviértelo en su programa de preimpresión.</p>
+        </div>
+      )}
       {fmt === "png" && <div className="flex items-center gap-2"><Num label="Escala" value={scale} min={0.1} max={8} step={0.5} width={100} suffix="×" onChange={setScale} /><span className="vs-muted">{Math.round(a.w * scale)}×{Math.round(a.h * scale)} px (máx. 8192)</span></div>}
-      <label className="vs-check"><input type="checkbox" checked={transparent} onChange={(e) => setTransparent(e.target.checked)} /> Fondo transparente</label>
+      {fmt !== "pdf" && <label className="vs-check"><input type="checkbox" checked={transparent} onChange={(e) => setTransparent(e.target.checked)} /> Fondo transparente</label>}
       <p className="vs-muted text-[10px]">Solo se exporta lo que cae dentro de la mesa. En PNG, las fuentes web se sustituyen por fuentes del sistema si el navegador no puede incrustarlas.</p>
       <div className="flex justify-end gap-2"><button className="vs-btn" onClick={close}>Cancelar</button><button className="vs-btn is-primary" disabled={busy} onClick={run}>{busy ? "Exportando…" : "Exportar"}</button></div>
     </div>
@@ -116,7 +134,7 @@ function About() {
     <div className="space-y-2 text-[12px] leading-relaxed">
       <p><b>Formatos admitidos</b>: documento nativo <code>.json</code> (capas, grupos, máscaras, estilos, degradados, curvas, imágenes incrustadas, mesas y guías); apertura e importación de SVG; exportación SVG, PNG y PDF vectorial (una página por mesa de trabajo).</p>
       <p><b>Importación SVG</b>: rect, circle, ellipse, line, polyline, polygon, path (incluidos arcos), text simple, g e imágenes incrustadas. Se eliminan scripts, manejadores de eventos y enlaces externos. Se omiten use/symbol, filtros, máscaras, patrones y recortes del archivo original (se avisa).</p>
-      <p><b>Límites reales</b>: no lee .ai, EPS ni PDF. En el PDF, las fuentes web se sustituyen por fuentes estándar. Color solo RGB (sin CMYK ni tintas planas). Contornear trazo convierte los trazos discontinuos como continuos; crear contornos de texto usa fuentes libres incluidas y sustituye Georgia, Verdana y fuentes desconocidas por equivalentes. Incluye borrador, tijeras, cuchillo y constructor de formas (solo sobre formas y trazados, no sobre texto ni imágenes). Símbolos: crea con F8, coloca copias desde su panel y redefínelos para actualizar todas. Efectos (sombra, desenfoque y modos de fusión): se ven en pantalla, PNG y SVG, pero el PDF los omite. El pincel «Variable» crea formas rellenas que siguen la presión del Apple Pencil. No hay pinceles artísticos, texto en trazado ni fusiones de formas. Las imágenes son de referencia (no se vectorizan). PNG máximo 8192 px por lado.</p>
+      <p><b>Límites reales</b>: no lee .ai, EPS ni PDF. En el PDF, las fuentes web se sustituyen por fuentes estándar. Color solo RGB (sin CMYK ni tintas planas). Contornear trazo convierte los trazos discontinuos como continuos; crear contornos de texto usa fuentes libres incluidas y sustituye Georgia, Verdana y fuentes desconocidas por equivalentes. Incluye borrador, tijeras, cuchillo y constructor de formas (solo sobre formas y trazados, no sobre texto ni imágenes). Símbolos: crea con F8, coloca copias desde su panel y redefínelos para actualizar todas. Efectos (sombra, desenfoque, ruido, cristal y modos de fusión): se ven en pantalla, PNG y SVG, pero el PDF los omite. El pincel «Variable» crea formas rellenas que siguen la presión del Apple Pencil. No hay pinceles con textura. Doble clic en un grupo lo aísla para editarlo (Esc para salir). PNG máximo 8192 px por lado.</p>
       <p><b>Tableta</b>: en iPad se usa una interfaz táctil con botones grandes, menús en hojas y teclas Shift/Alt en pantalla. Se puede cambiar entre tableta y escritorio desde la barra superior.</p>
       <p><b>Guardado</b>: autoguardado en este navegador (IndexedDB). Nada se sube a servidores.</p>
     </div>
