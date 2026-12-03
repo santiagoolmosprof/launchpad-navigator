@@ -1,4 +1,5 @@
 import * as A from "./actions";
+import { menuCopy, menuCut, menuPaste } from "./clipboard";
 import { ed, useEd, type UIState } from "./store";
 
 /** Órdenes de archivo que dependen de la interfaz (selectores de archivo, diálogos). */
@@ -56,10 +57,10 @@ export function buildMenus(f: FileCmds, { ui, sel, past, fut, clip }: MenuState)
         { label: "Deshacer", sc: `${mod}Z`, run: ed().undo, disabled: !past },
         { label: "Rehacer", sc: `Shift+${mod}Z`, run: ed().redo, disabled: !fut },
         "-",
-        { label: "Cortar", sc: `${mod}X`, run: A.cutSel, disabled: none },
-        { label: "Copiar", sc: `${mod}C`, run: A.copySel, disabled: none },
-        { label: "Pegar", sc: `${mod}V`, run: () => A.paste(), disabled: !clip },
-        { label: "Pegar en el mismo sitio", sc: `Shift+${mod}V`, run: () => A.paste(true), disabled: !clip },
+        { label: "Cortar", sc: `${mod}X`, run: menuCut, disabled: none },
+        { label: "Copiar", sc: `${mod}C`, run: menuCopy, disabled: none },
+        { label: "Pegar", sc: `${mod}V`, run: () => void menuPaste() },
+        { label: "Pegar en el mismo sitio", sc: `Shift+${mod}V`, run: () => void menuPaste(true) },
         { label: "Duplicar", sc: `${mod}D`, run: A.duplicateSel, disabled: none },
         { label: "Borrar", sc: "Supr", run: A.deleteSel, disabled: none },
         "-",

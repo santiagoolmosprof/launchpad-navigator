@@ -7,6 +7,7 @@ import { autosave, download, exportPDF, exportSVGString, importSVG, loadAutosave
 import { uid } from "./ops";
 import { RightPanels } from "./Panels";
 import { blankDoc, sampleDoc } from "./sample";
+import { installClipboard } from "./clipboard";
 import { TabletShell, useTabletMode } from "./Tablet";
 import { ed, useEd } from "./store";
 import { Toolbar } from "./Toolbar";
@@ -84,9 +85,8 @@ export default function Editor() {
       if (m) {
         if (k === "z" && e.altKey) return run(A.zoomSelection);
         if (k === "z") return run(e.shiftKey ? st.redo : st.undo);
-        if (k === "c") return run(A.copySel);
-        if (k === "x") return run(A.cutSel);
-        if (k === "v") return run(() => A.paste(e.shiftKey));
+        // Copiar, cortar y pegar los gestiona clipboard.ts con los eventos del sistema.
+        if (k === "c" || k === "x" || k === "v") return;
         if (k === "d" && e.shiftKey) return run(() => st.setUI({ checker: !st.ui.checker }));
         if (k === "d") return run(A.duplicateSel);
         if (k === "a") return run(e.shiftKey ? A.deselect : A.selectAll);
@@ -135,6 +135,20 @@ export default function Editor() {
 
   const readText = (file: File) => file.text();
   const [tablet, setTablet] = useTabletMode();
+
+  /** Coloca una imagen PNG/JPEG centrada en la mesa activa (menú, arrastrar o pegar). */
+  const placeImage = async (file: File) => {
+    if (file.size > 15_000_000) return ed().notify("Imagen demasiado grande (máx. 15 MB).", "error");
+    const href = await new Promise<string>((res) => { const r = new FileReader(); r.onload = () => res(r.result as string); r.readAsDataURL(file); });
+    const img = new Image(); img.src = href; await img.decode().catch(() => null);
+    const d = ed().doc; const ab = d.artboards.find((a) => a.id === d.activeArtboard)!;
+    const s = Math.min(1, (ab.w * 0.8) / (img.naturalWidth || 1), (ab.h * 0.8) / (img.naturalHeight || 1));
+    const w = (img.naturalWidth || 200) * s, h = (img.naturalHeight || 200) * s;
+    A.insertNode({ id: uid("i"), type: "image", name: file.name || "Imagen pegada", visible: true, locked: false, opacity: 1, href, w, h, m: [1, 0, 0, 1, ab.x + (ab.w - w) / 2, ab.y + (ab.h - h) / 2] }, "Colocar imagen");
+  };
+  const placeRef = useRef(placeImage);
+  placeRef.current = placeImage;
+  useEffect(() => installClipboard((f) => void placeRef.current(f)), []);
 
   /** Abre un SVG como documento nuevo, con la mesa de trabajo del tamaño del dibujo. */
   const openSvgAsDoc = async (file: File) => {
@@ -195,16 +209,9 @@ export default function Editor() {
           if (A.insertNode(node, "Importar SVG")) ed().notify(warnings.length ? `SVG importado. ${warnings.join(" ")}` : "SVG importado como grupo editable.");
         } catch (err) { ed().notify((err as Error).message, "error"); }
       }} />
-      <input ref={imgRef} type="file" accept="image/png,image/jpeg" hidden onChange={async (e) => {
+      <input ref={imgRef} type="file" accept="image/png,image/jpeg" hidden onChange={(e) => {
         const file = e.target.files?.[0]; e.target.value = "";
-        if (!file) return;
-        if (file.size > 15_000_000) return ed().notify("Imagen demasiado grande (máx. 15 MB).", "error");
-        const href = await new Promise<string>((res) => { const r = new FileReader(); r.onload = () => res(r.result as string); r.readAsDataURL(file); });
-        const img = new Image(); img.src = href; await img.decode().catch(() => null);
-        const d = ed().doc; const ab = d.artboards.find((a) => a.id === d.activeArtboard)!;
-        const s = Math.min(1, (ab.w * 0.8) / (img.naturalWidth || 1), (ab.h * 0.8) / (img.naturalHeight || 1));
-        const w = (img.naturalWidth || 200) * s, h = (img.naturalHeight || 200) * s;
-        A.insertNode({ id: uid("i"), type: "image", name: file.name, visible: true, locked: false, opacity: 1, href, w, h, m: [1, 0, 0, 1, ab.x + (ab.w - w) / 2, ab.y + (ab.h - h) / 2] }, "Colocar imagen");
+        if (file) void placeImage(file);
       }} />
     </div>
   );
