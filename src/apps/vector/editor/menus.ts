@@ -26,13 +26,13 @@ export const isSub = (i: MenuItem): i is MenuSub => typeof i === "object" && "su
 
 export const mod = typeof navigator !== "undefined" && /Mac|iPad|iPhone/.test(navigator.platform) ? "⌘" : "Ctrl+";
 
-type MenuState = { ui: UIState; sel: number; past: number; fut: number; clip: number };
+type MenuState = { ui: UIState; sel: number; past: number; fut: number; clip: number; iso: boolean };
 
 /**
  * Modelo único de menús: lo dibujan la barra de menús de escritorio y las hojas de menú de la
  * interfaz de tableta, para que las dos tengan siempre las mismas órdenes.
  */
-export function buildMenus(f: FileCmds, { ui, sel, past, fut, clip }: MenuState): MenuDef[] {
+export function buildMenus(f: FileCmds, { ui, sel, past, fut, clip, iso }: MenuState): MenuDef[] {
   const setUI = ed().setUI;
   const tg = (k: keyof UIState) => () => setUI({ [k]: !ui[k] } as Partial<UIState>);
   const none = !sel;
@@ -65,6 +65,7 @@ export function buildMenus(f: FileCmds, { ui, sel, past, fut, clip }: MenuState)
         { label: "Copiar", sc: `${mod}C`, run: menuCopy, disabled: none },
         { label: "Pegar", sc: `${mod}V`, run: () => void menuPaste() },
         { label: "Pegar en el mismo sitio", sc: `Shift+${mod}V`, run: () => void menuPaste(true) },
+        { label: "Pegar para reemplazar", sc: `Alt+Shift+${mod}V`, run: A.pasteReplace, disabled: none || !clip },
         { label: "Duplicar", sc: `${mod}D`, run: A.duplicateSel, disabled: none },
         { label: "Borrar", sc: "Supr", run: A.deleteSel, disabled: none },
         "-",
@@ -76,6 +77,7 @@ export function buildMenus(f: FileCmds, { ui, sel, past, fut, clip }: MenuState)
       title: "Objeto",
       items: [
         { label: "Agrupar", sc: `${mod}G`, run: A.groupSel, disabled: none },
+        iso ? { label: "Salir del aislamiento", sc: "Esc", run: A.exitIsolation } : { label: "Aislar grupo", run: A.isolateSel, disabled: none },
         { label: "Desagrupar", sc: `Shift+${mod}G`, run: A.ungroupSel, disabled: none },
         {
           sub: "Organizar",
@@ -102,6 +104,11 @@ export function buildMenus(f: FileCmds, { ui, sel, past, fut, clip }: MenuState)
         "-",
         { label: "Crear máscara de recorte", sc: `${mod}7`, run: A.makeClip, disabled: sel < 2 },
         { label: "Liberar máscara de recorte", sc: `Alt+${mod}7`, run: A.releaseClip, disabled: none },
+        { label: "Crear máscara de opacidad", run: A.makeOpacityMask, disabled: sel < 2 },
+        { label: "Liberar máscara de opacidad", run: A.releaseOpacityMask, disabled: none },
+        { label: "Editar máscara", run: () => A.editMask(), disabled: none },
+        { label: "Recortar imagen", run: A.cropImage, disabled: none },
+        { label: "Aplicar recorte (recortar píxeles)", run: () => void A.applyCrop(), disabled: none && !iso },
         { label: "Crear trazado compuesto", sc: `${mod}8`, run: A.makeCompound, disabled: sel < 2 },
         { label: "Soltar trazado compuesto", sc: `Alt+Shift+${mod}8`, run: A.releaseCompound, disabled: none },
         "-",
@@ -179,5 +186,6 @@ export function useMenus(f: FileCmds) {
   const past = useEd((s) => s.past.length);
   const fut = useEd((s) => s.future.length);
   const clip = useEd((s) => s.clipboard.length);
-  return buildMenus(f, { ui, sel, past, fut, clip });
+  const iso = useEd((s) => !!s.isolate);
+  return buildMenus(f, { ui, sel, past, fut, clip, iso });
 }

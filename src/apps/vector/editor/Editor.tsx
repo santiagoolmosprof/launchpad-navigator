@@ -91,6 +91,7 @@ export default function Editor() {
         if (k === "z" && e.altKey) return run(A.zoomSelection);
         if (k === "z") return run(e.shiftKey ? st.redo : st.undo);
         // Copiar, cortar y pegar los gestiona clipboard.ts con los eventos del sistema.
+        if (e.code === "KeyV" && e.altKey && e.shiftKey) return run(A.pasteReplace);
         if (k === "c" || k === "x" || k === "v") return;
         if (k === "d" && e.shiftKey) return run(() => st.setUI({ checker: !st.ui.checker }));
         if (k === "d") return run(A.duplicateSel);

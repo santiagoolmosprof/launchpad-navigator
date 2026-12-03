@@ -7,6 +7,7 @@ import { useState } from "react";
 import {
   addArtboard, addLayer, align, booleanSel, deleteArtboard, distribute, distributeSpacing, duplicateArtboard, flip, setBounds,
   setPaint, styledSelection, updateNodes, updateStyle, rotateSel, releaseTextPath,
+  applyCrop, cropImage, editMask, enterIsolation,
 } from "./actions";
 import { localBounds, matRotation, mul } from "./geom";
 import { find, moveNodeTo, selectionBounds } from "./ops";
@@ -118,9 +119,25 @@ function TypeProps({ n }: { n: Node }) {
       </div>
     );
   if (n.type === "text") return <TextProps n={n} />;
-  if (n.type === "image") return <div className="vs-muted text-[11px]">Imagen incrustada {Math.round(n.w)}×{Math.round(n.h)} px (referencia rasterizada)</div>;
+  if (n.type === "image")
+    return (
+      <div className="space-y-1.5">
+        <div className="vs-muted text-[11px]">Imagen incrustada {Math.round(n.w)}×{Math.round(n.h)} px</div>
+        <div className="flex gap-1"><button className="vs-seg" onClick={cropImage}>Recortar</button><button className="vs-seg" onClick={() => ed().setUI({ dialog: "trace" })}>Vectorizar…</button></div>
+      </div>
+    );
   if (n.type === "symbol") return <div className="vs-muted text-[11px]">Copia de «{ed().doc.symbols?.find((s) => s.id === n.ref)?.name ?? "símbolo perdido"}» · se actualiza al redefinir el símbolo</div>;
-  if (n.type === "group") return <div className="vs-muted text-[11px]">{n.children.length} objetos{n.clip ? " · el superior actúa de máscara" : ""}</div>;
+  if (n.type === "group")
+    return (
+      <div className="space-y-1.5">
+        <div className="vs-muted text-[11px]">{n.children.length} objetos{n.clip ? " · el superior recorta" : n.omask ? " · el superior es una máscara de opacidad" : ""}</div>
+        <div className="flex flex-wrap gap-1">
+          <button className="vs-seg" onClick={() => enterIsolation(n.id)}>Aislar</button>
+          {(n.clip || n.omask) && <button className="vs-seg" onClick={() => editMask(n.id)}>Editar máscara</button>}
+          {n.clip && n.children.length === 2 && n.children[0].type === "image" && <button className="vs-seg" onClick={() => void applyCrop()}>Aplicar recorte</button>}
+        </div>
+      </div>
+    );
   return null;
 }
 

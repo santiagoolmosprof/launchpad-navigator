@@ -3,12 +3,12 @@ import { AL, SH } from "./touch";
 import { produce } from "immer";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPE } from "react";
 import { SYMBOL_MIME } from "./SymbolsPanel";
-import { applyShapeBuild, eraseAlong, insertNode, knifeAlong, placeSymbol, scissorsClick, setViewportEl, styledSelection, zoomTo } from "./actions";
+import { applyShapeBuild, enterIsolation, eraseAlong, exitIsolation, isoGroup, insertNode, knifeAlong, placeSymbol, scissorsClick, setViewportEl, styledSelection, zoomTo } from "./actions";
 import { buildRegions, regionAt, shapeBuildResult, type Region } from "./shapeBuilder";
 import { ap, apv, inv, localBounds, matStr, mul, nearestOnSubs, P, rot, sc, splitSegment, subsToD, tr } from "./geom";
 import { applyWorld, duplicate, find, isEffectivelyLocked, selectionBounds, topLevelOf, uid, walk, worldBounds, worldM, zSort } from "./ops";
 import { simplifyPoints } from "./paperOps";
-import { DocArt } from "./render";
+import { ArtNode, DocArt } from "./render";
 import { ed, useEd } from "./store";
 import type { Artboard, Doc, Node, PathNode, Pt, Rect, Style } from "./types";
 import { isStyled } from "./types";
@@ -68,6 +68,8 @@ function collectCands(doc: Doc, exclude: Set<string>): Cands {
 
 export function Canvas() {
   const doc = useEd((s) => s.doc);
+  const isolateId = useEd((s) => s.isolate);
+  const iso = isolateId ? isoGroup(doc) : null;
   const selection = useEd((s) => s.selection);
   const anchorSel = useEd((s) => s.anchorSel);
   const tool = useEd((s) => s.tool);
@@ -112,6 +114,10 @@ export function Canvas() {
       }
       if ((e.key === "Enter" || e.key === "Escape") && penRef.current.length) {
         finishPen(false);
+        e.stopImmediatePropagation();
+        e.preventDefault();
+      } else if (e.key === "Escape" && ed().isolate && !ed().editingText) {
+        exitIsolation();
         e.stopImmediatePropagation();
         e.preventDefault();
       }
@@ -208,9 +214,19 @@ export function Canvas() {
   const resolveSelectable = (leaf: string, direct: boolean): string | null => {
     const { doc, selection } = ed();
     if (isEffectivelyLocked(doc, leaf)) return null;
-    if (direct) return leaf;
     const f = find(doc, leaf);
     if (!f) return null;
+    const iso = isoGroup(doc);
+    if (iso) {
+      // Aislado: solo cuenta lo que hay dentro del grupo, y se elige su hijo directo.
+      const chain = [...f.ancestors.map((a) => a.id), leaf];
+      const k = chain.indexOf(iso.id);
+      if (k < 0 || leaf === iso.id) return null;
+      if (direct) return leaf;
+      const inner = chain.slice(k + 1);
+      return inner.find((id) => selection.includes(id)) ?? inner[0];
+    }
+    if (direct) return leaf;
     const chain = [...f.ancestors.map((a) => a.id), leaf];
     const already = chain.find((id) => selection.includes(id));
     return already ?? topLevelOf(doc, leaf);
@@ -698,7 +714,8 @@ export function Canvas() {
           });
           if (hits.length) { useEd.setState({ selection: hits }); return; }
         }
-        for (const l of st.doc.layers) {
+        const iso = isoGroup(st.doc);
+        for (const l of iso ? [{ visible: true, locked: false, children: iso.children }] : st.doc.layers) {
           if (!l.visible || l.locked) continue;
           for (const n of l.children) {
             if (!n.visible || n.locked) continue;
@@ -798,13 +815,19 @@ export function Canvas() {
 
   const onDouble = (e: React.MouseEvent) => {
     const st = ed();
-    const leaf = hitNode(e.target);
+    // Con la captura del puntero el destino del doble clic puede ser el lienzo: se busca lo que hay bajo el cursor.
+    const leaf = hitNode(e.target) ?? hitNode(document.elementFromPoint(e.clientX, e.clientY));
+    if (tool === "select" && st.isolate && (!leaf || !resolveSelectable(leaf, false))) return exitIsolation();
     if (!leaf || isEffectivelyLocked(st.doc, leaf)) return;
     const n = find(st.doc, leaf)!.node;
     if (n.type === "text" && (tool === "select" || tool === "direct")) {
       st.select([leaf]);
       useEd.setState({ editingText: leaf });
       return;
+    }
+    if (tool === "select") {
+      const id = resolveSelectable(leaf, false);
+      if (id && find(st.doc, id)?.node.type === "group") return enterIsolation(id);
     }
     if (tool === "direct" && n.type === "path") {
       const W = worldM(st.doc, leaf);
@@ -853,6 +876,12 @@ export function Canvas() {
       onDragOver={(e) => { if (e.dataTransfer.types.includes(SYMBOL_MIME)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } }}
       onDrop={(e) => { const ref = e.dataTransfer.getData(SYMBOL_MIME); if (ref) { e.preventDefault(); e.stopPropagation(); placeSymbol(ref, toWorld(e.clientX, e.clientY)); } }}
     >
+      {iso && (
+        <div className="vs-iso-bar absolute left-1/2 top-7 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full border border-border bg-[var(--panel)] px-3 py-1 text-[12px] shadow" onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+          <span className="vs-muted">Aislado:</span><strong className="max-w-[220px] truncate">{iso.name}</strong>
+          <button className="vs-btn" onClick={() => exitIsolation()}>Salir</button>
+        </div>
+      )}
       <svg className="absolute inset-0 h-full w-full select-none" style={{ "--outline-ink": "var(--foreground-art)" } as React.CSSProperties}>
         <defs>
           <pattern id="vs-checker" width="16" height="16" patternUnits="userSpaceOnUse">
@@ -872,9 +901,22 @@ export function Canvas() {
               <text x={a.x} y={a.y - 6 / z} fontSize={11 / z} fill="var(--muted-foreground)" style={{ fontFamily: "var(--font-ui)" }}>{a.name}</text>
             </g>
           ))}
-          <g data-art>
-            <DocArt doc={doc} ctx={{ outline: ui.outline, interactive: true, zoom: z }} />
-          </g>
+          {iso ? (
+            <>
+              {/* Aislado: el resto del documento se ve atenuado y no responde; el grupo se dibuja encima. */}
+              <g data-art-base pointerEvents="none" opacity={0.3}>
+                <style>{`[data-art-base] [data-node-id="${iso.id}"]{visibility:hidden}`}</style>
+                <DocArt doc={doc} ctx={{ outline: ui.outline, interactive: false, zoom: z }} />
+              </g>
+              <g data-art transform={matStr(find(doc, iso.id)!.parentM)}>
+                <ArtNode node={{ ...iso, visible: true }} ctx={{ outline: ui.outline, interactive: true, zoom: z }} />
+              </g>
+            </>
+          ) : (
+            <g data-art>
+              <DocArt doc={doc} ctx={{ outline: ui.outline, interactive: true, zoom: z }} />
+            </g>
+          )}
           {sb && sb.regions.map((r, i) => {
             const on = sbPick ? sbPick.picked.includes(i) : i === sbHover;
             return (

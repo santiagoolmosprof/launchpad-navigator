@@ -206,6 +206,25 @@ function ArtNodeBody({ node: n, ctx, locked }: { node: Node; ctx: RenderCtx; loc
     );
   }
   if (n.type === "group") {
+    if (n.omask && n.children.length > 1 && !ctx.outline) {
+      const mask = n.children[n.children.length - 1];
+      const rest = n.children.slice(0, -1);
+      const mid = `om-${n.id}`;
+      return (
+        <g {...common}>
+          <defs>
+            <mask id={mid} maskUnits="userSpaceOnUse" x={-1e5} y={-1e5} width={2e5} height={2e5}>
+              <ArtNode node={{ ...mask, visible: true }} ctx={{ outline: false, interactive: false, zoom: ctx.zoom }} />
+            </mask>
+          </defs>
+          <g mask={`url(#${mid})`}>
+            {rest.map((c, i) => <ArtNode key={c.id} node={c} ctx={childCtx(ctx, n, rest, i)} locked={isLocked} />)}
+          </g>
+          {/* La máscara no se ve, pero se puede tocar para seleccionar el grupo. */}
+          {ctx.interactive && <g opacity={0}><ArtNode node={{ ...mask, visible: true }} ctx={ctx} locked={isLocked} /></g>}
+        </g>
+      );
+    }
     if (n.clip && n.children.length > 1) {
       const mask = n.children[n.children.length - 1];
       const rest = n.children.slice(0, -1);

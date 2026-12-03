@@ -58,7 +58,8 @@ export type TextNode = Base & {
   onPath?: { subs: SubPath[]; offset: number };
 };
 export type ImageNode = Base & { type: "image"; href: string; w: number; h: number };
-export type GroupNode = Base & { type: "group"; children: Node[]; clip: boolean };
+/** `clip`: el objeto superior recorta al resto. `omask`: el objeto superior es una máscara de opacidad (luminancia). */
+export type GroupNode = Base & { type: "group"; children: Node[]; clip: boolean; omask?: boolean };
 /** Instancia de un símbolo: dibuja el contenido de `doc.symbols[ref]` con su propia transformación. */
 export type SymbolNode = Base & { type: "symbol"; ref: string };
 export type SymbolDef = { id: string; name: string; children: Node[] };

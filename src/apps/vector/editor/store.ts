@@ -43,6 +43,8 @@ type State = {
   fileName: string | null;
   clipboard: Node[];
   editingText: string | null;
+  /** Modo aislamiento: id del grupo que se edita a solas (el resto se atenúa y no se puede tocar). */
+  isolate: string | null;
   toast: { msg: string; kind: "info" | "error"; t: number } | null;
   cursor: { x: number; y: number };
 };
@@ -98,6 +100,7 @@ export const useEd = create<State & Actions>((set, get) => ({
   fileName: null,
   clipboard: [],
   editingText: null,
+  isolate: null,
   toast: null,
   cursor: { x: 0, y: 0 },
 
@@ -179,6 +182,7 @@ export const useEd = create<State & Actions>((set, get) => ({
       selection: [],
       anchorSel: [],
       editingText: null,
+      isolate: null,
       ...(reset ? { past: [], future: [], lastLabel: "Documento abierto" } : {}),
     });
   },

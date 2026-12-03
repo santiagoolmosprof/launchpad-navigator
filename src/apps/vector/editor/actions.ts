@@ -6,7 +6,7 @@ import {
 } from "./ops";
 import { computeBoolean, outlineStrokeSubs, type BoolOp } from "./paperOps";
 import { ed, useEd } from "./store";
-import type { Artboard, Doc, Mat, Node, Paint, PathNode, Style, SubPath } from "./types";
+import type { Artboard, Doc, GroupNode, Mat, Node, Paint, PathNode, Style, SubPath } from "./types";
 import { isStyled } from "./types";
 
 export let viewportEl: HTMLElement | null = null;
@@ -66,7 +66,153 @@ export function duplicateSel() {
 }
 export function selectAll() {
   ed().set({ tool: ed().tool === "direct" ? "direct" : "select" });
-  ed().select(allNodeIds(ed().doc));
+  const iso = isoGroup(ed().doc);
+  ed().select(iso ? iso.children.filter((n) => n.visible && !n.locked).map((n) => n.id) : allNodeIds(ed().doc));
+}
+
+/* ---------- Modo aislamiento ---------- */
+export function isoGroup(doc: Doc): GroupNode | null {
+  const id = ed().isolate;
+  const n = id ? find(doc, id)?.node : null;
+  return n?.type === "group" ? n : null;
+}
+export function enterIsolation(id: string) {
+  const n = find(ed().doc, id)?.node;
+  if (n?.type !== "group") return ed().notify("Selecciona un grupo para aislarlo.", "error");
+  useEd.setState({ isolate: id, selection: [], anchorSel: [] });
+}
+export function isolateSel() {
+  const id = sel()[0];
+  if (id) enterIsolation(id);
+}
+export function exitIsolation() {
+  const id = ed().isolate;
+  if (!id) return;
+  useEd.setState({ isolate: null, anchorSel: [] });
+  ed().select(find(ed().doc, id) ? [id] : []);
+}
+
+/* ---------- Máscaras de opacidad ---------- */
+export function makeOpacityMask() {
+  if (!need(2)) return;
+  let id: string | null = null;
+  ed().commit("Crear máscara de opacidad", (d) => {
+    id = groupNodes(d as Doc, sel());
+    const g = id ? find(d as Doc, id)?.node : null;
+    if (g?.type === "group") { g.omask = true; g.name = "Máscara de opacidad"; }
+  });
+  if (id) ed().select([id]);
+  ed().notify("El objeto superior es ahora la máscara: lo claro deja ver, lo oscuro oculta. Doble clic para editarla.");
+}
+export function releaseOpacityMask() {
+  const { doc } = ed();
+  const ids = sel().filter((id) => { const n = find(doc, id)?.node; return n?.type === "group" && n.omask; });
+  if (!ids.length) return ed().notify("Selecciona un grupo con máscara de opacidad.", "error");
+  let out: string[] = [];
+  ed().commit("Liberar máscara de opacidad", (d) => { for (const id of ids) out = out.concat(ungroup(d as Doc, id)); });
+  ed().select(out);
+}
+
+/** Aísla un grupo con máscara (recorte u opacidad) y selecciona la máscara para editarla. */
+export function editMask(gid?: string) {
+  const id = gid ?? sel()[0];
+  const n = id ? find(ed().doc, id)?.node : null;
+  if (n?.type !== "group" || !(n.clip || n.omask) || n.children.length < 2) return ed().notify("Selecciona un grupo de recorte o con máscara de opacidad.", "error");
+  enterIsolation(n.id);
+  ed().select([n.children[n.children.length - 1].id]);
+}
+
+/* ---------- Recortar imagen ---------- */
+export function cropImage() {
+  const id = sel()[0];
+  const f = id ? find(ed().doc, id) : null;
+  if (!f || f.node.type !== "image") return ed().notify("Selecciona una imagen.", "error");
+  const parent = f.ancestors.at(-1);
+  if (parent?.type === "group" && parent.clip) return editMask(parent.id);
+  const img = f.node;
+  const rid = uid("r");
+  let gid: string | null = null;
+  ed().commit("Recortar imagen", (d) => {
+    const h = find(d as Doc, img.id)!;
+    h.parent.splice(h.index + 1, 0, { id: rid, type: "rect", name: "Recorte", visible: true, locked: false, opacity: 1, m: [...img.m] as Mat, w: img.w, h: img.h, rx: 0, style: { fill: { type: "none" }, stroke: { type: "none" }, strokeWidth: 1, cap: "butt", join: "miter", dash: [] } } as Node);
+    gid = groupNodes(d as Doc, [img.id, rid], true);
+    const g = gid ? find(d as Doc, gid)?.node : null;
+    if (g) g.name = "Imagen recortada";
+  });
+  if (!gid) return;
+  enterIsolation(gid);
+  ed().select([rid]);
+  ed().notify("Ajusta el marco de recorte con sus tiradores. Esc o doble clic fuera para terminar.");
+}
+
+/** Recorta los píxeles de una imagen dentro de un grupo de recorte rectangular (sin girar) y quita el grupo. */
+export async function applyCrop() {
+  const { doc } = ed();
+  // Vale el grupo seleccionado, el grupo aislado o el grupo que contiene la selección.
+  const cands = [sel()[0], ed().isolate, sel()[0] ? find(doc, sel()[0])?.ancestors.at(-1)?.id : undefined];
+  const g = cands.map((id) => (id ? find(doc, id)?.node : null)).find((n) => n?.type === "group" && n.clip) ?? null;
+  const ok = g?.type === "group" && g.clip && g.children.length === 2 && g.children[0].type === "image" && g.children[1].type === "rect";
+  if (!ok) return ed().notify("Selecciona una imagen recortada con un marco rectangular (Objeto › Recortar imagen).", "error");
+  const img = g.children[0] as Extract<Node, { type: "image" }>;
+  const frame = g.children[1] as Extract<Node, { type: "rect" }>;
+  // Marco en coordenadas de la imagen; debe quedar alineado con sus ejes.
+  const M = mul(inv(img.m), frame.m);
+  if (Math.abs(M[1]) > 1e-6 || Math.abs(M[2]) > 1e-6) return ed().notify("El marco está girado respecto a la imagen: no se pueden recortar los píxeles.", "error");
+  const a = ap(M, 0, 0), b = ap(M, frame.w, frame.h);
+  const x0 = Math.max(0, Math.min(a.x, b.x)), y0 = Math.max(0, Math.min(a.y, b.y));
+  const x1 = Math.min(img.w, Math.max(a.x, b.x)), y1 = Math.min(img.h, Math.max(a.y, b.y));
+  if (x1 - x0 < 1 || y1 - y0 < 1) return ed().notify("El marco no cubre la imagen.", "error");
+  const el = new Image();
+  el.src = img.href;
+  try { await el.decode(); } catch { return ed().notify("No se pudo leer la imagen.", "error"); }
+  const kx = el.naturalWidth / img.w, ky = el.naturalHeight / img.h;
+  const cv = document.createElement("canvas");
+  cv.width = Math.max(1, Math.round((x1 - x0) * kx));
+  cv.height = Math.max(1, Math.round((y1 - y0) * ky));
+  cv.getContext("2d")!.drawImage(el, x0 * kx, y0 * ky, cv.width, cv.height, 0, 0, cv.width, cv.height);
+  const jpeg = /^data:image\/jpe?g/.test(img.href);
+  const href = cv.toDataURL(jpeg ? "image/jpeg" : "image/png", 0.92);
+  const nid = uid("img");
+  ed().commit("Aplicar recorte", (d) => {
+    const h = find(d as Doc, g.id)!;
+    h.parent[h.index] = { ...img, id: nid, href, w: x1 - x0, h: y1 - y0, m: mul(g.m, mul(img.m, tr(x0, y0))) } as Node;
+  });
+  if (ed().isolate === g.id) useEd.setState({ isolate: null });
+  ed().select([nid]);
+}
+
+/* ---------- Pegar para reemplazar ---------- */
+const nodeWorldBox = (n: Node) => {
+  const b = localBounds(n);
+  if (!b) return null;
+  const c = [ap(n.m, b.x, b.y), ap(n.m, b.x + b.w, b.y), ap(n.m, b.x, b.y + b.h), ap(n.m, b.x + b.w, b.y + b.h)];
+  const xs = c.map((p) => p.x), ys = c.map((p) => p.y);
+  return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+};
+/** Sustituye cada objeto seleccionado por lo copiado, centrado en el mismo sitio. */
+export function pasteReplace() {
+  const clip = ed().clipboard;
+  if (!clip.length) return ed().notify("Copia primero lo que quieres pegar.", "error");
+  if (!need()) return;
+  const boxes = clip.map(nodeWorldBox).filter(Boolean) as { x: number; y: number; w: number; h: number }[];
+  if (!boxes.length) return;
+  const cx = (Math.min(...boxes.map((b) => b.x)) + Math.max(...boxes.map((b) => b.x + b.w))) / 2;
+  const cy = (Math.min(...boxes.map((b) => b.y)) + Math.max(...boxes.map((b) => b.y + b.h))) / 2;
+  const { doc } = ed();
+  const targets = zSort(doc, sel()).filter((id) => !isEffectivelyLocked(doc, id));
+  const out: string[] = [];
+  ed().commit("Pegar para reemplazar", (d) => {
+    for (const id of targets) {
+      const wb = worldBounds(d as Doc, id);
+      const h = find(d as Doc, id);
+      if (!wb || !h) continue;
+      const tx = wb.x + wb.w / 2 - cx, ty = wb.y + wb.h / 2 - cy;
+      const nodes = clip.map((n) => { const c = cloneNode(deepClone(n) as Node); c.m = mul(inv(h.parentM), mul(tr(tx, ty), n.m)); return c; });
+      h.parent.splice(h.index, 1, ...nodes);
+      out.push(...nodes.map((n) => n.id));
+    }
+  });
+  ed().select(out);
 }
 export const deselect = () => ed().select([]);
 
