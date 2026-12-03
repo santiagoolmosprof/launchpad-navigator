@@ -3,10 +3,11 @@ import * as A from "./actions";
 import { ControlBar, MenuBar, StatusBar, type FileCmds } from "./Bars";
 import { Canvas } from "./Canvas";
 import { Dialogs } from "./Dialogs";
-import { autosave, download, exportSVGString, importSVG, loadAutosave, safeName, validateDoc } from "./io";
+import { autosave, download, exportPDF, exportSVGString, importSVG, loadAutosave, safeName, validateDoc } from "./io";
 import { uid } from "./ops";
 import { RightPanels } from "./Panels";
-import { sampleDoc } from "./sample";
+import { blankDoc, sampleDoc } from "./sample";
+import { TabletShell, useTabletMode } from "./Tablet";
 import { ed, useEd } from "./store";
 import { Toolbar } from "./Toolbar";
 import type { Tool } from "./types";
@@ -60,6 +61,14 @@ export default function Editor() {
     save: () => { const d = ed().doc; download(new Blob([JSON.stringify(d)], { type: "application/json" }), `${safeName(d.name)}.vstudio.json`); },
     exportDlg: () => ed().setUI({ dialog: "export" }),
     exportSvgQuick: async () => { const d = ed().doc; const ab = d.artboards.find((a) => a.id === d.activeArtboard)!; download(new Blob([await exportSVGString(d, ab)], { type: "image/svg+xml" }), `${safeName(d.name)}-${safeName(ab.name)}.svg`); },
+    exportPdf: async () => {
+      const d = ed().doc;
+      ed().notify("Creando PDF…");
+      try {
+        download(await exportPDF(d), `${safeName(d.name)}.pdf`);
+        ed().notify("PDF exportado. Las fuentes web se sustituyen por fuentes estándar del PDF.");
+      } catch (err) { ed().notify(`No se pudo crear el PDF: ${(err as Error).message}`, "error"); }
+    },
     loadSample: () => { ed().loadDoc(sampleDoc()); setTimeout(A.fitArtboard, 30); },
   };
 
@@ -89,6 +98,9 @@ export default function Editor() {
         if (k === "p" && e.shiftKey) return run(f.place);
         if (k === "g") return run(e.shiftKey ? A.ungroupSel : A.groupSel);
         if (e.code === "Digit7") return run(e.altKey ? A.releaseClip : A.makeClip);
+        if (e.code === "Digit8") return run(e.altKey && e.shiftKey ? A.releaseCompound : A.makeCompound);
+        if (e.code === "Digit3") return run(e.altKey ? A.showAll : A.hideSel);
+        if (e.code === "Digit2") return run(e.altKey ? A.unlockAll : A.lockSel);
         if (e.code === "BracketRight") return run(() => A.arrangeSel(e.shiftKey ? "front" : "forward"));
         if (e.code === "BracketLeft") return run(() => A.arrangeSel(e.shiftKey ? "back" : "backward"));
         if (e.code === "Digit0") return run(e.altKey ? A.fitAll : A.fitArtboard);
@@ -122,23 +134,52 @@ export default function Editor() {
   }, []);
 
   const readText = (file: File) => file.text();
+  const [tablet, setTablet] = useTabletMode();
+
+  /** Abre un SVG como documento nuevo, con la mesa de trabajo del tamaño del dibujo. */
+  const openSvgAsDoc = async (file: File) => {
+    const text = await readText(file);
+    const { node, warnings } = await importSVG(text);
+    if (!node) throw new Error("El SVG no contiene elementos compatibles.");
+    const svg = new DOMParser().parseFromString(text, "image/svg+xml").documentElement;
+    const vb = svg.getAttribute("viewBox")?.split(/[\s,]+/).map(Number);
+    const w = Math.round(parseFloat(svg.getAttribute("width") ?? "") || vb?.[2] || 800);
+    const h = Math.round(parseFloat(svg.getAttribute("height") ?? "") || vb?.[3] || 600);
+    const name = file.name.replace(/\.svg$/i, "");
+    const doc = blankDoc(name, w, h);
+    node.name = name;
+    doc.layers[0].children.push(node);
+    ed().loadDoc(doc);
+    setTimeout(A.fitArtboard, 30);
+    ed().notify(warnings.length ? `Abierto «${file.name}». ${warnings.join(" ")}` : `Abierto «${file.name}».`);
+  };
 
   return (
-    <div className="vs-app">
-      <MenuBar f={f} />
-      <ControlBar />
-      <div className="vs-main">
-        {ui.leftPanel && <Toolbar onPlaceImage={f.place} />}
-        <main className="vs-stage" aria-label="Lienzo"><Canvas /></main>
-        {ui.rightPanel && <RightPanels />}
-      </div>
-      <StatusBar />
+    <div className={`vs-app ${tablet ? "is-tablet" : ""}`}>
+      {tablet ? (
+        <TabletShell f={f} onDesktop={() => setTablet(false)} />
+      ) : (
+        <>
+          <MenuBar f={f} onTablet={() => setTablet(true)} />
+          <ControlBar />
+          <div className="vs-main">
+            {ui.leftPanel && <Toolbar onPlaceImage={f.place} />}
+            <main className="vs-stage" aria-label="Lienzo"><Canvas /></main>
+            {ui.rightPanel && <RightPanels />}
+          </div>
+          <StatusBar />
+        </>
+      )}
       <Dialogs />
       {toast && <div role="status" className={`vs-toast ${toast.kind === "error" ? "is-error" : ""}`}>{toast.msg}</div>}
 
-      <input ref={openRef} type="file" accept=".json,application/json" hidden onChange={async (e) => {
+      <input ref={openRef} type="file" accept=".json,application/json,.svg,image/svg+xml" hidden onChange={async (e) => {
         const file = e.target.files?.[0]; e.target.value = "";
         if (!file) return;
+        if (/\.svg$/i.test(file.name) || file.type === "image/svg+xml") {
+          try { await openSvgAsDoc(file); } catch (err) { ed().notify((err as Error).message || "No se pudo abrir el SVG.", "error"); }
+          return;
+        }
         try { ed().loadDoc(validateDoc(JSON.parse(await readText(file)))); setTimeout(A.fitArtboard, 30); ed().notify(`Abierto «${file.name}».`); }
         catch (err) { ed().notify((err as Error).message || "No se pudo abrir el archivo.", "error"); }
       }} />

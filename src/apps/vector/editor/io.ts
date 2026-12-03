@@ -326,3 +326,25 @@ export async function importSVG(text: string): Promise<{ node: Node | null; warn
     host.remove();
   }
 }
+
+/** PDF vectorial: una página por mesa de trabajo, con el mismo SVG que se exporta. */
+export async function exportPDF(doc: Doc) {
+  const [{ jsPDF }, { svg2pdf }] = await Promise.all([import("jspdf"), import("svg2pdf.js")]);
+  let pdf: InstanceType<typeof jsPDF> | null = null;
+  const host = document.createElement("div");
+  host.style.cssText = "position:fixed;left:-100000px;top:0;visibility:hidden";
+  document.body.appendChild(host);
+  try {
+    for (const ab of doc.artboards) {
+      const orient = ab.w >= ab.h ? "landscape" : "portrait";
+      if (!pdf) pdf = new jsPDF({ unit: "pt", format: [ab.w, ab.h], orientation: orient });
+      else pdf.addPage([ab.w, ab.h], orient);
+      host.innerHTML = (await exportSVGString(doc, ab)).replace(/^<\?xml[^>]*>\s*/, "");
+      const el = host.querySelector("svg")!;
+      await svg2pdf(el, pdf, { x: 0, y: 0, width: ab.w, height: ab.h });
+    }
+    return pdf!.output("blob");
+  } finally {
+    host.remove();
+  }
+}

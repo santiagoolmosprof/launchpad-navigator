@@ -1,12 +1,12 @@
-import { deepClone } from "./geom";
+import { ap, apv, deepClone, nodeSubs } from "./geom";
 import { I, inv, mul, rot, sc, tr } from "./geom";
 import {
   allNodeIds, applyWorld, arrange, cloneNode, duplicate, find, groupNodes, isEffectivelyLocked, removeNodes,
-  selectionBounds, toPathNode, ungroup, uid, worldBounds, zSort, type Arrange,
+  selectionBounds, toPathNode, ungroup, uid, walk, worldBounds, worldM, zSort, type Arrange,
 } from "./ops";
 import { computeBoolean, type BoolOp } from "./paperOps";
 import { ed, useEd } from "./store";
-import type { Artboard, Doc, Node, Paint, PathNode, Style } from "./types";
+import type { Artboard, Doc, Mat, Node, Paint, PathNode, Style, SubPath } from "./types";
 import { isStyled } from "./types";
 
 export let viewportEl: HTMLElement | null = null;
@@ -389,3 +389,78 @@ export function deleteAnchors() {
 
 export const canSelect = (id: string) => !isEffectivelyLocked(ed().doc, id);
 export const identity = () => [...I];
+
+/* ---------- ocultar / bloquear ---------- */
+export function hideSel() {
+  if (!need()) return;
+  updateNodes((n) => { n.visible = false; }, "Ocultar selección");
+  ed().select([]);
+}
+export function lockSel() {
+  if (!need()) return;
+  updateNodes((n) => { n.locked = true; }, "Bloquear selección");
+  ed().select([]);
+}
+export function showAll() {
+  ed().commit("Mostrar todo", (d) => {
+    d.layers.forEach((l) => { l.visible = true; });
+    walk(d as Doc, (n) => { n.visible = true; });
+  });
+}
+export function unlockAll() {
+  ed().commit("Desbloquear todo", (d) => {
+    d.layers.forEach((l) => { l.locked = false; });
+    walk(d as Doc, (n) => { n.locked = false; });
+  });
+}
+
+/* ---------- trazados compuestos ---------- */
+const transformSubs = (subs: SubPath[], M: Mat): SubPath[] =>
+  subs.map((s) => ({
+    closed: s.closed,
+    pts: s.pts.map((p) => {
+      const a = ap(M, p.x, p.y), hi = apv(M, p.hix, p.hiy), ho = apv(M, p.hox, p.hoy);
+      return { ...p, x: a.x, y: a.y, hix: hi.x, hiy: hi.y, hox: ho.x, hoy: ho.y };
+    }),
+  }));
+
+/** Une formas y trazados en un solo trazado; donde se solapan queda un hueco (regla par-impar). */
+export function makeCompound() {
+  if (!need(2)) return;
+  const { doc } = ed();
+  const ids = zSort(doc, sel()).filter((id) => nodeSubs(find(doc, id)!.node));
+  if (ids.length < 2) return ed().notify("El trazado compuesto necesita al menos dos formas o trazados (no texto, imágenes ni grupos).", "error");
+  const bottom = find(doc, ids[0])!;
+  const toLocal = inv(bottom.parentM);
+  const subs = ids.flatMap((id) => transformSubs(nodeSubs(find(doc, id)!.node)!, mul(toLocal, worldM(doc, id))));
+  const src = find(doc, ids.at(-1)!)!.node;
+  const id = uid("p");
+  ed().commit("Crear trazado compuesto", (d) => {
+    const dd = d as Doc;
+    const node: PathNode = {
+      id, type: "path", name: "Trazado compuesto", visible: true, locked: false, opacity: src.opacity, m: [...I] as Mat,
+      subs, fillRule: "evenodd", style: isStyled(src) ? deepClone(src.style) : deepClone(ed().defaultStyle),
+    };
+    const b = find(dd, ids[0])!;
+    b.parent.splice(b.index, 0, node);
+    removeNodes(dd, ids);
+  });
+  ed().select([id]);
+}
+/** Separa cada subtrazado de los trazados seleccionados en un trazado propio. */
+export function releaseCompound() {
+  const { doc } = ed();
+  const ids = sel().filter((id) => { const n = find(doc, id)?.node; return n?.type === "path" && n.subs.length > 1; });
+  if (!ids.length) return ed().notify("Selecciona un trazado compuesto (con varios subtrazados).", "error");
+  const out: string[] = [];
+  ed().commit("Soltar trazado compuesto", (d) => {
+    for (const id of ids) {
+      const f = find(d as Doc, id)!;
+      const n = f.node as PathNode;
+      const parts = n.subs.map((s, i) => ({ ...deepClone(n), id: uid("p"), name: `${n.name} ${i + 1}`, subs: [deepClone(s)], fillRule: "nonzero" as const }));
+      f.parent.splice(f.index, 1, ...parts);
+      out.push(...parts.map((p) => p.id));
+    }
+  });
+  ed().select(out);
+}

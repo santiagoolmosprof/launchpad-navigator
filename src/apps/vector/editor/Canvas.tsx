@@ -1,4 +1,5 @@
 import { deepClone } from "./geom";
+import { AL, SH } from "./touch";
 import { produce } from "immer";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPE } from "react";
 import { setViewportEl, insertNode, zoomTo } from "./actions";
@@ -252,13 +253,13 @@ export function Canvas() {
       const [id, sub, idx, which] = anchor.getAttribute("data-anchor")!.split(":");
       const s = +sub, i = +idx;
       if (which === "pt") {
-        if (e.altKey) {
+        if (AL(e)) {
           // toggle smooth/corner
           toggleSmooth(id, [{ sub: s, idx: i }]);
           return;
         }
         const has = st.anchorSel.some((a) => a.sub === s && a.idx === i);
-        const next = e.shiftKey ? (has ? st.anchorSel.filter((a) => !(a.sub === s && a.idx === i)) : [...st.anchorSel, { sub: s, idx: i }]) : has ? st.anchorSel : [{ sub: s, idx: i }];
+        const next = SH(e) ? (has ? st.anchorSel.filter((a) => !(a.sub === s && a.idx === i)) : [...st.anchorSel, { sub: s, idx: i }]) : has ? st.anchorSel : [{ sub: s, idx: i }];
         useEd.setState({ anchorSel: next, selection: [id] });
         st.beginGesture();
         g.current = { k: "anchor", start: w, id };
@@ -275,20 +276,20 @@ export function Canvas() {
       case "direct": {
         const id = leaf ? resolveSelectable(leaf, tool === "direct") : null;
         if (!id) {
-          g.current = { k: "marquee", start: w, add: e.shiftKey };
-          if (!e.shiftKey) st.select([]);
+          g.current = { k: "marquee", start: w, add: SH(e) };
+          if (!SH(e)) st.select([]);
           return;
         }
         let ids = st.selection;
-        if (e.shiftKey) ids = ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id];
+        if (SH(e)) ids = ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id];
         else if (!ids.includes(id)) ids = [id];
-        if (tool === "direct" && !e.shiftKey) useEd.setState({ anchorSel: [] });
+        if (tool === "direct" && !SH(e)) useEd.setState({ anchorSel: [] });
         useEd.setState({ selection: ids });
         if (!ids.includes(id)) return;
         st.beginGesture();
         moveBase.current = null;
         g.current = { k: "move", start: w, ids, b: selectionBounds(doc, ids) ?? { x: w.x, y: w.y, w: 0, h: 0 }, cands: collectCands(doc, new Set(ids)), moved: false };
-        if (e.altKey) {
+        if (AL(e)) {
           let dup: string[] = [];
           st.updateGesture((d) => { dup = duplicate(d as Doc, ids); });
           moveBase.current = ed().doc;
@@ -421,7 +422,7 @@ export function Canvas() {
         let dx = w.x - gg.start.x, dy = w.y - gg.start.y;
         if (!gg.moved && Math.hypot(dx * st.view.zoom, dy * st.view.zoom) < 3) return;
         gg.moved = true;
-        if (e.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
+        if (SH(e)) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
         const th = 6 / st.view.zoom;
         const sx: number[] = [], sy: number[] = [];
         if (st.ui.snapGrid) {
@@ -451,14 +452,14 @@ export function Canvas() {
       case "scale": {
         const b = gg.b;
         const h = gg.h;
-        const alt = e.altKey;
+        const alt = AL(e);
         const ax = h.includes("w") ? b.x + b.w : h.includes("e") ? b.x : b.x + b.w / 2;
         const ay = h.includes("n") ? b.y + b.h : h.includes("s") ? b.y : b.y + b.h / 2;
         const ox = alt ? b.x + b.w / 2 : ax, oy = alt ? b.y + b.h / 2 : ay;
         const hx = h.includes("w") ? b.x : b.x + b.w, hy = h.includes("n") ? b.y : b.y + b.h;
         let sx = h.includes("e") || h.includes("w") ? (w.x - ox) / (hx - ox || 1) : 1;
         let sy = h.includes("n") || h.includes("s") ? (w.y - oy) / (hy - oy || 1) : 1;
-        if (e.shiftKey) {
+        if (SH(e)) {
           const s = h.length === 2 ? (Math.abs(sx) > Math.abs(sy) ? sx : sy) : h === "n" || h === "s" ? sy : sx;
           sx = Math.sign(sx || 1) * Math.abs(s);
           sy = Math.sign(sy || 1) * Math.abs(s);
@@ -472,7 +473,7 @@ export function Canvas() {
       }
       case "rotate": {
         let a = ((Math.atan2(w.y - gg.c.y, w.x - gg.c.x) - gg.a0) * 180) / Math.PI;
-        if (e.shiftKey) a = Math.round(a / 15) * 15;
+        if (SH(e)) a = Math.round(a / 15) * 15;
         const M = rot(a, gg.c.x, gg.c.y);
         st.updateGesture((d) => gg.ids.forEach((id) => applyWorld(d as Doc, id, M)));
         return;
@@ -485,7 +486,7 @@ export function Canvas() {
         const p = snapPt(w);
         if (tool === "line") {
           let q = p;
-          if (e.shiftKey) {
+          if (SH(e)) {
             const ang = Math.round(Math.atan2(p.y - gg.start.y, p.x - gg.start.x) / (Math.PI / 4)) * (Math.PI / 4);
             const len = Math.hypot(p.x - gg.start.x, p.y - gg.start.y);
             q = { x: gg.start.x + Math.cos(ang) * len, y: gg.start.y + Math.sin(ang) * len };
@@ -493,7 +494,7 @@ export function Canvas() {
           setLineDraft([gg.start, q]);
           return;
         }
-        setDraft(shapeRect(gg.start, p, e.shiftKey, e.altKey));
+        setDraft(shapeRect(gg.start, p, SH(e), AL(e)));
         return;
       }
       case "ab-new":
@@ -514,8 +515,8 @@ export function Canvas() {
         setPen((pts) => {
           const c = [...pts];
           const last = c[c.length - 1];
-          const hox = e.altKey ? dx : dx, hoy = dy;
-          c[c.length - 1] = { ...last, hox, hoy, hix: e.altKey ? last.hix : -dx, hiy: e.altKey ? last.hiy : -dy, smooth: !e.altKey };
+          const hox = AL(e) ? dx : dx, hoy = dy;
+          c[c.length - 1] = { ...last, hox, hoy, hix: AL(e) ? last.hix : -dx, hiy: AL(e) ? last.hiy : -dy, smooth: !AL(e) };
           return c;
         });
         return;
@@ -543,7 +544,7 @@ export function Canvas() {
           if (n?.type !== "path") return;
           const p = n.subs[gg.sub].pts[gg.idx];
           const hx = l.x - p.x, hy = l.y - p.y;
-          if (e.altKey) p.smooth = false;
+          if (AL(e)) p.smooth = false;
           if (gg.which === "out") { p.hox = hx; p.hoy = hy; } else { p.hix = hx; p.hiy = hy; }
           if (p.smooth) {
             const len = gg.which === "out" ? Math.hypot(p.hix, p.hiy) : Math.hypot(p.hox, p.hoy);
@@ -654,7 +655,7 @@ export function Canvas() {
         if (m.w * st.view.zoom > 8) {
           const z = Math.min(64, Math.min(rr.width / m.w, rr.height / m.h) * 0.9);
           st.setView({ zoom: z, panX: rr.width / 2 - (m.x + m.w / 2) * z, panY: rr.height / 2 - (m.y + m.h / 2) * z });
-        } else zoomTo(st.view.zoom * (e.altKey ? 1 / 1.5 : 1.5), e.clientX - rr.left, e.clientY - rr.top);
+        } else zoomTo(st.view.zoom * (AL(e) ? 1 / 1.5 : 1.5), e.clientX - rr.left, e.clientY - rr.top);
         return;
       }
       case "ab-new": {

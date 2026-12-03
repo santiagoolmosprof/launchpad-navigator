@@ -448,11 +448,11 @@ export function HistoryPanel() {
   );
 }
 
-export function RightPanels() {
+export function RightPanels({ className = "" }: { className?: string }) {
   void styledSelection;
   void isStyled;
   return (
-    <aside className="vs-panels" aria-label="Paneles">
+    <aside className={`vs-panels ${className}`} aria-label="Paneles">
       <PropertiesPanel />
       <LayersPanel />
       <ColorPanel />

@@ -229,3 +229,37 @@ textarea.vs-text-input { height: auto; padding: 4px 6px; resize: vertical; user-
 .vs-text-editor { background: oklch(1 0 0 / 0.85); outline: 1px solid var(--selection); border: 0; resize: none; overflow: hidden; white-space: pre; padding: 0 4px; z-index: 5; user-select: text; }
 .vs-dialog { background: var(--panel); border-color: var(--border-strong); font-size: 12px; }
 .vs-canvas { -webkit-touch-callout: none; }
+
+/* ---------- Vector: interfaz de tableta ---------- */
+/* El lienzo ocupa toda la pantalla bajo los paneles flotantes. Va fuera de las capas para
+   imponerse a la regla .vs-stage de escritorio (también sin capa). */
+.vs-tablet > .vs-stage { position: absolute; inset: 0; }
+
+/* En la capa "components" para que las utilidades de Tailwind (w-auto, px-3…) puedan ajustarlas. */
+@layer components {
+  .vs-tablet { position: relative; flex: 1; min-height: 0; font-size: 13px; }
+  .vs-glass { border: 1px solid var(--border); border-radius: 16px; background: color-mix(in oklab, var(--panel) 97%, transparent); box-shadow: 0 12px 32px oklch(0 0 0 / 0.45); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+  .vs-tablet-top { position: absolute; left: 12px; right: 12px; top: max(12px, env(safe-area-inset-top)); z-index: 20; height: 56px; display: flex; align-items: center; gap: 4px; padding: 0 8px; }
+  .vs-tb-btn { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 44px; height: 44px; border-radius: 12px; color: var(--foreground); transition: background-color 0.12s, transform 0.08s; touch-action: manipulation; }
+  .vs-tb-btn svg { width: 20px; height: 20px; }
+  .vs-tb-btn:hover, .vs-tb-btn:active { background: var(--accent); }
+  .vs-tb-btn:active { transform: scale(0.95); }
+  .vs-tb-btn:disabled { opacity: 0.3; pointer-events: none; }
+  .vs-tb-btn.is-on { background: var(--selection); color: white; }
+  .vs-tb-btn.is-tool { background: var(--tool-active); color: var(--primary-foreground); }
+  .vs-tablet-rail { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); z-index: 20; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px; max-height: calc(100% - 200px); overflow-y: auto; scrollbar-width: none; }
+  .vs-tablet-sheet.vs-glass { background: var(--panel); }
+  .vs-tablet-sheet { position: absolute; left: 12px; top: calc(max(12px, env(safe-area-inset-top)) + 64px); width: min(560px, calc(100% - 24px)); max-height: 75%; display: flex; flex-direction: column; overflow: hidden; }
+  .vs-tab-chip { flex-shrink: 0; border-radius: 999px; padding: 8px 16px; background: var(--accent); }
+  .vs-tab-chip.is-on { background: var(--primary); color: var(--primary-foreground); }
+  .vs-sheet-item { display: flex; align-items: center; gap: 6px; min-height: 48px; padding: 0 12px; border-radius: 12px; text-align: left; }
+  .vs-sheet-item:hover, .vs-sheet-item:active { background: var(--accent); }
+  .vs-sheet-item:disabled { opacity: 0.35; }
+  .vs-tablet-quick { position: absolute; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 20; display: flex; align-items: center; gap: 2px; padding: 6px; }
+  .vs-tablet-inspector.vs-panels { position: absolute; right: 12px; top: calc(max(12px, env(safe-area-inset-top)) + 68px); bottom: max(16px, env(safe-area-inset-bottom)); z-index: 20; width: 300px; border-left: 1px solid var(--border); font-size: 12px; }
+  .vs-tablet-inspector button, .vs-tablet-inspector input, .vs-tablet-inspector select { min-height: 30px; }
+  .vs-tablet-mods { position: absolute; left: 12px; bottom: max(16px, env(safe-area-inset-bottom)); z-index: 20; display: flex; gap: 8px; }
+  .vs-mod { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; width: 60px; height: 60px; border-radius: 999px; font-size: 10px; font-weight: 600; border: 1px solid var(--border); background: color-mix(in oklab, var(--panel) 92%, transparent); box-shadow: 0 8px 24px oklch(0 0 0 / 0.4); touch-action: manipulation; }
+  .vs-mod svg { width: 20px; height: 20px; }
+  .vs-mod.is-on { background: var(--primary); color: var(--primary-foreground); border-color: transparent; }
+}

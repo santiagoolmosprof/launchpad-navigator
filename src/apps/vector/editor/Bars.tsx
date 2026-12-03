@@ -1,8 +1,9 @@
-import { Check, Cloud, CloudOff, Loader2 } from "lucide-react";
+import { Check, Cloud, CloudOff, Loader2, Tablet } from "lucide-react";
 import {
   Menubar, MenubarContent, MenubarItem, MenubarMenu, MenubarSeparator, MenubarShortcut, MenubarSub, MenubarSubContent, MenubarSubTrigger, MenubarTrigger,
 } from "@/components/ui/menubar";
 import * as A from "./actions";
+import { isSub, useMenus, type FileCmds, type MenuEntry, type MenuItem } from "./menus";
 import { SuiteHomeLink } from "@/suite/SuiteHomeLink";
 import { toggleSmooth } from "./Canvas";
 import { splitSegment } from "./geom";
@@ -12,115 +13,43 @@ import { TOOLS } from "./Toolbar";
 import type { Doc, PathNode } from "./types";
 import { Num } from "./ui";
 
-export type FileCmds = { newDoc: () => void; open: () => void; importSvg: () => void; place: () => void; save: () => void; exportDlg: () => void; exportSvgQuick: () => void; loadSample: () => void };
+export type { FileCmds } from "./menus";
 
-const mod = typeof navigator !== "undefined" && /Mac|iPad|iPhone/.test(navigator.platform) ? "⌘" : "Ctrl+";
-
-function Item({ label, sc, on, disabled, why }: { label: string; sc?: string; on?: () => void; disabled?: boolean; why?: string }) {
+function Entry({ it }: { it: MenuEntry }) {
   return (
-    <MenubarItem disabled={disabled} onSelect={on} title={why}>
-      <span className="flex-1">{label}{disabled && why ? <span className="vs-muted block text-[10px]">{why}</span> : null}</span>
-      {sc && <MenubarShortcut>{sc}</MenubarShortcut>}
+    <MenubarItem disabled={it.disabled} onSelect={it.run} title={it.why}>
+      <span className="w-3 shrink-0 text-center">{it.checked ? "✓" : ""}</span>
+      <span className="flex-1">{it.label}{it.disabled && it.why ? <span className="vs-muted block text-[10px]">{it.why}</span> : null}</span>
+      {it.sc && <MenubarShortcut>{it.sc}</MenubarShortcut>}
     </MenubarItem>
   );
 }
 
-export function MenuBar({ f }: { f: FileCmds }) {
-  const ui = useEd((s) => s.ui);
-  const sel = useEd((s) => s.selection);
-  const past = useEd((s) => s.past.length);
-  const fut = useEd((s) => s.future.length);
-  const clip = useEd((s) => s.clipboard.length);
-  const setUI = ed().setUI;
-  const tg = (k: keyof typeof ui) => () => setUI({ [k]: !ui[k] } as never);
-  const ck = (on: boolean) => (on ? "✓ " : "   ");
-  const none = !sel.length;
+function Items({ items }: { items: MenuItem[] }) {
+  return (
+    <>
+      {items.map((it, i) =>
+        it === "-" ? <MenubarSeparator key={i} />
+        : isSub(it) ? (
+          <MenubarSub key={it.sub}><MenubarSubTrigger><span className="w-3 shrink-0" />{it.sub}</MenubarSubTrigger><MenubarSubContent><Items items={it.items} /></MenubarSubContent></MenubarSub>
+        ) : <Entry key={it.label} it={it} />,
+      )}
+    </>
+  );
+}
+
+export function MenuBar({ f, onTablet }: { f: FileCmds; onTablet: () => void }) {
+  const menus = useMenus(f);
   return (
     <Menubar className="vs-menubar">
       <SuiteHomeLink className="mr-1 size-6" />
       <span className="vs-brand">Vector</span>
-      <MenubarMenu><MenubarTrigger>Archivo</MenubarTrigger><MenubarContent>
-        <Item label="Nuevo…" sc={`Alt+${mod}N`} on={f.newDoc} />
-        <Item label="Abrir documento (.json)…" sc={`${mod}O`} on={f.open} />
-        <Item label="Cargar póster de ejemplo" on={f.loadSample} />
-        <MenubarSeparator />
-        <Item label="Importar SVG…" sc={`Shift+${mod}I`} on={f.importSvg} />
-        <Item label="Colocar imagen PNG/JPEG…" sc={`Shift+${mod}P`} on={f.place} />
-        <MenubarSeparator />
-        <Item label="Guardar como .json" sc={`${mod}S`} on={f.save} />
-        <Item label="Exportar…" sc={`Alt+${mod}E`} on={f.exportDlg} />
-        <Item label="Exportar SVG rápido" on={f.exportSvgQuick} />
-        <Item label="Exportar PDF" disabled why="No disponible: aún no hay exportación PDF vectorial fiable." />
-      </MenubarContent></MenubarMenu>
-      <MenubarMenu><MenubarTrigger>Edición</MenubarTrigger><MenubarContent>
-        <Item label="Deshacer" sc={`${mod}Z`} on={ed().undo} disabled={!past} />
-        <Item label="Rehacer" sc={`Shift+${mod}Z`} on={ed().redo} disabled={!fut} />
-        <MenubarSeparator />
-        <Item label="Cortar" sc={`${mod}X`} on={A.cutSel} disabled={none} />
-        <Item label="Copiar" sc={`${mod}C`} on={A.copySel} disabled={none} />
-        <Item label="Pegar" sc={`${mod}V`} on={() => A.paste()} disabled={!clip} />
-        <Item label="Pegar en el mismo sitio" sc={`Shift+${mod}V`} on={() => A.paste(true)} disabled={!clip} />
-        <Item label="Duplicar" sc={`${mod}D`} on={A.duplicateSel} disabled={none} />
-        <Item label="Borrar" sc="Supr" on={A.deleteSel} disabled={none} />
-        <MenubarSeparator />
-        <Item label="Seleccionar todo" sc={`${mod}A`} on={A.selectAll} />
-        <Item label="Deseleccionar" sc={`Shift+${mod}A`} on={A.deselect} />
-      </MenubarContent></MenubarMenu>
-      <MenubarMenu><MenubarTrigger>Objeto</MenubarTrigger><MenubarContent>
-        <Item label="Agrupar" sc={`${mod}G`} on={A.groupSel} disabled={none} />
-        <Item label="Desagrupar" sc={`Shift+${mod}G`} on={A.ungroupSel} disabled={none} />
-        <MenubarSub><MenubarSubTrigger>Organizar</MenubarSubTrigger><MenubarSubContent>
-          <Item label="Traer al frente" sc={`Shift+${mod}]`} on={() => A.arrangeSel("front")} disabled={none} />
-          <Item label="Hacia delante" sc={`${mod}]`} on={() => A.arrangeSel("forward")} disabled={none} />
-          <Item label="Hacia atrás" sc={`${mod}[`} on={() => A.arrangeSel("backward")} disabled={none} />
-          <Item label="Enviar al fondo" sc={`Shift+${mod}[`} on={() => A.arrangeSel("back")} disabled={none} />
-        </MenubarSubContent></MenubarSub>
-        <MenubarSub><MenubarSubTrigger>Transformar</MenubarSubTrigger><MenubarSubContent>
-          <Item label="Reflejar horizontal" on={() => A.flip("h")} disabled={none} />
-          <Item label="Reflejar vertical" on={() => A.flip("v")} disabled={none} />
-          <Item label="Rotar 90°" on={() => A.rotateSel(90)} disabled={none} />
-        </MenubarSubContent></MenubarSub>
-        <MenubarSeparator />
-        <Item label="Crear máscara de recorte" sc={`${mod}7`} on={A.makeClip} disabled={sel.length < 2} />
-        <Item label="Liberar máscara de recorte" sc={`Alt+${mod}7`} on={A.releaseClip} disabled={none} />
-        <MenubarSeparator />
-        <Item label="Convertir forma en trazado" on={A.convertToPath} disabled={none} />
-        <Item label="Contornear trazo" disabled why="No implementado: requiere desplazamiento de curvas fiable." />
-        <Item label="Crear contornos de texto" disabled why="No implementado: necesitaría los datos de glifos de cada fuente." />
-        <MenubarSeparator />
-        <MenubarSub><MenubarSubTrigger>Buscatrazos</MenubarSubTrigger><MenubarSubContent>
-          <Item label="Unir" on={() => A.booleanSel("unite")} disabled={sel.length < 2} />
-          <Item label="Menos frente" on={() => A.booleanSel("subtract")} disabled={sel.length < 2} />
-          <Item label="Intersecar" on={() => A.booleanSel("intersect")} disabled={sel.length < 2} />
-          <Item label="Excluir" on={() => A.booleanSel("exclude")} disabled={sel.length < 2} />
-        </MenubarSubContent></MenubarSub>
-      </MenubarContent></MenubarMenu>
-      <MenubarMenu><MenubarTrigger>Ver</MenubarTrigger><MenubarContent>
-        <Item label="Acercar" sc={`${mod}+`} on={() => A.zoomTo(ed().view.zoom * 1.25)} />
-        <Item label="Alejar" sc={`${mod}-`} on={() => A.zoomTo(ed().view.zoom / 1.25)} />
-        <Item label="Encajar mesa de trabajo" sc={`${mod}0`} on={A.fitArtboard} />
-        <Item label="Encajar todas las mesas" sc={`Alt+${mod}0`} on={A.fitAll} />
-        <Item label="Zoom a la selección" sc={`Alt+${mod}Z`} on={A.zoomSelection} disabled={none} />
-        <Item label="Tamaño real (100 %)" sc={`${mod}1`} on={() => A.zoomTo(1)} />
-        <MenubarSeparator />
-        <Item label={`${ck(ui.outline)}Contornos`} sc={`${mod}Y`} on={tg("outline")} />
-        <Item label={`${ck(ui.checker)}Cuadrícula de transparencia`} sc={`Shift+${mod}D`} on={tg("checker")} />
-        <Item label={`${ck(ui.rulers)}Reglas`} sc={`${mod}R`} on={tg("rulers")} />
-        <Item label={`${ck(ui.grid)}Cuadrícula`} sc={`${mod}'`} on={tg("grid")} />
-        <Item label={`${ck(ui.guides)}Guías`} sc={`${mod};`} on={tg("guides")} />
-        <Item label="Borrar guías" on={() => ed().commit("Borrar guías", (d) => { d.guides = []; })} />
-        <MenubarSeparator />
-        <Item label={`${ck(ui.snapGrid)}Ajustar a cuadrícula`} sc={`Shift+${mod}'`} on={tg("snapGrid")} />
-        <Item label={`${ck(ui.snapObjects)}Guías inteligentes / ajustar a objetos`} sc={`${mod}U`} on={tg("snapObjects")} />
-      </MenubarContent></MenubarMenu>
-      <MenubarMenu><MenubarTrigger>Ventana</MenubarTrigger><MenubarContent>
-        <Item label={`${ck(ui.leftPanel)}Herramientas`} on={tg("leftPanel")} />
-        <Item label={`${ck(ui.rightPanel)}Paneles`} sc="Tab" on={tg("rightPanel")} />
-      </MenubarContent></MenubarMenu>
-      <MenubarMenu><MenubarTrigger>Ayuda</MenubarTrigger><MenubarContent>
-        <Item label="Atajos de teclado" sc="?" on={() => setUI({ dialog: "shortcuts" })} />
-        <Item label="Formatos admitidos y límites" on={() => setUI({ dialog: "about" })} />
-      </MenubarContent></MenubarMenu>
+      {menus.map((m) => (
+        <MenubarMenu key={m.title}><MenubarTrigger>{m.title}</MenubarTrigger><MenubarContent><Items items={m.items} /></MenubarContent></MenubarMenu>
+      ))}
+      <button className="vs-mini ml-auto mr-1 inline-flex items-center gap-1 px-2" title="Cambiar a la interfaz de tableta" aria-label="Interfaz de tableta" onClick={onTablet}>
+        <Tablet size={13} /> <span>Tableta</span>
+      </button>
     </Menubar>
   );
 }

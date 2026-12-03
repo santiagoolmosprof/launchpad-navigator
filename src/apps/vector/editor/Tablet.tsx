@@ -1,0 +1,142 @@
+import { useEffect, useState } from "react";
+import { ArrowBigUp, ChevronDown, ChevronRight, Combine, Copy, Ellipsis, Group, Image as ImageIcon, Maximize, Monitor, Option, Redo2, SlidersHorizontal, Trash2, Undo2, Ungroup, X } from "lucide-react";
+import { SuiteHomeLink } from "@/suite/SuiteHomeLink";
+import * as A from "./actions";
+import { Canvas } from "./Canvas";
+import { isSub, useMenus, type FileCmds, type MenuEntry, type MenuItem } from "./menus";
+import { RightPanels } from "./Panels";
+import { ed, useEd } from "./store";
+import { paintCss, TOOLS, useActiveStyle } from "./Toolbar";
+import { useMods } from "./touch";
+
+const KEY = "vector:ui";
+
+/**
+ * Interfaz de tableta: se activa sola en pantallas táctiles grandes (iPad) y se recuerda la
+ * elección del usuario. `?ui=desktop` o `?ui=tablet` en la dirección la fuerzan.
+ */
+export function useTabletMode(): [boolean, (v: boolean) => void] {
+  const [tablet, setTablet] = useState(() => {
+    if (typeof window === "undefined") return false;
+    const pick = new URLSearchParams(location.search).get("ui") ?? localStorage.getItem(KEY);
+    if (pick === "tablet" || pick === "desktop") return pick === "tablet";
+    return matchMedia("(pointer: coarse)").matches && innerWidth >= 700;
+  });
+  return [tablet, (v) => { localStorage.setItem(KEY, v ? "tablet" : "desktop"); setTablet(v); }];
+}
+
+const flatten = (items: MenuItem[]): MenuEntry[] =>
+  items.flatMap((i) => (i === "-" ? [] : isSub(i) ? flatten(i.items).map((e) => ({ ...e, label: `${i.sub} · ${e.label}` })) : [i]));
+
+export function TabletShell({ f, onDesktop }: { f: FileCmds; onDesktop: () => void }) {
+  const tool = useEd((s) => s.tool);
+  const sel = useEd((s) => s.selection);
+  const name = useEd((s) => s.doc.name);
+  const canUndo = useEd((s) => s.past.length > 0);
+  const canRedo = useEd((s) => s.future.length > 0);
+  const zoom = useEd((s) => s.view.zoom);
+  const menus = useMenus(f);
+  const [inspector, setInspector] = useState(() => typeof window !== "undefined" && innerWidth >= 1000);
+  const [menu, setMenu] = useState<string | null>(null);
+  const st = useActiveStyle();
+  const go = (fn?: () => void) => () => { setMenu(null); fn?.(); };
+
+  // Las reglas quedarían tapadas por la barra flotante: se ocultan en tableta y se restauran al salir.
+  useEffect(() => {
+    const had = ed().ui.rulers;
+    if (had) ed().setUI({ rulers: false });
+    return () => { if (had) ed().setUI({ rulers: true }); };
+  }, []);
+
+  // Encaja la mesa al entrar y al girar el iPad.
+  useEffect(() => {
+    const fit = () => setTimeout(A.fitArtboard, 60);
+    fit();
+    addEventListener("orientationchange", fit);
+    return () => removeEventListener("orientationchange", fit);
+  }, []);
+
+  return (
+    <div className="vs-tablet">
+      <main className="vs-stage" aria-label="Lienzo"><Canvas /></main>
+
+      <header className="vs-glass vs-tablet-top">
+        <SuiteHomeLink className="size-10 rounded-xl" />
+        <button className="vs-tb-btn w-auto max-w-[40%] gap-1 px-3 font-medium" onClick={() => setMenu(menu ? null : "Archivo")} aria-label="Menú Archivo">
+          <span className="truncate">{name}</span><ChevronDown className="size-4 shrink-0 opacity-60" />
+        </button>
+        <div className="mx-auto flex items-center gap-1">
+          <button aria-label="Deshacer" disabled={!canUndo} className="vs-tb-btn" onClick={() => ed().undo()}><Undo2 /></button>
+          <button aria-label="Rehacer" disabled={!canRedo} className="vs-tb-btn" onClick={() => ed().redo()}><Redo2 /></button>
+          <button aria-label="Encajar mesa de trabajo" className="vs-tb-btn w-auto gap-1.5 px-3 tabular-nums" onClick={() => A.fitArtboard()}><Maximize className="!size-4" />{Math.round(zoom * 100)} %</button>
+        </div>
+        <button aria-label="Más órdenes" className="vs-tb-btn" onClick={() => setMenu(menu ? null : "Objeto")}><Ellipsis /></button>
+        <button aria-label="Inspector" aria-pressed={inspector} className={`vs-tb-btn ${inspector ? "is-on" : ""}`} onClick={() => setInspector(!inspector)}><SlidersHorizontal /></button>
+        <button aria-label="Interfaz de escritorio" title="Interfaz de escritorio" className="vs-tb-btn" onClick={onDesktop}><Monitor /></button>
+      </header>
+
+      {menu && (
+        <div className="absolute inset-0 z-30" onPointerDown={() => setMenu(null)}>
+          <div role="dialog" aria-label={`Menú ${menu}`} className="vs-glass vs-tablet-sheet" onPointerDown={(e) => e.stopPropagation()}>
+            <div className="flex gap-1 overflow-x-auto border-b border-border p-2">
+              {menus.map((m) => (
+                <button key={m.title} className={`vs-tab-chip ${menu === m.title ? "is-on" : ""}`} onClick={() => setMenu(m.title)}>{m.title}</button>
+              ))}
+              <button aria-label="Cerrar menú" className="vs-tb-btn ml-auto size-9" onClick={() => setMenu(null)}><X /></button>
+            </div>
+            <div className="grid grid-cols-2 gap-1 overflow-y-auto p-2">
+              {flatten(menus.find((m) => m.title === menu)?.items ?? []).map((it) => (
+                <button key={it.label} disabled={it.disabled} className="vs-sheet-item" onClick={go(it.run)}>
+                  <span className="flex-1">{it.checked ? "✓ " : ""}{it.label}</span>
+                  {!it.disabled && <ChevronRight className="size-4 opacity-30" />}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      <nav aria-label="Herramientas" className="vs-glass vs-tablet-rail">
+        {TOOLS.map(({ t, label, Icon }) => (
+          <button key={t} aria-label={label} title={label} aria-pressed={tool === t} className={`vs-tb-btn ${tool === t ? "is-tool" : ""}`} onClick={() => ed().setTool(t)}><Icon /></button>
+        ))}
+        <button aria-label="Colocar imagen" title="Colocar imagen" className="vs-tb-btn" onClick={f.place}><ImageIcon /></button>
+        <div className="my-1 h-px w-8 bg-border" />
+        <button aria-label="Relleno y trazo" className="relative size-11 shrink-0" onClick={() => setInspector(true)}>
+          <span className="absolute left-1 top-1 size-6 rounded-md border border-border" style={{ background: paintCss(st.fill) }} />
+          <span className="absolute bottom-1 right-1 size-6 rounded-md border-4 bg-transparent" style={{ borderColor: st.stroke.type === "solid" ? st.stroke.color : "var(--border)" }} />
+        </button>
+      </nav>
+
+      <Modifiers />
+
+      {sel.length > 0 && (
+        <div className="vs-glass vs-tablet-quick" role="toolbar" aria-label="Acciones rápidas">
+          <Quick label="Duplicar" onClick={A.duplicateSel}><Copy /></Quick>
+          {sel.length > 1 ? <Quick label="Agrupar" onClick={A.groupSel}><Group /></Quick> : <Quick label="Desagrupar" onClick={A.ungroupSel}><Ungroup /></Quick>}
+          {sel.length > 1 && <Quick label="Unir" onClick={() => void A.booleanSel("unite")}><Combine /></Quick>}
+          <Quick label="Traer al frente" onClick={() => A.arrangeSel("front")}><span className="text-xs font-semibold">Frente</span></Quick>
+          <Quick label="Enviar al fondo" onClick={() => A.arrangeSel("back")}><span className="text-xs font-semibold">Fondo</span></Quick>
+          <Quick label="Eliminar" onClick={A.deleteSel}><Trash2 className="text-destructive" /></Quick>
+        </div>
+      )}
+
+      {inspector && <RightPanels className="vs-glass vs-tablet-inspector" />}
+    </div>
+  );
+}
+
+function Quick({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
+  return <button aria-label={label} title={label} className="vs-tb-btn w-auto min-w-11 px-2" onClick={onClick}>{children}</button>;
+}
+
+/** Shift y Alt en pantalla, para mantener proporciones o duplicar al mover sin teclado. */
+function Modifiers() {
+  const { shift, alt, set } = useMods();
+  return (
+    <div className="vs-tablet-mods" aria-label="Modificadores">
+      <button aria-pressed={shift} className={`vs-mod ${shift ? "is-on" : ""}`} onClick={() => set({ shift: !shift })}><ArrowBigUp />Proporción</button>
+      <button aria-pressed={alt} className={`vs-mod ${alt ? "is-on" : ""}`} onClick={() => set({ alt: !alt })}><Option />Alt</button>
+    </div>
+  );
+}

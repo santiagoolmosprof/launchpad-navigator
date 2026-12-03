@@ -77,7 +77,7 @@ const SHORTCUTS: [string, string][] = [
   ["L / Shift+L", "Elipse / Polígono"], ["Shift+S", "Estrella"], ["\\", "Línea"], ["I", "Cuentagotas"], ["G", "Degradado"], ["Shift+O", "Mesa de trabajo"],
   ["H / Espacio", "Mano"], ["Z (Alt)", "Zoom (alejar)"], ["X / Shift+X", "Alternar / intercambiar relleno-trazo"], ["D", "Colores por defecto"], ["/", "Ninguno"],
   ["Ctrl/⌘ Z · Shift Z", "Deshacer · Rehacer"], ["Ctrl/⌘ C X V D", "Copiar, cortar, pegar, duplicar"], ["Ctrl/⌘ A · Shift A", "Seleccionar todo · Deseleccionar"],
-  ["Ctrl/⌘ G · Shift G", "Agrupar · Desagrupar"], ["Ctrl/⌘ 7 · Alt 7", "Máscara de recorte crear · liberar"], ["Ctrl/⌘ [ ] (Shift)", "Orden (al fondo/frente)"],
+  ["Ctrl/⌘ G · Shift G", "Agrupar · Desagrupar"], ["Ctrl/⌘ 7 · Alt 7", "Máscara de recorte crear · liberar"], ["Ctrl/⌘ 8 · Alt+Shift 8", "Trazado compuesto crear · soltar"], ["Ctrl/⌘ 3 · Alt 3", "Ocultar selección · mostrar todo"], ["Ctrl/⌘ 2 · Alt 2", "Bloquear selección · desbloquear todo"], ["Ctrl/⌘ [ ] (Shift)", "Orden (al fondo/frente)"],
   ["Ctrl/⌘ S", "Guardar .json"], ["Ctrl/⌘ O", "Abrir .json"], ["Alt+Ctrl/⌘ E", "Exportar"], ["Ctrl/⌘ 0 · 1 · + · −", "Encajar · 100 % · Acercar · Alejar"],
   ["Ctrl/⌘ R ' ; Y", "Reglas, cuadrícula, guías, contornos"], ["Flechas (Shift)", "Desplazar 1 pt (10 pt)"], ["Supr / Retroceso", "Borrar objetos o nodos"],
   ["Enter / Esc", "Terminar trazado de pluma · salir de edición"], ["Tab", "Mostrar/ocultar paneles"], ["Rueda · Ctrl+rueda · pellizco", "Desplazar · zoom"],
@@ -86,9 +86,10 @@ const SHORTCUTS: [string, string][] = [
 function About() {
   return (
     <div className="space-y-2 text-[12px] leading-relaxed">
-      <p><b>Formatos admitidos</b>: documento nativo <code>.json</code> (capas, grupos, máscaras, estilos, degradados, curvas, imágenes incrustadas, mesas y guías); importación de SVG; exportación SVG y PNG.</p>
+      <p><b>Formatos admitidos</b>: documento nativo <code>.json</code> (capas, grupos, máscaras, estilos, degradados, curvas, imágenes incrustadas, mesas y guías); apertura e importación de SVG; exportación SVG, PNG y PDF vectorial (una página por mesa de trabajo).</p>
       <p><b>Importación SVG</b>: rect, circle, ellipse, line, polyline, polygon, path (incluidos arcos), text simple, g e imágenes incrustadas. Se eliminan scripts, manejadores de eventos y enlaces externos. Se omiten use/symbol, filtros, máscaras, patrones y recortes del archivo original (se avisa).</p>
-      <p><b>Límites reales</b>: no lee ni escribe .ai, EPS ni PDF. Color solo RGB (sin CMYK ni tintas planas). No hay contornear trazo, crear contornos de texto, efectos, pinceles artísticos, símbolos, texto en trazado ni fusiones. Las imágenes son de referencia (no se vectorizan). PNG máximo 8192 px por lado.</p>
+      <p><b>Límites reales</b>: no lee .ai, EPS ni PDF. En el PDF, las fuentes web se sustituyen por fuentes estándar. Color solo RGB (sin CMYK ni tintas planas). No hay contornear trazo, crear contornos de texto, efectos, pinceles artísticos, símbolos, texto en trazado ni fusiones. Las imágenes son de referencia (no se vectorizan). PNG máximo 8192 px por lado.</p>
+      <p><b>Tableta</b>: en iPad se usa una interfaz táctil con botones grandes, menús en hojas y teclas Shift/Alt en pantalla. Se puede cambiar entre tableta y escritorio desde la barra superior.</p>
       <p><b>Guardado</b>: autoguardado en este navegador (IndexedDB). Nada se sube a servidores.</p>
     </div>
   );
