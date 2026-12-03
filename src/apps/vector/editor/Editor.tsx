@@ -69,11 +69,11 @@ export default function Editor() {
       const t = e.target as HTMLElement;
       if (t.closest("input, textarea, select, [contenteditable=true], [role=dialog], [role=menu]")) return;
       const st = ed();
-      if (st.editingText) return;
       const m = e.metaKey || e.ctrlKey;
       const k = e.key.toLowerCase();
       const run = (fn: () => void) => { e.preventDefault(); fn(); };
       if (m) {
+        if (k === "z" && e.altKey) return run(A.zoomSelection);
         if (k === "z") return run(e.shiftKey ? st.redo : st.undo);
         if (k === "c") return run(A.copySel);
         if (k === "x") return run(A.cutSel);
@@ -95,7 +95,6 @@ export default function Editor() {
         if (e.code === "Digit1") return run(() => A.zoomTo(1));
         if (k === "=" || k === "+") return run(() => A.zoomTo(st.view.zoom * 1.25));
         if (k === "-") return run(() => A.zoomTo(st.view.zoom / 1.25));
-        if (k === "z" && e.altKey) return run(A.zoomSelection);
         if (k === "r") return run(() => st.setUI({ rulers: !st.ui.rulers }));
         if (k === "'") return run(() => st.setUI(e.shiftKey ? { snapGrid: !st.ui.snapGrid } : { grid: !st.ui.grid }));
         if (k === ";") return run(() => st.setUI({ guides: !st.ui.guides }));

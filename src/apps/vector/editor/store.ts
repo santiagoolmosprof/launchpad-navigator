@@ -4,7 +4,8 @@ import { find } from "./ops";
 import { blankDoc } from "./sample";
 import type { Doc, Node, Paint, Style, Tool } from "./types";
 
-export type HistEntry = { doc: Doc; label: string };
+/** Estado del documento y selección en un punto del historial. */
+export type HistEntry = { doc: Doc; label: string; sel: string[] };
 export type AnchorRef = { sub: number; idx: number };
 
 export type UIState = {
@@ -102,7 +103,7 @@ export const useEd = create<State & Actions>((set, get) => ({
     if (next === doc) return;
     set({
       doc: next,
-      past: [...past.slice(-199), { doc, label: get().lastLabel }],
+      past: [...past.slice(-199), { doc, label: get().lastLabel, sel: get().selection }],
       lastLabel: label,
       future: [],
       saveState: "unsaved",
@@ -120,7 +121,7 @@ export const useEd = create<State & Actions>((set, get) => ({
     if (!gestureStart) return;
     if (gestureStart !== doc) {
       set({
-        past: [...past.slice(-199), { doc: gestureStart, label: get().lastLabel }],
+        past: [...past.slice(-199), { doc: gestureStart, label: get().lastLabel, sel: get().selection }],
         lastLabel: label,
         future: [],
         saveState: "unsaved",
@@ -133,27 +134,29 @@ export const useEd = create<State & Actions>((set, get) => ({
     if (g) set({ doc: g, gestureStart: null });
   },
   undo: () => {
-    const { past, future, doc, lastLabel } = get();
+    const { past, future, doc, lastLabel, selection } = get();
     if (!past.length) return;
     const prev = past[past.length - 1];
     set({
       doc: prev.doc,
       lastLabel: prev.label,
+      selection: prev.sel,
       past: past.slice(0, -1),
-      future: [{ doc, label: lastLabel }, ...future],
+      future: [{ doc, label: lastLabel, sel: selection }, ...future],
       saveState: "unsaved",
       anchorSel: [],
     });
     pruneSelection();
   },
   redo: () => {
-    const { past, future, doc, lastLabel } = get();
+    const { past, future, doc, lastLabel, selection } = get();
     if (!future.length) return;
     const next = future[0];
     set({
       doc: next.doc,
       lastLabel: next.label,
-      past: [...past, { doc, label: lastLabel }],
+      selection: next.sel,
+      past: [...past, { doc, label: lastLabel, sel: selection }],
       future: future.slice(1),
       saveState: "unsaved",
       anchorSel: [],

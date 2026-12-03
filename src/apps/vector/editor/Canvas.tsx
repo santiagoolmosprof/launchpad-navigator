@@ -1028,9 +1028,15 @@ function TextEditor({ id }: { id: string }) {
   const f = find(doc, id);
   useEffect(() => {
     ed().beginGesture();
-    const el = ref.current;
-    if (el) { el.focus(); el.select(); }
+    // El clic que crea el texto termina después de montar el cuadro y le quitaría el foco:
+    // se enfoca en el siguiente fotograma para que se pueda escribir enseguida.
+    const focus = () => { const el = ref.current; if (el && document.activeElement !== el) { el.focus(); el.select(); } };
+    focus();
+    const raf = requestAnimationFrame(focus);
+    const t = setTimeout(focus, 60);
     return () => {
+      cancelAnimationFrame(raf);
+      clearTimeout(t);
       ed().endGesture("Editar texto");
     };
   }, [id]);
@@ -1041,6 +1047,9 @@ function TextEditor({ id }: { id: string }) {
   const b = worldBounds(doc, id)!;
   const fs = n.style.fill;
   return (
+    <>
+    {/* Oculta el texto del lienzo mientras se edita para que no se vea dos veces. */}
+    <style>{`[data-node-id="${id}"]{visibility:hidden}`}</style>
     <textarea
       ref={ref}
       aria-label="Editar texto"
@@ -1078,5 +1087,6 @@ function TextEditor({ id }: { id: string }) {
         paddingTop: Math.max(0, n.size * s * (0.8 - 0.5 * n.lineHeight) - 0) + 2,
       }}
     />
+    </>
   );
 }

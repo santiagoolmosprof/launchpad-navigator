@@ -14,6 +14,9 @@ import { ed, useEd } from "./store";
 import { paintCss, useActiveStyle } from "./Toolbar";
 import type { Doc, Node, Paint, Stop, TextNode } from "./types";
 import { isStyled } from "./types";
+import { Circle as CircleIcon, Hexagon, Image as ImageIcon, Spline, Square, Star as StarIcon, Type as TypeIcon } from "lucide-react";
+
+const TYPE_ICONS = { rect: Square, ellipse: CircleIcon, polygon: Hexagon, star: StarIcon, path: Spline, text: TypeIcon, image: ImageIcon } as const;
 import { HexInput, IconBtn, Num, Section, hexToRgb, rgbToHex } from "./ui";
 
 const FONTS = ["IBM Plex Sans", "IBM Plex Mono", "Fraunces", "Space Grotesk", "Georgia", "Arial", "Helvetica", "Times New Roman", "Courier New", "Verdana", "system-ui"];
@@ -394,7 +397,7 @@ function NodeRow({ n, depth, drag, setDrag, color }: { n: Node; depth: number; d
         <IconBtn title={n.visible ? "Ocultar" : "Mostrar"} onClick={() => toggle("visible")}>{n.visible ? <Eye size={11} /> : <EyeOff size={11} />}</IconBtn>
         <IconBtn title={n.locked ? "Desbloquear" : "Bloquear"} onClick={() => toggle("locked")}>{n.locked ? <Lock size={11} /> : <Unlock size={11} className="opacity-25" />}</IconBtn>
         {n.type === "group" ? <button className="vs-tree-caret" aria-label={open ? "Contraer" : "Expandir"} onClick={(e) => { e.stopPropagation(); setOpen(!open); }}>{open ? <ChevronDown size={11} /> : <ChevronRight size={11} />}</button> : <span className="w-[14px]" />}
-        <span className="vs-node-type">{n.type === "group" ? (n.clip ? "◩" : <LayersIcon size={10} />) : TYPE_NAMES[n.type][0]}</span>
+        <span className="vs-node-type" title={TYPE_NAMES[n.type]}>{n.type === "group" ? (n.clip ? "◩" : <LayersIcon size={10} />) : (() => { const I = TYPE_ICONS[n.type]; return <I size={10} />; })()}</span>
         {editing ? <NameEdit name={n.name} onDone={(v) => { if (v) rename(n.id, v, false); setEditing(false); }} /> : <span className="flex-1 truncate" onDoubleClick={() => setEditing(true)} title="Doble clic para renombrar · arrastra para reordenar">{n.name}</span>}
         {selected && <span className="vs-sel-dot" />}
       </div>

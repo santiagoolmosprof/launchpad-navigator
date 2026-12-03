@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { fitArtboard } from "./actions";
 import { download, exportPNG, exportSVGString, safeName } from "./io";
@@ -107,7 +107,7 @@ export function Dialogs() {
         {d === "about" && <About />}
         {d === "shortcuts" && (
           <dl className="grid max-h-[60vh] grid-cols-[auto_1fr] gap-x-4 gap-y-1 overflow-auto text-[12px]">
-            {SHORTCUTS.map(([k, v]) => <><dt key={k} className="font-mono text-[11px] vs-accent-text">{k}</dt><dd key={v}>{v}</dd></>)}
+            {SHORTCUTS.map(([k, v]) => <Fragment key={k}><dt className="font-mono text-[11px] vs-accent-text">{k}</dt><dd>{v}</dd></Fragment>)}
           </dl>
         )}
       </DialogContent>
