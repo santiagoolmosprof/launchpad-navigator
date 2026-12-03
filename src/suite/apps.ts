@@ -1,6 +1,6 @@
 import { Image, LayoutGrid, PenTool, Presentation, Sheet, type LucideIcon } from "lucide-react";
 
-export type SuiteAppId = "vector-studio" | "mesa" | "hojas" | "diapositivas" | "foto";
+export type SuiteAppId = "vector" | "mesa" | "hojas" | "diapositivas" | "foto";
 
 export type SuiteApp = {
   id: SuiteAppId;
@@ -23,12 +23,12 @@ export type SuiteApp = {
  */
 export const SUITE_APPS: SuiteApp[] = [
   {
-    id: "vector-studio",
-    name: "Vector Studio",
+    id: "vector",
+    name: "Vector",
     kind: "Ilustración vectorial",
     description: "Pluma Bézier, formas, texto, capas, buscatrazos, degradados y exportación SVG/PNG.",
     icon: PenTool,
-    path: "/vector-studio",
+    path: "/vector",
     color: "oklch(0.72 0.17 50)",
   },
   {

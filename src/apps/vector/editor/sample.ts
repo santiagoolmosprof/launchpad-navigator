@@ -134,7 +134,7 @@ export function sampleDoc(): Doc {
   };
   return {
     version: 1,
-    name: "Póster Vector Studio",
+    name: "Póster Vector",
     artboards: [{ id: "ab_poster", name: "Póster", x: 0, y: 0, w: 600, h: 840 }],
     activeArtboard: "ab_poster",
     activeLayer: "l_formas",

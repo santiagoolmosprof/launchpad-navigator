@@ -38,7 +38,7 @@ export function MenuBar({ f }: { f: FileCmds }) {
   return (
     <Menubar className="vs-menubar">
       <SuiteHomeLink className="mr-1 size-6" />
-      <span className="vs-brand">Vector&nbsp;Studio</span>
+      <span className="vs-brand">Vector</span>
       <MenubarMenu><MenubarTrigger>Archivo</MenubarTrigger><MenubarContent>
         <Item label="Nuevo…" sc={`Alt+${mod}N`} on={f.newDoc} />
         <Item label="Abrir documento (.json)…" sc={`${mod}O`} on={f.open} />

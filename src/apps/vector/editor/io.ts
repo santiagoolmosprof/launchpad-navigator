@@ -33,7 +33,7 @@ export async function exportSVGString(doc: Doc, ab: Artboard, background: string
     background ? createElement("rect", { x: ab.x, y: ab.y, width: ab.w, height: ab.h, fill: background }) : null,
     createElement(DocArt, { doc, ctx: { outline: false, interactive: false, zoom: 1 } }),
   );
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<!-- Creado con Vector Studio -->\n${renderToStaticMarkup(el).replace(/ data-[a-z-]+="[^"]*"/g, "")}`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<!-- Creado con Vector -->\n${renderToStaticMarkup(el).replace(/ data-[a-z-]+="[^"]*"/g, "")}`;
 }
 
 export async function exportPNG(doc: Doc, ab: Artboard, scale: number, background: string | null) {
@@ -65,7 +65,7 @@ export async function exportPNG(doc: Doc, ab: Artboard, scale: number, backgroun
 export function validateDoc(x: unknown): Doc {
   const d = x as Doc;
   if (!d || d.version !== 1 || !Array.isArray(d.layers) || !Array.isArray(d.artboards) || !d.artboards.length)
-    throw new Error("El archivo no es un documento de Vector Studio válido.");
+    throw new Error("El archivo no es un documento de Vector válido.");
   d.guides ??= [];
   d.swatches ??= [];
   if (!d.layers.find((l) => l.id === d.activeLayer)) d.activeLayer = d.layers[0]?.id;
@@ -73,6 +73,7 @@ export function validateDoc(x: unknown): Doc {
   return d;
 }
 
+// Clave heredada de cuando la app se llamaba "Vector Studio": se mantiene para no perder el autoguardado.
 const AUTOSAVE_KEY = "vector-studio:autosave";
 export const autosave = (doc: Doc) => idbSet(AUTOSAVE_KEY, doc);
 export async function loadAutosave(): Promise<Doc | null> {

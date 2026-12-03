@@ -5,7 +5,7 @@ import Launcher from "@/suite/Launcher";
 import NotFound from "@/suite/NotFound";
 
 // Cada app se carga solo cuando se abre, para que el menú principal arranque rápido.
-const VectorStudioApp = lazy(() => import("@/apps/vector-studio/VectorStudioApp"));
+const VectorApp = lazy(() => import("@/apps/vector/VectorApp"));
 
 function Loading() {
   return <div className="grid h-full place-items-center text-sm text-muted-foreground">Cargando…</div>;
@@ -18,7 +18,7 @@ export default function App() {
         <Suspense fallback={<Loading />}>
           <Routes>
             <Route path="/" element={<Launcher />} />
-            <Route path="/vector-studio" element={<VectorStudioApp />} />
+            <Route path="/vector" element={<VectorApp />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
         </Suspense>

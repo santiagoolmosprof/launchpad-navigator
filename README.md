@@ -6,7 +6,7 @@ Suite de aplicaciones creativas que funcionan en el navegador. El menú principa
 
 | App | Ruta | Carpeta |
 | --- | --- | --- |
-| Vector Studio (editor vectorial) | `/vector-studio` | `src/apps/vector-studio` |
+| Vector (editor vectorial) | `/vector` | `src/apps/vector` |
 
 Las demás apps del menú (Mesa, Hojas, Diapositivas, Foto) aparecen como "Próximamente".
 

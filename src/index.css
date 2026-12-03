@@ -37,7 +37,7 @@
   --color-ring: var(--ring);
   --color-ring-offset-background: var(--background);
 
-  /* Vector Studio */
+  /* Vector */
   --color-panel: var(--panel);
   --color-selection: var(--selection);
   --color-tool-active: var(--tool-active);
@@ -83,8 +83,8 @@
   color-scheme: light;
 }
 
-/* ---------- Vector Studio (editor vectorial) ---------- */
-[data-app="vector-studio"] {
+/* ---------- Vector (editor vectorial) ---------- */
+[data-app="vector"] {
   --app-sans: "IBM Plex Sans", system-ui, sans-serif;
   --radius: 0.25rem;
   --background: oklch(0.22 0.004 260);
@@ -130,13 +130,13 @@
     -webkit-font-smoothing: antialiased;
   }
   button { cursor: pointer; }
-  [data-app="vector-studio"], [data-app="vector-studio"] body { overflow: hidden; overscroll-behavior: none; }
-  [data-app="vector-studio"] body { font-size: 12px; }
-  [data-app="vector-studio"] :focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
-  [data-app="vector-studio"] button { cursor: default; }
+  [data-app="vector"], [data-app="vector"] body { overflow: hidden; overscroll-behavior: none; }
+  [data-app="vector"] body { font-size: 12px; }
+  [data-app="vector"] :focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+  [data-app="vector"] button { cursor: default; }
 }
 
-/* ---------- Vector Studio workspace ---------- */
+/* ---------- Vector workspace ---------- */
 .vs-app { display: flex; flex-direction: column; height: 100dvh; background: var(--background); color: var(--foreground); user-select: none; -webkit-user-select: none; }
 .vs-menubar.vs-menubar { height: 30px; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: var(--panel-deep); padding: 0 6px; gap: 0; font-size: 12px; }
 .vs-menubar button { font-size: 12px; padding: 3px 8px; }
