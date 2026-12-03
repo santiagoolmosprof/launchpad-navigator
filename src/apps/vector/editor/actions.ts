@@ -4,7 +4,7 @@ import {
   allNodeIds, applyWorld, arrange, cloneNode, duplicate, find, groupNodes, isEffectivelyLocked, removeNodes,
   selectionBounds, toPathNode, ungroup, uid, walk, worldBounds, worldM, zSort, type Arrange,
 } from "./ops";
-import { computeBoolean, type BoolOp } from "./paperOps";
+import { computeBoolean, outlineStrokeSubs, type BoolOp } from "./paperOps";
 import { ed, useEd } from "./store";
 import type { Artboard, Doc, Mat, Node, Paint, PathNode, Style, SubPath } from "./types";
 import { isStyled } from "./types";
@@ -463,4 +463,56 @@ export function releaseCompound() {
     }
   });
   ed().select(out);
+}
+
+/* ---------- contornear trazo ---------- */
+/**
+ * Convierte el trazo en un relleno. Si el objeto también tenía relleno, queda un grupo con el
+ * relleno original debajo y el contorno del trazo encima (como en Illustrator).
+ */
+export async function outlineStroke() {
+  if (!need()) return;
+  const { doc } = ed();
+  const ids = styledSelection().filter((id) => {
+    const n = find(doc, id)?.node;
+    return n && n.type !== "text" && isStyled(n) && n.style.stroke.type !== "none" && n.style.strokeWidth > 0;
+  });
+  if (!ids.length) return ed().notify("Selecciona formas o trazados con trazo visible (el texto aún no se admite).", "error");
+  const results = new Map<string, SubPath[]>();
+  for (const id of ids) {
+    const n = find(doc, id)!.node;
+    if (!isStyled(n) || n.type === "text") continue;
+    const subs = nodeSubs(n);
+    if (!subs) continue;
+    results.set(id, await outlineStrokeSubs(subs, n.style.strokeWidth, n.style.cap, n.style.join));
+  }
+  const dashed = ids.some((id) => { const n = find(doc, id)?.node; return n && isStyled(n) && n.style.dash.length; });
+  const out: string[] = [];
+  ed().commit("Contornear trazo", (d) => {
+    for (const [id, subs] of results) {
+      const f = find(d as Doc, id);
+      if (!f || !subs.length || f.node.type === "text" || !isStyled(f.node)) continue;
+      const n = f.node;
+      const outline: PathNode = {
+        id: uid("p"), type: "path", name: `${n.name} (contorno)`, visible: n.visible, locked: false, opacity: 1, m: [...n.m] as Mat,
+        subs, fillRule: "nonzero",
+        style: { fill: deepClone(n.style.stroke), stroke: { type: "none" }, strokeWidth: 0, cap: "butt", join: "miter", dash: [] },
+      };
+      if (n.style.fill.type === "none") {
+        outline.opacity = n.opacity;
+        f.parent[f.index] = outline;
+        out.push(outline.id);
+      } else {
+        const fillNode = { ...deepClone(n), style: { ...deepClone(n.style), stroke: { type: "none" as const }, dash: [] } } as Node;
+        const group: Node = {
+          id: uid("g"), type: "group", name: n.name, visible: n.visible, locked: false, opacity: n.opacity, m: [...I] as Mat, clip: false,
+          children: [fillNode, outline],
+        };
+        f.parent[f.index] = group;
+        out.push(group.id);
+      }
+    }
+  });
+  if (out.length) ed().select(out);
+  if (dashed) ed().notify("Los trazos discontinuos se contornean como si fueran continuos.");
 }

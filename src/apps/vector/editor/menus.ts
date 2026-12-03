@@ -102,7 +102,7 @@ export function buildMenus(f: FileCmds, { ui, sel, past, fut, clip }: MenuState)
         { label: "Soltar trazado compuesto", sc: `Alt+Shift+${mod}8`, run: A.releaseCompound, disabled: none },
         "-",
         { label: "Convertir forma en trazado", run: A.convertToPath, disabled: none },
-        { label: "Contornear trazo", disabled: true, why: "Todavía no disponible." },
+        { label: "Contornear trazo", run: () => void A.outlineStroke(), disabled: none },
         { label: "Crear contornos de texto", disabled: true, why: "Todavía no disponible." },
         "-",
         {

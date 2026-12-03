@@ -116,3 +116,39 @@ export async function parsePathData(d: string): Promise<SubPath[]> {
   const cp = new s.CompoundPath({ pathData: d, insert: false });
   return paperToSubs(cp.children.length === 1 ? cp.children[0] : cp);
 }
+
+/* ---------- Contornear trazo ---------- */
+// paperjs-offset trabaja con el ámbito por defecto de Paper.js, así que aquí se usa ese.
+let defaultP: Promise<Any> | null = null;
+function getDefaultPaper(): Promise<Any> {
+  if (!defaultP) {
+    defaultP = import("paper").then((mod) => {
+      const paper = (mod as unknown as { default: Any }).default ?? (mod as unknown as Any);
+      if (!paper.project) paper.setup(new paper.Size(10, 10));
+      paper.settings.insertItems = false;
+      return paper;
+    });
+  }
+  return defaultP;
+}
+
+/**
+ * Convierte el trazo de unos subtrazados (en coordenadas locales) en el contorno relleno
+ * equivalente, respetando grosor, remates y uniones.
+ */
+export async function outlineStrokeSubs(subs: SubPath[], width: number, cap: string, join: string): Promise<SubPath[]> {
+  const [paper, { offsetStroke }] = await Promise.all([getDefaultPaper(), import("paperjs-offset")]);
+  const parts: Any[] = [];
+  for (const sp of subs) {
+    if (sp.pts.length < 2 && !(sp.pts.length === 1 && cap !== "butt")) continue;
+    const path = new paper.Path({
+      segments: sp.pts.map((pt) => new paper.Segment(new paper.Point(pt.x, pt.y), new paper.Point(pt.hix, pt.hiy), new paper.Point(pt.hox, pt.hoy))),
+      closed: sp.closed,
+      insert: false,
+    });
+    parts.push(offsetStroke(path, width / 2, { cap: cap as Any, join: join as Any, limit: 10, insert: false }));
+  }
+  if (!parts.length) return [];
+  const res = parts.reduce((a: Any, b: Any) => a.unite(b, { insert: false }));
+  return paperToSubs(res);
+}

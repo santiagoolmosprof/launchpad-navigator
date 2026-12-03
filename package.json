@@ -25,6 +25,7 @@
     "jspdf": "^4.2.1",
     "lucide-react": "^0.575.0",
     "paper": "^0.16.0",
+    "paperjs-offset": "^2.2.2",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-router-dom": "^6.30.1",
