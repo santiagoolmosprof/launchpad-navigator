@@ -120,7 +120,7 @@ export async function parsePathData(d: string): Promise<SubPath[]> {
 /* ---------- Contornear trazo ---------- */
 // paperjs-offset trabaja con el ámbito por defecto de Paper.js, así que aquí se usa ese.
 let defaultP: Promise<Any> | null = null;
-function getDefaultPaper(): Promise<Any> {
+export function getDefaultPaper(): Promise<Any> {
   if (!defaultP) {
     defaultP = import("paper").then((mod) => {
       const paper = (mod as unknown as { default: Any }).default ?? (mod as unknown as Any);

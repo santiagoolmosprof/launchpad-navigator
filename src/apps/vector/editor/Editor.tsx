@@ -13,8 +13,8 @@ import { ed, useEd } from "./store";
 import { Toolbar } from "./Toolbar";
 import type { Tool } from "./types";
 
-const KEY_TOOLS: Record<string, Tool> = { v: "select", a: "direct", h: "hand", z: "zoom", m: "rect", l: "ellipse", p: "pen", b: "brush", n: "pencil", t: "text", i: "eyedropper", g: "gradient", "\\": "line" };
-const SHIFT_TOOLS: Record<string, Tool> = { m: "rrect", l: "polygon", s: "star", o: "artboard" };
+const KEY_TOOLS: Record<string, Tool> = { v: "select", a: "direct", h: "hand", z: "zoom", m: "rect", l: "ellipse", p: "pen", b: "brush", n: "pencil", t: "text", i: "eyedropper", g: "gradient", c: "scissors", "\\": "line" };
+const SHIFT_TOOLS: Record<string, Tool> = { m: "rrect", l: "polygon", s: "star", o: "artboard", e: "eraser", c: "knife", b: "shapebuilder" };
 
 export default function Editor() {
   const openRef = useRef<HTMLInputElement>(null);
@@ -127,6 +127,11 @@ export default function Editor() {
       if (k === "x") return run(e.shiftKey ? A.swapFillStroke : () => st.set({ fillFocus: st.fillFocus === "fill" ? "stroke" : "fill" }));
       if (k === "d" && !e.shiftKey) return run(A.defaultFillStroke);
       if (k === "/") return run(() => A.setPaint(st.fillFocus, { type: "none" }));
+      if ((k === "[" || k === "]") && (st.tool === "eraser" || st.tool === "brush")) {
+        const key = st.tool === "eraser" ? "eraserSize" : "brushSize";
+        const v = st.toolParams[key];
+        return run(() => useEd.setState({ toolParams: { ...st.toolParams, [key]: Math.max(1, Math.round(k === "]" ? v * 1.25 + 0.5 : v / 1.25)) } }));
+      }
       const tool = e.shiftKey ? SHIFT_TOOLS[k] : KEY_TOOLS[k];
       if (tool) run(() => st.setTool(tool));
     };

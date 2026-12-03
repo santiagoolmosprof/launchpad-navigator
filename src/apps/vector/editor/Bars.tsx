@@ -68,6 +68,10 @@ export function ControlBar() {
   else if (tool === "star") body = <><Num label="Puntas" value={tp.points} min={3} max={64} precision={0} width={90} onChange={(v) => setTP({ points: Math.round(v) })} /><Num label="Interior" value={Math.round(tp.inner * 100)} min={1} max={100} suffix="%" width={100} onChange={(v) => setTP({ inner: v / 100 })} /></>;
   else if (tool === "rrect") body = <Num label="Radio" value={tp.radius} min={0} width={90} onChange={(v) => setTP({ radius: v })} />;
   else if (tool === "brush" || tool === "pencil") body = <>{tool === "brush" && <Num label="Grosor" value={tp.brushSize} min={0.5} width={90} onChange={(v) => setTP({ brushSize: v })} />}<Num label="Suavizado" value={tp.smooth} min={0.2} max={20} step={0.5} width={110} onChange={(v) => setTP({ smooth: v })} /></>;
+  else if (tool === "eraser") body = <><Num label="Tamaño" value={tp.eraserSize} min={1} max={500} width={100} onChange={(v) => setTP({ eraserSize: v })} /><span className="vs-muted">Borra de la selección o, sin selección, de todo lo que toques · [ ] cambia el tamaño</span></>;
+  else if (tool === "shapebuilder") body = <span className="vs-muted">{sel.length < 2 ? "Selecciona dos o más formas cerradas superpuestas" : "Arrastra por varias zonas para unirlas · Alt+clic o Alt+arrastrar para eliminarlas"}</span>;
+  else if (tool === "scissors") body = <span className="vs-muted">Clic en el contorno de una forma o trazado para abrirlo o partirlo en dos</span>;
+  else if (tool === "knife") body = <span className="vs-muted">Arrastra a través de formas cerradas para cortarlas en piezas (la selección o, sin selección, todo lo que cruces)</span>;
   else if (tool === "pen") body = <span className="vs-muted">Clic: esquina · Arrastrar: curva · Alt+arrastrar: romper manejador · Clic en el primer nodo: cerrar · Enter/Esc: terminar</span>;
   else if (tool === "direct") {
     if (one?.type === "path") {

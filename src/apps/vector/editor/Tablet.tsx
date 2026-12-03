@@ -8,6 +8,7 @@ import { RightPanels } from "./Panels";
 import { ed, useEd } from "./store";
 import { paintCss, TOOLS, useActiveStyle } from "./Toolbar";
 import { useMods } from "./touch";
+import type { Tool } from "./types";
 
 const KEY = "vector:ui";
 
@@ -23,6 +24,53 @@ export function useTabletMode(): [boolean, (v: boolean) => void] {
     return matchMedia("(pointer: coarse)").matches && innerWidth >= 700;
   });
   return [tablet, (v) => { localStorage.setItem(KEY, v ? "tablet" : "desktop"); setTablet(v); }];
+}
+
+/** Herramientas agrupadas por familias: un botón por grupo; tocar el activo despliega el resto. */
+const RAIL: Tool[][] = [
+  ["select"], ["direct"], ["pen"], ["pencil", "brush"], ["text"],
+  ["rect", "rrect", "ellipse", "line", "polygon", "star"], ["shapebuilder"], ["eraser", "scissors", "knife"],
+  ["gradient", "eyedropper"], ["artboard"], ["hand", "zoom"],
+];
+const lastInGroup = new Map<string, Tool>();
+
+function RailGroup({ group }: { group: Tool[] }) {
+  const tool = useEd((s) => s.tool);
+  const [open, setOpen] = useState(false);
+  const active = group.includes(tool);
+  if (active) lastInGroup.set(group[0], tool);
+  const shown = TOOLS.find((x) => x.t === (active ? tool : lastInGroup.get(group[0]) ?? group[0]))!;
+  const multi = group.length > 1;
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: PointerEvent) => { if (!(e.target as Element).closest(".vs-rail-fly, .vs-rail-group")) setOpen(false); };
+    window.addEventListener("pointerdown", close, true);
+    return () => window.removeEventListener("pointerdown", close, true);
+  }, [open]);
+  return (
+    <div className="vs-rail-group relative">
+      <button
+        aria-label={multi ? `${shown.label} (más herramientas)` : shown.label} title={shown.label} aria-pressed={active} aria-expanded={multi ? open : undefined}
+        className={`vs-tb-btn ${active ? "is-tool" : ""}`}
+        onClick={() => { if (multi && active) setOpen(!open); else { ed().setTool(shown.t); setOpen(false); } }}
+      >
+        <shown.Icon />
+        {multi && <span aria-hidden className="vs-rail-more" />}
+      </button>
+      {open && (
+        <div className="vs-glass vs-rail-fly" role="menu">
+          {group.map((t) => {
+            const it = TOOLS.find((x) => x.t === t)!;
+            return (
+              <button key={t} role="menuitemradio" aria-checked={tool === t} className={`vs-sheet-item ${tool === t ? "is-on" : ""}`} onClick={() => { ed().setTool(t); setOpen(false); }}>
+                <it.Icon className="size-5" /> <span>{it.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
 }
 
 const flatten = (items: MenuItem[]): MenuEntry[] =>
@@ -97,9 +145,7 @@ export function TabletShell({ f, onDesktop }: { f: FileCmds; onDesktop: () => vo
       )}
 
       <nav aria-label="Herramientas" className="vs-glass vs-tablet-rail">
-        {TOOLS.map(({ t, label, Icon }) => (
-          <button key={t} aria-label={label} title={label} aria-pressed={tool === t} className={`vs-tb-btn ${tool === t ? "is-tool" : ""}`} onClick={() => ed().setTool(t)}><Icon /></button>
-        ))}
+        {RAIL.map((group) => <RailGroup key={group[0]} group={group} />)}
         <button aria-label="Colocar imagen" title="Colocar imagen" className="vs-tb-btn" onClick={f.place}><ImageIcon /></button>
         <div className="my-1 h-px w-8 bg-border" />
         <button aria-label="Relleno y trazo" className="relative size-11 shrink-0" onClick={() => setInspector(true)}>

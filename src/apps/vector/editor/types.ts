@@ -82,6 +82,10 @@ export type Tool =
   | "brush"
   | "text"
   | "eyedropper"
+  | "eraser"
+  | "scissors"
+  | "knife"
+  | "shapebuilder"
   | "gradient"
   | "artboard";
 

@@ -248,7 +248,13 @@ textarea.vs-text-input { height: auto; padding: 4px 6px; resize: vertical; user-
   .vs-tb-btn.is-on { background: var(--selection); color: white; }
   .vs-tb-btn.is-tool { background: var(--tool-active); color: var(--primary-foreground); }
   .vs-tablet-rail { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); z-index: 20; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px; max-height: calc(100% - 200px); overflow-y: auto; scrollbar-width: none; }
+  .vs-tablet-rail:has(.vs-rail-fly) { overflow: visible; }
   .vs-tablet-sheet.vs-glass { background: var(--panel); }
+  .vs-rail-more { position: absolute; right: 5px; bottom: 5px; width: 0; height: 0; border-left: 5px solid transparent; border-bottom: 5px solid currentColor; opacity: 0.6; }
+  .vs-rail-fly.vs-glass { background: var(--panel); }
+  .vs-rail-fly { position: absolute; left: calc(100% + 14px); top: 50%; transform: translateY(-50%); z-index: 30; min-width: 230px; padding: 6px; display: flex; flex-direction: column; gap: 2px; }
+  .vs-rail-fly .vs-sheet-item { display: flex; align-items: center; gap: 12px; }
+  .vs-rail-fly .vs-sheet-item.is-on { color: var(--primary); }
   .vs-tablet-sheet { position: absolute; left: 12px; top: calc(max(12px, env(safe-area-inset-top)) + 64px); width: min(560px, calc(100% - 24px)); max-height: 75%; display: flex; flex-direction: column; overflow: hidden; }
   .vs-tab-chip { flex-shrink: 0; border-radius: 999px; padding: 8px 16px; background: var(--accent); }
   .vs-tab-chip.is-on { background: var(--primary); color: var(--primary-foreground); }

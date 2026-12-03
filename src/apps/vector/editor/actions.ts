@@ -554,3 +554,111 @@ export async function outlineText() {
   if (out.length) ed().select(out);
   if (notes.size) ed().notify([...notes].join(" "));
 }
+
+/* ---------- Borrador, tijeras y cuchillo ---------- */
+type XY = { x: number; y: number };
+const cuttable = (n: Node) => n.type !== "group" && n.type !== "text" && n.type !== "image" && !!nodeSubs(n);
+
+/** Objetos afectados: la selección o, sin selección, todo lo desbloqueado que toque `area`. */
+function cutTargets(area: { x: number; y: number; w: number; h: number }) {
+  const { doc } = ed();
+  if (sel().length) return styledSelection().filter((id) => { const n = find(doc, id)?.node; return n && cuttable(n) && !isEffectivelyLocked(doc, id); });
+  const out: string[] = [];
+  walk(doc, (n, info) => {
+    if (!cuttable(n) || info.layer.locked || !info.layer.visible || n.locked || !n.visible || info.ancestors.some((a) => a.locked || !a.visible)) return;
+    const b = worldBounds(doc, n.id);
+    if (b && b.x <= area.x + area.w && b.x + b.w >= area.x && b.y <= area.y + area.h && b.y + b.h >= area.y) out.push(n.id);
+  });
+  return out;
+}
+
+const ptsArea = (pts: XY[], pad: number) => {
+  const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
+  const x = Math.min(...xs) - pad, y = Math.min(...ys) - pad;
+  return { x, y, w: Math.max(...xs) + pad - x, h: Math.max(...ys) + pad - y };
+};
+
+/** Sustituye cada objeto por sus piezas (trazados con el mismo estilo); sin piezas, lo borra. */
+function applyPieces(label: string, results: Map<string, SubPath[][]>, fillRule?: "nonzero") {
+  const out: string[] = [];
+  ed().commit(label, (d) => {
+    for (const [id, parts] of results) {
+      const f = find(d as Doc, id);
+      const base = f && toPathNode(f.node);
+      if (!f || !base) continue;
+      const nodes = parts.filter((p) => p.length).map((subs, i): PathNode => ({
+        ...deepClone(base), id: i === 0 ? base.id : uid("p"), name: f.node.name, subs, fillRule: fillRule ?? base.fillRule,
+      }));
+      f.parent.splice(f.index, 1, ...nodes);
+      out.push(...nodes.map((n) => n.id));
+    }
+  });
+  return out;
+}
+
+export async function eraseAlong(pts: XY[]) {
+  const st = ed();
+  const w = st.toolParams.eraserSize / st.view.zoom;
+  const ids = cutTargets(ptsArea(pts, w / 2));
+  if (!ids.length) return;
+  const { eraseNodes } = await import("./cutOps");
+  const res = await eraseNodes(ed().doc, ids, pts, w, 1 / st.view.zoom);
+  if (!res.size) return;
+  const keepSel = sel().length > 0;
+  const out = applyPieces("Borrador", new Map([...res].map(([id, subs]) => [id, subs.length ? [subs] : []])), "nonzero");
+  if (keepSel) ed().select(out);
+}
+
+export async function knifeAlong(pts: XY[]) {
+  if (pts.length < 2) return;
+  const st = ed();
+  const ids = cutTargets(ptsArea(pts, 1));
+  if (!ids.length) return;
+  const { knifeNodes } = await import("./cutOps");
+  const res = await knifeNodes(ed().doc, ids, pts, 1 / st.view.zoom);
+  if (!res.size) return ed().notify("El corte debe atravesar una forma cerrada.");
+  ed().select(applyPieces("Cuchillo", res, "nonzero"));
+}
+
+export async function scissorsClick(pt: XY) {
+  const st = ed();
+  const tol = 8 / st.view.zoom;
+  const ids = cutTargets({ x: pt.x - tol, y: pt.y - tol, w: tol * 2, h: tol * 2 });
+  const { scissorsAt } = await import("./cutOps");
+  const r = ids.length ? await scissorsAt(ed().doc, ids, pt, tol) : null;
+  if (!r) return ed().notify("Haz clic sobre el contorno de una forma o un trazado.");
+  ed().select(applyPieces("Tijeras", new Map([[r.id, r.b ? [r.a, r.b] : [r.a]]])));
+}
+
+/* ---------- Constructor de formas ---------- */
+const mapSubs = (subs: SubPath[], m: Mat): SubPath[] => subs.map((s) => ({
+  closed: s.closed,
+  pts: s.pts.map((p) => {
+    const a = ap(m, p.x, p.y), hi = apv(m, p.hix, p.hiy), ho = apv(m, p.hox, p.hoy);
+    return { ...p, x: a.x, y: a.y, hix: hi.x, hiy: hi.y, hox: ho.x, hoy: ho.y };
+  }),
+}));
+
+/** Sustituye las formas `ids` por el resultado del constructor (trazados en coordenadas del mundo). */
+export function applyShapeBuild(ids: string[], out: { src: string; subs: SubPath[]; merged: boolean }[], remove: boolean) {
+  const { doc } = ed();
+  const order = zSort(doc, ids);
+  const top = order[order.length - 1];
+  const rank = (o: { src: string; merged: boolean }) => order.indexOf(o.src) * 2 + (o.merged ? 1 : 0);
+  const made: string[] = [];
+  ed().commit(remove ? "Constructor de formas: eliminar" : "Constructor de formas: unir", (d) => {
+    const ft = find(d as Doc, top);
+    if (!ft) return;
+    const im = inv(ft.parentM);
+    const nodes = [...out].sort((a, b) => rank(a) - rank(b)).map((o): PathNode | null => {
+      const src = find(d as Doc, o.src)?.node;
+      const base = src && toPathNode(src);
+      if (!src || !base) return null;
+      return { ...deepClone(base), id: uid("p"), name: src.name, m: [...I] as Mat, subs: mapSubs(o.subs, im), fillRule: "nonzero" };
+    }).filter((n): n is PathNode => !!n);
+    ft.parent.splice(ft.index + 1, 0, ...nodes);
+    removeNodes(d as Doc, ids);
+    made.push(...nodes.map((n) => n.id));
+  });
+  ed().select(made);
+}

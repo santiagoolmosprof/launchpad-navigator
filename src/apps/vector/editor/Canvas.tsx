@@ -2,9 +2,10 @@ import { deepClone } from "./geom";
 import { AL, SH } from "./touch";
 import { produce } from "immer";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPE } from "react";
-import { setViewportEl, insertNode, zoomTo } from "./actions";
+import { applyShapeBuild, eraseAlong, insertNode, knifeAlong, scissorsClick, setViewportEl, styledSelection, zoomTo } from "./actions";
+import { buildRegions, regionAt, shapeBuildResult, type Region } from "./shapeBuilder";
 import { ap, apv, inv, localBounds, matStr, mul, nearestOnSubs, P, rot, sc, splitSegment, subsToD, tr } from "./geom";
-import { applyWorld, duplicate, find, isEffectivelyLocked, selectionBounds, topLevelOf, uid, walk, worldBounds, worldM } from "./ops";
+import { applyWorld, duplicate, find, isEffectivelyLocked, selectionBounds, topLevelOf, uid, walk, worldBounds, worldM, zSort } from "./ops";
 import { simplifyPoints } from "./paperOps";
 import { DocArt } from "./render";
 import { ed, useEd } from "./store";
@@ -28,7 +29,8 @@ type Gesture =
   | { k: "guide-move"; id: string }
   | { k: "ab-new"; start: XY }
   | { k: "ab-move"; id: string; start: XY; ab: Artboard }
-  | { k: "zoom-drag"; start: XY };
+  | { k: "zoom-drag"; start: XY }
+  | { k: "sb"; picked: number[]; remove: boolean };
 
 type Cands = { xs: number[]; ys: number[] };
 
@@ -36,7 +38,7 @@ const HANDLES = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
 const TOOL_CURSOR: Record<string, string> = {
   hand: "grab", zoom: "zoom-in", pen: "crosshair", pencil: "crosshair", brush: "crosshair", text: "text",
   rect: "crosshair", rrect: "crosshair", ellipse: "crosshair", line: "crosshair", polygon: "crosshair", star: "crosshair",
-  eyedropper: "copy", artboard: "crosshair", gradient: "crosshair",
+  eyedropper: "copy", artboard: "crosshair", gradient: "crosshair", eraser: "cell", scissors: "crosshair", knife: "crosshair", shapebuilder: "crosshair",
 };
 
 function collectCands(doc: Doc, exclude: Set<string>): Cands {
@@ -80,6 +82,9 @@ export function Canvas() {
   const [pencil, setPencil] = useState<XY[]>([]);
   const [smart, setSmart] = useState<{ x: number[]; y: number[] }>({ x: [], y: [] });
   const [guideDraft, setGuideDraft] = useState<{ axis: "x" | "y"; pos: number } | null>(null);
+  const [sb, setSb] = useState<{ regions: Region[]; ids: string[] } | null>(null);
+  const [sbHover, setSbHover] = useState(-1);
+  const [sbPick, setSbPick] = useState<{ picked: number[]; remove: boolean } | null>(null);
   const pointers = useRef(new Map<number, XY>());
   const pinch = useRef<{ d: number; z: number; cx: number; cy: number; px: number; py: number } | null>(null);
 
@@ -114,6 +119,16 @@ export function Canvas() {
       window.removeEventListener("keyup", up);
     };
   }, []);
+
+  // Constructor de formas: zonas de la selección actual.
+  useEffect(() => {
+    if (tool !== "shapebuilder") { setSb(null); return; }
+    const ids = zSort(doc, styledSelection().filter((id) => !isEffectivelyLocked(doc, id)));
+    if (ids.length < 2) { setSb(null); return; }
+    let alive = true;
+    void buildRegions(doc, ids).then((regions) => { if (alive) setSb(regions.length ? { regions, ids } : null); });
+    return () => { alive = false; };
+  }, [tool, doc, selection]);
 
   const penRef = useRef<Pt[]>([]);
   const moveBase = useRef<Doc | null>(null);
@@ -332,7 +347,18 @@ export function Canvas() {
         g.current = { k: "pen", start: p };
         return;
       }
-      case "pencil": case "brush":
+      case "scissors":
+        void scissorsClick(w);
+        return;
+      case "shapebuilder": {
+        if (!sb) { st.notify("Selecciona dos o más formas cerradas superpuestas.", "error"); return; }
+        const i = regionAt(sb.regions, w.x, w.y);
+        if (i < 0) return;
+        g.current = { k: "sb", picked: [i], remove: AL(e) };
+        setSbPick({ picked: [i], remove: AL(e) });
+        return;
+      }
+      case "pencil": case "brush": case "eraser": case "knife":
         g.current = { k: "pencil", pts: [w] };
         setPencil([w]);
         return;
@@ -412,6 +438,7 @@ export function Canvas() {
     const st = ed();
     if (!gg) {
       if (tool === "pen" && penRef.current.length) setHover(snapPt(w));
+      if (tool === "shapebuilder" && sb) setSbHover(regionAt(sb.regions, w.x, w.y));
       return;
     }
     switch (gg.k) {
@@ -525,6 +552,12 @@ export function Canvas() {
         gg.pts.push(w);
         setPencil([...gg.pts]);
         return;
+      case "sb": {
+        if (!sb) return;
+        const i = regionAt(sb.regions, w.x, w.y);
+        if (i >= 0 && !gg.picked.includes(i)) { gg.picked.push(i); setSbPick({ picked: [...gg.picked], remove: gg.remove }); }
+        return;
+      }
       case "anchor": {
         const W = worldM(st.gestureStart!, gg.id);
         const dl = apv(inv(W), w.x - gg.start.x, w.y - gg.start.y);
@@ -599,6 +632,12 @@ export function Canvas() {
     const r = vpRef.current!.getBoundingClientRect();
     const onRuler = e.clientX - r.left < 20 || e.clientY - r.top < 20;
     switch (gg.k) {
+      case "sb": {
+        setSbPick(null);
+        if (!sb) return;
+        applyShapeBuild(sb.ids, shapeBuildResult(sb.regions, gg.picked, gg.remove), gg.remove);
+        return;
+      }
       case "move":
         if (!gg.moved) st.cancelGesture();
         else st.endGesture(moveBase.current ? "Duplicar y mover" : "Mover");
@@ -701,6 +740,8 @@ export function Canvas() {
       case "pencil": {
         const pts = gg.pts;
         setPencil([]);
+        if (tool === "eraser") return void eraseAlong(pts);
+        if (tool === "knife") return void knifeAlong(pts);
         if (pts.length < 2) return;
         const sub = await simplifyPoints(pts, st.toolParams.smooth / st.view.zoom);
         const ds = st.defaultStyle;
@@ -797,6 +838,13 @@ export function Canvas() {
           <g data-art>
             <DocArt doc={doc} ctx={{ outline: ui.outline, interactive: true, zoom: z }} />
           </g>
+          {sb && sb.regions.map((r, i) => {
+            const on = sbPick ? sbPick.picked.includes(i) : i === sbHover;
+            return (
+              <path key={i} d={r.d} pointerEvents="none" fill={on ? (sbPick?.remove ? "#e5484d" : "var(--selection)") : "none"} fillOpacity={0.35}
+                stroke="var(--selection)" strokeWidth={1 / z} strokeDasharray={`${4 / z} ${3 / z}`} />
+            );
+          })}
           {ui.grid && <rect x={-1e5} y={-1e5} width={2e5} height={2e5} fill="url(#vs-grid)" pointerEvents="none" />}
         </g>
 
@@ -906,7 +954,7 @@ export function Canvas() {
             return <rect x={p.x} y={p.y} width={w} height={h} rx={tool === "rrect" ? toolParams.radius * z : 0} fill="none" stroke={selColor} strokeDasharray={tool === "artboard" ? "5 3" : undefined} />;
           })()}
           {lineDraft && <line x1={S(lineDraft[0]).x} y1={S(lineDraft[0]).y} x2={S(lineDraft[1]).x} y2={S(lineDraft[1]).y} stroke={selColor} />}
-          {pencil.length > 1 && <polyline points={pencil.map((p) => `${S(p).x},${S(p).y}`).join(" ")} fill="none" stroke={selColor} strokeWidth={tool === "brush" ? Math.max(1, toolParams.brushSize * z) : 1.5} strokeLinecap="round" strokeLinejoin="round" opacity={0.8} />}
+          {pencil.length > 1 && <polyline points={pencil.map((p) => `${S(p).x},${S(p).y}`).join(" ")} fill="none" stroke={selColor} strokeWidth={tool === "brush" ? Math.max(1, toolParams.brushSize * z) : tool === "eraser" ? toolParams.eraserSize : 1.5} strokeLinecap="round" strokeLinejoin="round" opacity={tool === "eraser" ? 0.35 : 0.8} strokeDasharray={tool === "knife" ? "4 3" : undefined} />}
           {pen.length > 0 && (() => {
             const sm = [z, 0, 0, z, view.panX, view.panY] as [number, number, number, number, number, number];
             const last = pen[pen.length - 1];
