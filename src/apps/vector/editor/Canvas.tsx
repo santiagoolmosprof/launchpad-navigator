@@ -2,7 +2,8 @@ import { deepClone } from "./geom";
 import { AL, SH } from "./touch";
 import { produce } from "immer";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPE } from "react";
-import { applyShapeBuild, eraseAlong, insertNode, knifeAlong, scissorsClick, setViewportEl, styledSelection, zoomTo } from "./actions";
+import { SYMBOL_MIME } from "./SymbolsPanel";
+import { applyShapeBuild, eraseAlong, insertNode, knifeAlong, placeSymbol, scissorsClick, setViewportEl, styledSelection, zoomTo } from "./actions";
 import { buildRegions, regionAt, shapeBuildResult, type Region } from "./shapeBuilder";
 import { ap, apv, inv, localBounds, matStr, mul, nearestOnSubs, P, rot, sc, splitSegment, subsToD, tr } from "./geom";
 import { applyWorld, duplicate, find, isEffectivelyLocked, selectionBounds, topLevelOf, uid, walk, worldBounds, worldM, zSort } from "./ops";
@@ -815,6 +816,8 @@ export function Canvas() {
       onPointerCancel={onUp}
       onDoubleClick={onDouble}
       onContextMenu={(e) => e.preventDefault()}
+      onDragOver={(e) => { if (e.dataTransfer.types.includes(SYMBOL_MIME)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } }}
+      onDrop={(e) => { const ref = e.dataTransfer.getData(SYMBOL_MIME); if (ref) { e.preventDefault(); e.stopPropagation(); placeSymbol(ref, toWorld(e.clientX, e.clientY)); } }}
     >
       <svg className="absolute inset-0 h-full w-full select-none" style={{ "--outline-ink": "var(--foreground-art)" } as React.CSSProperties}>
         <defs>

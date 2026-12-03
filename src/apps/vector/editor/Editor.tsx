@@ -127,6 +127,7 @@ export default function Editor() {
       if (k === "x") return run(e.shiftKey ? A.swapFillStroke : () => st.set({ fillFocus: st.fillFocus === "fill" ? "stroke" : "fill" }));
       if (k === "d" && !e.shiftKey) return run(A.defaultFillStroke);
       if (k === "/") return run(() => A.setPaint(st.fillFocus, { type: "none" }));
+      if (k === "f8") return run(A.createSymbol);
       if ((k === "[" || k === "]") && (st.tool === "eraser" || st.tool === "brush")) {
         const key = st.tool === "eraser" ? "eraserSize" : "brushSize";
         const v = st.toolParams[key];

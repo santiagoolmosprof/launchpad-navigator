@@ -1,3 +1,4 @@
+import { syncSymbols } from "./symbols";
 import { produce, type Draft } from "immer";
 import { create } from "zustand";
 import { find } from "./ops";
@@ -192,3 +193,7 @@ function pruneSelection() {
 }
 
 export const ed = () => useEd.getState();
+
+// Las instancias de símbolos se resuelven con el registro: se actualiza en cada cambio de documento.
+syncSymbols(useEd.getState().doc.symbols);
+useEd.subscribe((s) => syncSymbols(s.doc.symbols));

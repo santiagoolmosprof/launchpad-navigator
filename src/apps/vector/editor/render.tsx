@@ -1,5 +1,6 @@
 import type { ReactElement, SVGProps } from "react";
-import { fontStack, matStr, nodeSubs, subsToD, textLines } from "./geom";
+import { fontStack, localBounds, matStr, nodeSubs, subsToD, textLines } from "./geom";
+import { getSymbol } from "./symbols";
 import type { Doc, Node, Paint, Style, TextNode } from "./types";
 
 export type RenderCtx = { outline: boolean; interactive: boolean; zoom: number };
@@ -101,6 +102,18 @@ export function ArtNode({ node: n, ctx, locked }: { node: Node; ctx: RenderCtx; 
   if (ctx.interactive) {
     common["data-node-id"] = n.id;
     if (isLocked) common.pointerEvents = "none";
+  }
+  if (n.type === "symbol") {
+    const def = getSymbol(n.ref);
+    if (!def) return null;
+    // El contenido no es interactivo: se selecciona y transforma la instancia completa.
+    const inner = { ...ctx, interactive: false };
+    return (
+      <g {...common} data-symbol={ctx.interactive ? n.ref : undefined}>
+        {def.children.map((c) => <ArtNode key={c.id} node={c} ctx={inner} />)}
+        {ctx.interactive && !isLocked && (() => { const b = localBounds(n); return b ? <rect x={b.x} y={b.y} width={b.w} height={b.h} fill="transparent" /> : null; })()}
+      </g>
+    );
   }
   if (n.type === "group") {
     if (n.clip && n.children.length > 1) {

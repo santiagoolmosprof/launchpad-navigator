@@ -106,6 +106,13 @@ export function buildMenus(f: FileCmds, { ui, sel, past, fut, clip }: MenuState)
         { label: "Crear contornos de texto", sc: `Shift+${mod}O`, run: () => void A.outlineText(), disabled: none },
         "-",
         {
+          sub: "Símbolo",
+          items: [
+            { label: "Crear símbolo con la selección", sc: "F8", run: A.createSymbol, disabled: none },
+            { label: "Romper enlace con símbolo", run: A.detachSymbol, disabled: none },
+          ],
+        },
+        {
           sub: "Buscatrazos",
           items: [
             { label: "Unir", run: () => void A.booleanSel("unite"), disabled: sel < 2 },

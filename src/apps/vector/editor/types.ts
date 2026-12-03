@@ -44,10 +44,13 @@ export type TextNode = Base & {
 };
 export type ImageNode = Base & { type: "image"; href: string; w: number; h: number };
 export type GroupNode = Base & { type: "group"; children: Node[]; clip: boolean };
+/** Instancia de un símbolo: dibuja el contenido de `doc.symbols[ref]` con su propia transformación. */
+export type SymbolNode = Base & { type: "symbol"; ref: string };
+export type SymbolDef = { id: string; name: string; children: Node[] };
 
 export type ShapeNode = RectNode | EllipseNode | PolygonNode | StarNode;
 export type StyledNode = ShapeNode | PathNode | TextNode;
-export type Node = ShapeNode | PathNode | TextNode | ImageNode | GroupNode;
+export type Node = ShapeNode | PathNode | TextNode | ImageNode | GroupNode | SymbolNode;
 
 export type Layer = { id: string; name: string; visible: boolean; locked: boolean; color: string; children: Node[] };
 export type Artboard = { id: string; name: string; x: number; y: number; w: number; h: number };
@@ -62,6 +65,7 @@ export type Doc = {
   activeLayer: string;
   swatches: string[];
   guides: Guide[];
+  symbols?: SymbolDef[];
 };
 
 export type Rect = { x: number; y: number; w: number; h: number };

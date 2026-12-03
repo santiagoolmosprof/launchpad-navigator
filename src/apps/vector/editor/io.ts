@@ -68,6 +68,7 @@ export function validateDoc(x: unknown): Doc {
     throw new Error("El archivo no es un documento de Vector válido.");
   d.guides ??= [];
   d.swatches ??= [];
+  d.symbols ??= [];
   if (!d.layers.find((l) => l.id === d.activeLayer)) d.activeLayer = d.layers[0]?.id;
   if (!d.artboards.find((a) => a.id === d.activeArtboard)) d.activeArtboard = d.artboards[0].id;
   return d;

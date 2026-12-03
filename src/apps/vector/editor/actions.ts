@@ -1,4 +1,4 @@
-import { ap, apv, deepClone, nodeSubs } from "./geom";
+import { ap, apv, deepClone, localBounds, nodeSubs } from "./geom";
 import { I, inv, mul, rot, sc, tr } from "./geom";
 import {
   allNodeIds, applyWorld, arrange, cloneNode, duplicate, find, groupNodes, isEffectivelyLocked, removeNodes,
@@ -99,7 +99,7 @@ export function makeClip() {
   const { doc } = ed();
   const top = zSort(doc, sel()).at(-1)!;
   const t = find(doc, top)!.node;
-  if (t.type === "group" || t.type === "image")
+  if (t.type === "group" || t.type === "image" || t.type === "symbol")
     return ed().notify("El objeto superior debe ser una forma, trazado o texto para usarse como máscara.", "error");
   let id: string | null = null;
   ed().commit("Crear máscara de recorte", (d) => {
@@ -662,3 +662,119 @@ export function applyShapeBuild(ids: string[], out: { src: string; subs: SubPath
   });
   ed().select(made);
 }
+
+/* ---------- Símbolos ---------- */
+/** Copia de los objetos con la transformación del mundo aplicada y desplazados a `origin`. */
+function bakeNodes(doc: Doc, ids: string[], origin: { x: number; y: number }): Node[] {
+  return zSort(doc, ids).map((id) => {
+    const c = cloneNode(find(doc, id)!.node);
+    c.m = mul(tr(-origin.x, -origin.y), worldM(doc, id));
+    c.locked = false;
+    return c;
+  });
+}
+
+const symbolCount = (doc: Doc, ref: string) => { let k = 0; walk(doc, (n) => { if (n.type === "symbol" && n.ref === ref) k++; }); return k; };
+
+/** Sustituye la selección por una instancia del símbolo `ref` en la posición de los objetos. */
+function replaceSelWithInstance(d: Doc, ids: string[], ref: string, name: string, origin: { x: number; y: number }) {
+  const top = zSort(d, ids).at(-1)!;
+  const ft = find(d, top)!;
+  const inst: Node = { id: uid("s"), type: "symbol", ref, name, visible: true, locked: false, opacity: 1, m: mul(inv(ft.parentM), tr(origin.x, origin.y)) };
+  ft.parent.splice(ft.index + 1, 0, inst);
+  removeNodes(d, ids);
+  return inst.id;
+}
+
+export function createSymbol() {
+  if (!need()) return;
+  const { doc } = ed();
+  const ids = sel();
+  const b = selectionBounds(doc, ids);
+  if (!b) return;
+  const n = (doc.symbols?.length ?? 0) + 1;
+  const def = { id: uid("sym"), name: `Símbolo ${n}`, children: bakeNodes(doc, ids, b) };
+  let inst = "";
+  ed().commit("Crear símbolo", (d) => {
+    (d.symbols ??= []).push(def as never);
+    inst = replaceSelWithInstance(d as Doc, ids, def.id, def.name, b);
+  });
+  ed().select([inst]);
+  ed().notify(`«${def.name}» creado. Arrástralo desde el panel Símbolos para colocar más copias.`);
+}
+
+export function placeSymbol(ref: string, at?: { x: number; y: number }) {
+  const { doc } = ed();
+  const def = doc.symbols?.find((s) => s.id === ref);
+  if (!def) return;
+  const tmp: Node = { id: uid("s"), type: "symbol", ref, name: def.name, visible: true, locked: false, opacity: 1, m: [...I] as Mat };
+  const b = localBounds(tmp) ?? { x: 0, y: 0, w: 0, h: 0 };
+  const ab = doc.artboards.find((a) => a.id === doc.activeArtboard)!;
+  const c = at ?? { x: ab.x + ab.w / 2, y: ab.y + ab.h / 2 };
+  tmp.m = tr(c.x - b.x - b.w / 2, c.y - b.y - b.h / 2);
+  insertNode(tmp, "Colocar símbolo");
+}
+
+/** Romper enlace: cada instancia seleccionada pasa a ser un grupo editable. */
+export function detachSymbol() {
+  const { doc } = ed();
+  const ids = sel().filter((id) => find(doc, id)?.node.type === "symbol");
+  if (!ids.length) return ed().notify("Selecciona una instancia de símbolo.", "error");
+  const out: string[] = [];
+  ed().commit("Romper enlace con símbolo", (d) => {
+    for (const id of ids) {
+      const f = find(d as Doc, id);
+      if (!f || f.node.type !== "symbol") continue;
+      const def = (d as Doc).symbols?.find((s) => s.id === (f.node as { ref: string }).ref);
+      const g: Node = { id: uid("g"), type: "group", name: f.node.name, visible: f.node.visible, locked: false, opacity: f.node.opacity, m: f.node.m, clip: false, children: (def?.children ?? []).map((c) => cloneNode(deepClone(c))) };
+      f.parent[f.index] = g;
+      out.push(g.id);
+    }
+  });
+  ed().select(out);
+}
+
+/** Redefinir: el contenido del símbolo pasa a ser la selección; todas las copias se actualizan. */
+export function redefineSymbol(ref: string) {
+  if (!need()) return;
+  const { doc } = ed();
+  const ids = sel();
+  if (ids.some((id) => { const n = find(doc, id)?.node; return n?.type === "symbol" && n.ref === ref; }))
+    return ed().notify("La selección no puede contener copias del mismo símbolo. Rompe antes el enlace.", "error");
+  const b = selectionBounds(doc, ids);
+  const def = doc.symbols?.find((s) => s.id === ref);
+  if (!b || !def) return;
+  const children = bakeNodes(doc, ids, b);
+  let inst = "";
+  ed().commit("Redefinir símbolo", (d) => {
+    const s = (d as Doc).symbols!.find((x) => x.id === ref)!;
+    s.children = children as never;
+    inst = replaceSelWithInstance(d as Doc, ids, ref, def.name, b);
+  });
+  ed().select([inst]);
+  const k = symbolCount(ed().doc, ref);
+  ed().notify(`«${def.name}» redefinido: ${k} ${k === 1 ? "copia actualizada" : "copias actualizadas"}.`);
+}
+
+export function renameSymbol(ref: string, name: string) {
+  ed().commit("Renombrar símbolo", (d) => { const s = (d as Doc).symbols?.find((x) => x.id === ref); if (s) s.name = name; });
+}
+
+/** Eliminar un símbolo: sus copias se convierten antes en grupos, para no perder nada. */
+export function deleteSymbol(ref: string) {
+  const k = symbolCount(ed().doc, ref);
+  ed().commit("Eliminar símbolo", (d) => {
+    const doc = d as Doc;
+    const def = doc.symbols?.find((s) => s.id === ref);
+    if (!def) return;
+    const hits: { parent: Node[]; index: number; node: Node }[] = [];
+    walk(doc, (n, info) => { if (n.type === "symbol" && n.ref === ref) hits.push({ parent: info.parent, index: info.index, node: n }); });
+    for (const h of hits) {
+      h.parent[h.index] = { id: uid("g"), type: "group", name: h.node.name, visible: h.node.visible, locked: h.node.locked, opacity: h.node.opacity, m: h.node.m, clip: false, children: def.children.map((c) => cloneNode(deepClone(c))) };
+    }
+    doc.symbols = doc.symbols!.filter((s) => s.id !== ref);
+  });
+  if (k) ed().notify(`Símbolo eliminado. Sus ${k} copias se han convertido en grupos.`);
+}
+
+export const symbolUses = (ref: string) => symbolCount(ed().doc, ref);

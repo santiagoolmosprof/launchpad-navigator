@@ -14,13 +14,14 @@ import { ed, useEd } from "./store";
 import { paintCss, useActiveStyle } from "./Toolbar";
 import type { Doc, Node, Paint, Stop, TextNode } from "./types";
 import { isStyled } from "./types";
-import { Circle as CircleIcon, Hexagon, Image as ImageIcon, Spline, Square, Star as StarIcon, Type as TypeIcon } from "lucide-react";
+import { Circle as CircleIcon, Component, Hexagon, Image as ImageIcon, Spline, Square, Star as StarIcon, Type as TypeIcon } from "lucide-react";
+import { SymbolsPanel } from "./SymbolsPanel";
 
-const TYPE_ICONS = { rect: Square, ellipse: CircleIcon, polygon: Hexagon, star: StarIcon, path: Spline, text: TypeIcon, image: ImageIcon } as const;
+const TYPE_ICONS = { rect: Square, ellipse: CircleIcon, polygon: Hexagon, star: StarIcon, path: Spline, text: TypeIcon, image: ImageIcon, symbol: Component } as const;
 import { HexInput, IconBtn, Num, Section, hexToRgb, rgbToHex } from "./ui";
 
 const FONTS = ["IBM Plex Sans", "IBM Plex Mono", "Fraunces", "Space Grotesk", "Georgia", "Arial", "Helvetica", "Times New Roman", "Courier New", "Verdana", "system-ui"];
-const TYPE_NAMES: Record<string, string> = { rect: "Rectángulo", ellipse: "Elipse", polygon: "Polígono", star: "Estrella", path: "Trazado", text: "Texto", image: "Imagen", group: "Grupo" };
+const TYPE_NAMES: Record<string, string> = { rect: "Rectángulo", ellipse: "Elipse", polygon: "Polígono", star: "Estrella", path: "Trazado", text: "Texto", image: "Imagen", group: "Grupo", symbol: "Símbolo" };
 
 /* ---------------- Properties ---------------- */
 export function PropertiesPanel() {
@@ -112,6 +113,7 @@ function TypeProps({ n }: { n: Node }) {
     );
   if (n.type === "text") return <TextProps n={n} />;
   if (n.type === "image") return <div className="vs-muted text-[11px]">Imagen incrustada {Math.round(n.w)}×{Math.round(n.h)} px (referencia rasterizada)</div>;
+  if (n.type === "symbol") return <div className="vs-muted text-[11px]">Copia de «{ed().doc.symbols?.find((s) => s.id === n.ref)?.name ?? "símbolo perdido"}» · se actualiza al redefinir el símbolo</div>;
   if (n.type === "group") return <div className="vs-muted text-[11px]">{n.children.length} objetos{n.clip ? " · el superior actúa de máscara" : ""}</div>;
   return null;
 }
@@ -328,7 +330,7 @@ function rename(id: string, name: string, isLayer: boolean) {
   });
 }
 
-function NameEdit({ name, onDone }: { name: string; onDone: (v: string | null) => void }) {
+export function NameEdit({ name, onDone }: { name: string; onDone: (v: string | null) => void }) {
   const [v, setV] = useState(name);
   return <input autoFocus className="vs-text-input h-5 flex-1" value={v} onChange={(e) => setV(e.target.value)} onBlur={() => onDone(v.trim() || null)} onKeyDown={(e) => { if (e.key === "Enter") onDone(v.trim() || null); if (e.key === "Escape") onDone(null); e.stopPropagation(); }} />;
 }
@@ -455,6 +457,7 @@ export function RightPanels({ className = "" }: { className?: string }) {
     <aside className={`vs-panels ${className}`} aria-label="Paneles">
       <PropertiesPanel />
       <LayersPanel />
+      <SymbolsPanel />
       <ColorPanel />
       <StrokePanel />
       <GradientPanel />

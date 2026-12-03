@@ -5,7 +5,7 @@ import { importSVG } from "./io";
 import { ArtNode } from "./render";
 import { uid } from "./ops";
 import { ed, useEd } from "./store";
-import type { Node } from "./types";
+import type { Node, SymbolDef } from "./types";
 
 /**
  * Portapapeles del sistema. Al copiar se escribe un SVG normal (lo entienden Figma, Illustrator,
@@ -15,25 +15,43 @@ import type { Node } from "./types";
  */
 const META_ID = "vector-clipboard";
 
-function vectorNodesFrom(text: string): Node[] | null {
+type ClipData = { nodes: Node[]; symbols?: SymbolDef[] };
+
+function vectorNodesFrom(text: string): ClipData | null {
   if (!text.includes(META_ID)) return null;
   try {
     const doc = new DOMParser().parseFromString(text, "image/svg+xml");
     const raw = doc.getElementById(META_ID)?.textContent;
-    const nodes = raw ? (JSON.parse(raw) as Node[]) : null;
-    return Array.isArray(nodes) && nodes.length ? nodes : null;
+    const data = raw ? (JSON.parse(raw) as Node[] | ClipData) : null;
+    const clip = Array.isArray(data) ? { nodes: data } : data;
+    return clip && Array.isArray(clip.nodes) && clip.nodes.length ? clip : null;
   } catch {
     return null;
   }
+}
+
+/** Definiciones de símbolos que usan los nodos (incluidas las anidadas). */
+function usedSymbols(nodes: Node[]): SymbolDef[] {
+  const all = ed().doc.symbols ?? [];
+  const out = new Map<string, SymbolDef>();
+  const rec = (n: Node) => {
+    if (n.type === "group") n.children.forEach(rec);
+    if (n.type === "symbol" && !out.has(n.ref)) { const d = all.find((s) => s.id === n.ref); if (d) { out.set(d.id, d); d.children.forEach(rec); } }
+  };
+  nodes.forEach(rec);
+  return [...out.values()];
 }
 
 const looksLikeSVG = (t: string) => /^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*(<!DOCTYPE[^>]*>\s*)?<svg[\s>]/i.test(t);
 
 /** Pega texto del portapapeles. Devuelve false si no era nada que Vector entienda. */
 export async function pasteText(text: string, inPlace: boolean): Promise<boolean> {
-  const nodes = vectorNodesFrom(text);
-  if (nodes) {
-    useEd.setState({ clipboard: nodes });
+  const clip = vectorNodesFrom(text);
+  if (clip) {
+    const have = new Set((ed().doc.symbols ?? []).map((s) => s.id));
+    const missing = (clip.symbols ?? []).filter((s) => !have.has(s.id));
+    if (missing.length) ed().commit("Pegar símbolos", (d) => { (d.symbols ??= []).push(...(missing as never[])); });
+    useEd.setState({ clipboard: clip.nodes });
     A.paste(inPlace);
     return true;
   }
@@ -64,7 +82,7 @@ function nodesToSVG(nodes: Node[]): string | null {
   const el = createElement(
     "svg",
     { xmlns: "http://www.w3.org/2000/svg", width: +vb.w.toFixed(2), height: +vb.h.toFixed(2), viewBox: `${vb.x} ${vb.y} ${vb.w} ${vb.h}` },
-    createElement("metadata", { id: META_ID }, JSON.stringify(nodes)),
+    createElement("metadata", { id: META_ID }, JSON.stringify({ nodes, symbols: usedSymbols(nodes) })),
     ...nodes.map((n) => createElement(ArtNode, { key: n.id, node: n, ctx: { outline: false, interactive: false, zoom: 1 } })),
   );
   return serverMod.renderToStaticMarkup(el).replace(/ data-[a-z-]+="[^"]*"/g, "");
