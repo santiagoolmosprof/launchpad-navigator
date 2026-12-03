@@ -235,6 +235,26 @@ export function distribute(axis: "h" | "v") {
   );
 }
 
+/** Distribuir espacio: deja el mismo hueco entre objetos consecutivos (no entre centros). */
+export function distributeSpacing(axis: "h" | "v") {
+  const { doc } = ed();
+  if (sel().length < 3) return ed().notify("Distribuir espacio necesita 3 o más objetos.", "error");
+  const key = axis === "h" ? "x" : "y";
+  const size = axis === "h" ? "w" : "h";
+  const items = sel().map((id) => ({ id, b: worldBounds(doc, id)! })).filter((i) => i.b).sort((a, b) => a.b[key] - b.b[key]);
+  const start = items[0].b[key];
+  const end = Math.max(...items.map((i) => i.b[key] + i.b[size]));
+  const gap = (end - start - items.reduce((s, i) => s + i.b[size], 0)) / (items.length - 1);
+  ed().commit("Distribuir espacio", (d) => {
+    let pos = start;
+    for (const it of items) {
+      const delta = pos - it.b[key];
+      applyWorld(d as Doc, it.id, axis === "h" ? tr(delta, 0) : tr(0, delta));
+      pos += it.b[size] + gap;
+    }
+  });
+}
+
 /* ---------- styles ---------- */
 export function styledSelection() {
   const { doc } = ed();
@@ -341,7 +361,19 @@ export function duplicateArtboard(id: string) {
 }
 export function deleteArtboard(id: string) {
   if (ed().doc.artboards.length <= 1) return ed().notify("El documento necesita al menos una mesa de trabajo.", "error");
-  ed().commit("Eliminar mesa de trabajo", (d) => {
+  const { doc } = ed();
+  const ab = doc.artboards.find((a) => a.id === id);
+  if (!ab) return;
+  // Objetos que solo están en esta mesa: se ofrece borrarlos con ella para no dejarlos sueltos.
+  const inside = allNodeIds(doc, false).filter((nid) => {
+    const b = worldBounds(doc, nid);
+    if (!b) return false;
+    const within = b.x >= ab.x - 0.5 && b.y >= ab.y - 0.5 && b.x + b.w <= ab.x + ab.w + 0.5 && b.y + b.h <= ab.y + ab.h + 0.5;
+    return within;
+  });
+  const withObjects = inside.length > 0 && window.confirm(`La mesa «${ab.name}» contiene ${inside.length} ${inside.length === 1 ? "objeto" : "objetos"}. ¿Borrarlos también?\n\nAceptar: borrar mesa y objetos · Cancelar: borrar solo la mesa`);
+  ed().commit(withObjects ? "Eliminar mesa y su contenido" : "Eliminar mesa de trabajo", (d) => {
+    if (withObjects) removeNodes(d as Doc, inside);
     d.artboards = d.artboards.filter((a) => a.id !== id);
     if (d.activeArtboard === id) d.activeArtboard = d.artboards[0].id;
   });

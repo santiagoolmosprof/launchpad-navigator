@@ -105,6 +105,11 @@ export function buildMenus(f: FileCmds, { ui, sel, past, fut, clip }: MenuState)
         { label: "Contornear trazo", run: () => void A.outlineStroke(), disabled: none },
         { label: "Crear contornos de texto", sc: `Shift+${mod}O`, run: () => void A.outlineText(), disabled: none },
         "-",
+        "-",
+        { label: "Repetir (radial, cuadrícula, espejo)…", run: () => setUI({ dialog: "repeat" }), disabled: none },
+        { label: "Fusión…", run: () => setUI({ dialog: "blend" }), disabled: sel !== 2 },
+        { label: "Recolorear…", run: () => setUI({ dialog: "recolor" }) },
+        { label: "Vectorizar imagen…", run: () => setUI({ dialog: "trace" }), disabled: sel !== 1 },
         {
           sub: "Símbolo",
           items: [

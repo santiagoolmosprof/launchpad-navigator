@@ -20,7 +20,7 @@ export type UIState = {
   gridSize: number;
   rightPanel: boolean;
   leftPanel: boolean;
-  dialog: null | "new" | "export" | "shortcuts" | "about";
+  dialog: null | "new" | "export" | "shortcuts" | "about" | "repeat" | "blend" | "recolor" | "trace";
   closedSections: Record<string, boolean>;
 };
 

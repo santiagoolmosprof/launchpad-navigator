@@ -5,6 +5,7 @@ import { download, exportPNG, exportSVGString, safeName } from "./io";
 import { blankDoc } from "./sample";
 import { ed, useEd } from "./store";
 import { Num } from "./ui";
+import { BlendDlg, RecolorDlg, RepeatDlg, TraceDlg } from "./CreativeDialogs";
 
 const PRESETS: Record<string, [number, number]> = { A4: [595, 842], A3: [842, 1191], Carta: [612, 792], Cuadrado: [1080, 1080], "Pantalla 1920×1080": [1920, 1080] };
 
@@ -98,7 +99,7 @@ function About() {
 export function Dialogs() {
   const d = useEd((s) => s.ui.dialog);
   const close = () => ed().setUI({ dialog: null });
-  const titles = { new: "Nuevo documento", export: "Exportar", shortcuts: "Atajos de teclado", about: "Formatos y límites" } as const;
+  const titles = { new: "Nuevo documento", export: "Exportar", shortcuts: "Atajos de teclado", about: "Formatos y límites", repeat: "Repetir", blend: "Fusión", recolor: "Recolorear", trace: "Vectorizar imagen" } as const;
   return (
     <Dialog open={!!d} onOpenChange={(o) => !o && close()}>
       <DialogContent className="vs-dialog max-w-lg">
@@ -106,6 +107,10 @@ export function Dialogs() {
         {d === "new" && <NewDoc close={close} />}
         {d === "export" && <ExportDlg close={close} />}
         {d === "about" && <About />}
+        {d === "repeat" && <RepeatDlg close={close} />}
+        {d === "blend" && <BlendDlg close={close} />}
+        {d === "recolor" && <RecolorDlg close={close} />}
+        {d === "trace" && <TraceDlg close={close} />}
         {d === "shortcuts" && (
           <dl className="grid max-h-[60vh] grid-cols-[auto_1fr] gap-x-4 gap-y-1 overflow-auto text-[12px]">
             {SHORTCUTS.map(([k, v]) => <Fragment key={k}><dt className="font-mono text-[11px] vs-accent-text">{k}</dt><dd>{v}</dd></Fragment>)}

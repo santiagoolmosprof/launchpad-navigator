@@ -28,6 +28,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "idb-keyval": "^6.3.0",
+    "imagetracerjs": "^1.2.6",
     "immer": "^11.2.9",
     "jspdf": "^4.2.1",
     "lucide-react": "^0.575.0",

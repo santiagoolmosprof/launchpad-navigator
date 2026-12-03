@@ -1,11 +1,11 @@
 import {
   AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical,
   ChevronDown, ChevronRight, Copy, Eye, EyeOff, Lock, Plus, Trash2, Unlock, FlipHorizontal2, FlipVertical2,
-  AlignHorizontalSpaceAround, AlignVerticalSpaceAround, Layers as LayersIcon, Combine, SquareMinus, SquaresIntersect, SquaresExclude,
+  AlignHorizontalSpaceAround, AlignVerticalSpaceAround, AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, Layers as LayersIcon, Combine, SquareMinus, SquaresIntersect, SquaresExclude,
 } from "lucide-react";
 import { useState } from "react";
 import {
-  addArtboard, addLayer, align, booleanSel, deleteArtboard, distribute, duplicateArtboard, flip, setBounds,
+  addArtboard, addLayer, align, booleanSel, deleteArtboard, distribute, distributeSpacing, duplicateArtboard, flip, setBounds,
   setPaint, styledSelection, updateNodes, updateStyle, rotateSel,
 } from "./actions";
 import { matRotation, mul } from "./geom";
@@ -334,6 +334,8 @@ export function AlignPanel() {
         <IconBtn title="Alinear abajo" onClick={() => align("bottom", toAb)}><AlignEndHorizontal size={I} /></IconBtn>
         <IconBtn title="Distribuir centros horizontalmente (3+)" onClick={() => distribute("h")}><AlignHorizontalSpaceAround size={I} /></IconBtn>
         <IconBtn title="Distribuir centros verticalmente (3+)" onClick={() => distribute("v")}><AlignVerticalSpaceAround size={I} /></IconBtn>
+        <IconBtn title="Mismo espacio horizontal entre objetos (3+)" onClick={() => distributeSpacing("h")}><AlignHorizontalDistributeCenter size={I} /></IconBtn>
+        <IconBtn title="Mismo espacio vertical entre objetos (3+)" onClick={() => distributeSpacing("v")}><AlignVerticalDistributeCenter size={I} /></IconBtn>
       </div>
       <label className="vs-check mt-1.5"><input type="checkbox" checked={toAb} onChange={(e) => setToAb(e.target.checked)} /> Alinear a la mesa de trabajo</label>
     </Section>
