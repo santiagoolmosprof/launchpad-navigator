@@ -1,0 +1,391 @@
+import { deepClone } from "./geom";
+import { I, inv, mul, rot, sc, tr } from "./geom";
+import {
+  allNodeIds, applyWorld, arrange, cloneNode, duplicate, find, groupNodes, isEffectivelyLocked, removeNodes,
+  selectionBounds, toPathNode, ungroup, uid, worldBounds, zSort, type Arrange,
+} from "./ops";
+import { computeBoolean, type BoolOp } from "./paperOps";
+import { ed, useEd } from "./store";
+import type { Artboard, Doc, Node, Paint, PathNode, Style } from "./types";
+import { isStyled } from "./types";
+
+export let viewportEl: HTMLElement | null = null;
+export const setViewportEl = (el: HTMLElement | null) => (viewportEl = el);
+
+const sel = () => ed().selection;
+const need = (n = 1) => {
+  if (sel().length < n) {
+    ed().notify(n === 1 ? "Selecciona al menos un objeto." : `Selecciona al menos ${n} objetos.`, "error");
+    return false;
+  }
+  return true;
+};
+
+export function deleteSel() {
+  if (!sel().length) return;
+  const ids = sel();
+  ed().commit("Borrar", (d) => removeNodes(d as Doc, ids));
+  ed().select([]);
+}
+export function copySel() {
+  const { doc } = ed();
+  const nodes = zSort(doc, sel()).map((id) => {
+    const f = find(doc, id)!;
+    return { ...deepClone(f.node), m: mul(f.parentM, f.node.m) } as Node;
+  });
+  if (nodes.length) useEd.setState({ clipboard: nodes });
+}
+export function cutSel() {
+  copySel();
+  deleteSel();
+}
+export function paste(inPlace = false) {
+  const clip = ed().clipboard;
+  if (!clip.length) return;
+  const ids: string[] = [];
+  ed().commit("Pegar", (d) => {
+    const layer = d.layers.find((l) => l.id === d.activeLayer && !l.locked) ?? d.layers.find((l) => !l.locked);
+    if (!layer) return;
+    for (const n of clip) {
+      const c = cloneNode(n as Node);
+      if (!inPlace) c.m = mul(tr(10, 10), c.m);
+      layer.children.push(c as never);
+      ids.push(c.id);
+    }
+  });
+  ed().select(ids);
+  useEd.setState({ clipboard: clip.map((n) => ({ ...n, m: inPlace ? n.m : mul(tr(10, 10), n.m) }) as Node) });
+}
+export function duplicateSel() {
+  if (!need()) return;
+  let ids: string[] = [];
+  ed().commit("Duplicar", (d) => {
+    ids = duplicate(d as Doc, sel(), 10);
+  });
+  ed().select(ids);
+}
+export function selectAll() {
+  ed().set({ tool: ed().tool === "direct" ? "direct" : "select" });
+  ed().select(allNodeIds(ed().doc));
+}
+export const deselect = () => ed().select([]);
+
+export function groupSel() {
+  if (!need()) return;
+  let id: string | null = null;
+  ed().commit("Agrupar", (d) => {
+    id = groupNodes(d as Doc, sel());
+  });
+  if (id) ed().select([id]);
+}
+export function ungroupSel() {
+  const { doc } = ed();
+  const groups = sel().filter((id) => find(doc, id)?.node.type === "group");
+  if (!groups.length) return ed().notify("La selección no contiene grupos.", "error");
+  let out: string[] = [];
+  ed().commit("Desagrupar", (d) => {
+    for (const g of groups) out = out.concat(ungroup(d as Doc, g));
+  });
+  ed().select([...sel().filter((i) => !groups.includes(i)), ...out]);
+}
+export function arrangeSel(how: Arrange) {
+  if (!need()) return;
+  const labels = { front: "Traer al frente", forward: "Hacia delante", backward: "Hacia atrás", back: "Enviar al fondo" };
+  ed().commit(labels[how], (d) => arrange(d as Doc, sel(), how));
+}
+
+export function makeClip() {
+  if (!need(2)) return;
+  const { doc } = ed();
+  const top = zSort(doc, sel()).at(-1)!;
+  const t = find(doc, top)!.node;
+  if (t.type === "group" || t.type === "image")
+    return ed().notify("El objeto superior debe ser una forma, trazado o texto para usarse como máscara.", "error");
+  let id: string | null = null;
+  ed().commit("Crear máscara de recorte", (d) => {
+    id = groupNodes(d as Doc, sel(), true);
+  });
+  if (id) ed().select([id]);
+}
+export function releaseClip() {
+  const { doc } = ed();
+  const ids = sel().filter((id) => {
+    const n = find(doc, id)?.node;
+    return n?.type === "group" && n.clip;
+  });
+  if (!ids.length) return ed().notify("Selecciona un grupo de recorte.", "error");
+  let out: string[] = [];
+  ed().commit("Liberar máscara de recorte", (d) => {
+    for (const id of ids) out = out.concat(ungroup(d as Doc, id));
+  });
+  ed().select(out);
+}
+
+export function convertToPath() {
+  if (!need()) return;
+  const { doc } = ed();
+  const ids = sel().filter((id) => {
+    const t = find(doc, id)?.node.type;
+    return t && ["rect", "ellipse", "polygon", "star"].includes(t);
+  });
+  if (!ids.length) return ed().notify("Solo rectángulos, elipses, polígonos y estrellas se convierten en trazado.", "error");
+  ed().commit("Convertir en trazado", (d) => {
+    for (const id of ids) {
+      const f = find(d as Doc, id)!;
+      const p = toPathNode(f.node);
+      if (p) f.parent[f.index] = p;
+    }
+  });
+}
+
+export async function booleanSel(op: BoolOp) {
+  if (!need(2)) return;
+  const { doc } = ed();
+  const sorted = zSort(doc, sel());
+  const { subs, skipped } = await computeBoolean(doc, sorted, op);
+  if (!subs) return ed().notify("Buscatrazos necesita al menos dos formas o trazados (el texto y las imágenes no se admiten).", "error");
+  const styleSrc = find(doc, op === "subtract" ? sorted[0] : sorted.at(-1)!)!.node;
+  const bottom = find(doc, sorted[0])!;
+  const names = { unite: "Unir", subtract: "Menos frente", intersect: "Intersecar", exclude: "Excluir" };
+  const st: Style = isStyled(styleSrc)
+    ? deepClone(styleSrc.style)
+    : { fill: { type: "solid", color: "#888888" }, stroke: { type: "none" }, strokeWidth: 1, cap: "butt", join: "miter", dash: [] };
+  const id = uid("p");
+  ed().commit(`Buscatrazos: ${names[op]}`, (d) => {
+    const dd = d as Doc;
+    const node: PathNode = {
+      id, type: "path", name: names[op], visible: true, locked: false, opacity: styleSrc.opacity,
+      m: inv(bottom.parentM), subs, fillRule: "nonzero", style: st,
+    };
+    const b = find(dd, sorted[0])!;
+    b.parent.splice(b.index, 0, node);
+    removeNodes(dd, sorted);
+  });
+  ed().select([id]);
+  if (skipped.length) ed().notify(`Se omitieron: ${skipped.join(", ")}`);
+}
+
+/* ---------- transforms ---------- */
+export function transformSel(T: (b: { x: number; y: number; w: number; h: number }) => ReturnType<typeof tr>, label: string) {
+  const { doc } = ed();
+  const b = selectionBounds(doc, sel());
+  if (!b) return;
+  const M = T(b);
+  ed().commit(label, (d) => sel().forEach((id) => applyWorld(d as Doc, id, M)));
+}
+export const nudge = (dx: number, dy: number) => sel().length && transformSel(() => tr(dx, dy), "Mover");
+export const flip = (axis: "h" | "v") =>
+  need() && transformSel((b) => (axis === "h" ? sc(-1, 1, b.x + b.w / 2, 0) : sc(1, -1, 0, b.y + b.h / 2)), axis === "h" ? "Reflejar horizontal" : "Reflejar vertical");
+export const rotateSel = (deg: number) => transformSel((b) => rot(deg, b.x + b.w / 2, b.y + b.h / 2), "Rotar");
+
+export function setBounds(p: { x?: number; y?: number; w?: number; h?: number }, keepRatio = false) {
+  const { doc } = ed();
+  const b = selectionBounds(doc, sel());
+  if (!b) return;
+  let sx = p.w != null && b.w ? p.w / b.w : 1;
+  let sy = p.h != null && b.h ? p.h / b.h : 1;
+  if (keepRatio) {
+    if (p.w != null) sy = sx;
+    else if (p.h != null) sx = sy;
+  }
+  const nx = p.x ?? b.x;
+  const ny = p.y ?? b.y;
+  const M = mul(tr(nx, ny), mul(sc(sx, sy), tr(-b.x, -b.y)));
+  ed().commit("Transformar", (d) => sel().forEach((id) => applyWorld(d as Doc, id, M)));
+}
+
+export type AlignKind = "left" | "hcenter" | "right" | "top" | "vcenter" | "bottom";
+export function align(kind: AlignKind, toArtboard: boolean) {
+  const { doc } = ed();
+  const ids = sel();
+  if (!ids.length || (!toArtboard && ids.length < 2)) return ed().notify(toArtboard ? "Selecciona objetos." : "Selecciona 2 o más objetos o alinea a la mesa.", "error");
+  const ab = doc.artboards.find((a) => a.id === doc.activeArtboard)!;
+  const ref = toArtboard ? { x: ab.x, y: ab.y, w: ab.w, h: ab.h } : selectionBounds(doc, ids)!;
+  ed().commit("Alinear", (d) => {
+    for (const id of ids) {
+      const b = worldBounds(d as Doc, id);
+      if (!b) continue;
+      let dx = 0, dy = 0;
+      if (kind === "left") dx = ref.x - b.x;
+      if (kind === "right") dx = ref.x + ref.w - b.x - b.w;
+      if (kind === "hcenter") dx = ref.x + ref.w / 2 - b.x - b.w / 2;
+      if (kind === "top") dy = ref.y - b.y;
+      if (kind === "bottom") dy = ref.y + ref.h - b.y - b.h;
+      if (kind === "vcenter") dy = ref.y + ref.h / 2 - b.y - b.h / 2;
+      applyWorld(d as Doc, id, tr(dx, dy));
+    }
+  });
+}
+export function distribute(axis: "h" | "v") {
+  const { doc } = ed();
+  if (sel().length < 3) return ed().notify("Distribuir necesita 3 o más objetos.", "error");
+  const items = sel().map((id) => ({ id, b: worldBounds(doc, id)! })).filter((i) => i.b);
+  const key = axis === "h" ? "x" : "y";
+  const size = axis === "h" ? "w" : "h";
+  items.sort((a, b) => a.b[key] + a.b[size] / 2 - (b.b[key] + b.b[size] / 2));
+  const first = items[0].b[key] + items[0].b[size] / 2;
+  const last = items.at(-1)!.b[key] + items.at(-1)!.b[size] / 2;
+  const step = (last - first) / (items.length - 1);
+  ed().commit("Distribuir", (d) =>
+    items.forEach((it, i) => {
+      const c = it.b[key] + it.b[size] / 2;
+      const delta = first + step * i - c;
+      applyWorld(d as Doc, it.id, axis === "h" ? tr(delta, 0) : tr(0, delta));
+    }),
+  );
+}
+
+/* ---------- styles ---------- */
+export function styledSelection() {
+  const { doc } = ed();
+  const out: string[] = [];
+  const rec = (n: Node) => {
+    if (n.type === "group") n.children.forEach(rec);
+    else if (isStyled(n)) out.push(n.id);
+  };
+  sel().forEach((id) => {
+    const f = find(doc, id);
+    if (f) rec(f.node);
+  });
+  return out;
+}
+export function updateStyle(patch: (s: Style) => void, label = "Cambiar apariencia") {
+  const ids = styledSelection();
+  if (!ids.length) {
+    const s = deepClone(ed().defaultStyle);
+    patch(s);
+    useEd.setState({ defaultStyle: s });
+    return;
+  }
+  ed().commit(label, (d) => {
+    for (const id of ids) {
+      const n = find(d as Doc, id)?.node;
+      if (n && isStyled(n)) patch(n.style);
+    }
+  });
+}
+export const setPaint = (which: "fill" | "stroke", p: Paint) =>
+  updateStyle((s) => {
+    s[which] = deepClone(p);
+    if (which === "stroke" && p.type !== "none" && !s.strokeWidth) s.strokeWidth = 1;
+  }, which === "fill" ? "Cambiar relleno" : "Cambiar trazo");
+export const swapFillStroke = () =>
+  updateStyle((s) => {
+    const f = s.fill;
+    s.fill = s.stroke;
+    s.stroke = f;
+  }, "Intercambiar relleno y trazo");
+export const defaultFillStroke = () =>
+  updateStyle((s) => {
+    s.fill = { type: "solid", color: "#ffffff" };
+    s.stroke = { type: "solid", color: "#000000" };
+    s.strokeWidth = 1;
+  }, "Relleno y trazo por defecto");
+
+export function updateNodes(patch: (n: Node) => void, label: string, ids = sel()) {
+  ed().commit(label, (d) => ids.forEach((id) => {
+    const n = find(d as Doc, id)?.node;
+    if (n) patch(n as Node);
+  }));
+}
+
+/* ---------- view ---------- */
+export function viewportSize() {
+  const r = viewportEl?.getBoundingClientRect();
+  return { w: r?.width ?? 800, h: r?.height ?? 600 };
+}
+export function zoomTo(z: number, cx?: number, cy?: number) {
+  const { view } = ed();
+  const { w, h } = viewportSize();
+  const px = cx ?? w / 2;
+  const py = cy ?? h / 2;
+  const nz = Math.max(0.02, Math.min(64, z));
+  const k = nz / view.zoom;
+  ed().setView({ zoom: nz, panX: px - (px - view.panX) * k, panY: py - (py - view.panY) * k });
+}
+export function fitRect(r: { x: number; y: number; w: number; h: number }, pad = 60) {
+  const { w, h } = viewportSize();
+  const z = Math.max(0.02, Math.min(64, Math.min((w - pad * 2) / Math.max(r.w, 1), (h - pad * 2) / Math.max(r.h, 1))));
+  ed().setView({ zoom: z, panX: w / 2 - (r.x + r.w / 2) * z, panY: h / 2 - (r.y + r.h / 2) * z });
+}
+export const fitArtboard = () => {
+  const { doc } = ed();
+  fitRect(doc.artboards.find((a) => a.id === doc.activeArtboard) ?? doc.artboards[0]);
+};
+export const fitAll = () => {
+  const { doc } = ed();
+  const ab = doc.artboards;
+  const x = Math.min(...ab.map((a) => a.x)), y = Math.min(...ab.map((a) => a.y));
+  fitRect({ x, y, w: Math.max(...ab.map((a) => a.x + a.w)) - x, h: Math.max(...ab.map((a) => a.y + a.h)) - y });
+};
+export const zoomSelection = () => {
+  const b = selectionBounds(ed().doc, sel());
+  if (b) fitRect(b, 80);
+  else ed().notify("No hay selección.", "error");
+};
+
+/* ---------- artboards ---------- */
+export function addArtboard(ab?: Partial<Artboard>) {
+  const { doc } = ed();
+  const last = doc.artboards.at(-1)!;
+  const id = uid("ab");
+  ed().commit("Nueva mesa de trabajo", (d) => {
+    d.artboards.push({ id, name: `Mesa de trabajo ${d.artboards.length + 1}`, x: last.x + last.w + 60, y: last.y, w: last.w, h: last.h, ...ab });
+    d.activeArtboard = id;
+  });
+  return id;
+}
+export function duplicateArtboard(id: string) {
+  const a = ed().doc.artboards.find((x) => x.id === id);
+  if (a) addArtboard({ name: `${a.name} copia`, w: a.w, h: a.h });
+}
+export function deleteArtboard(id: string) {
+  if (ed().doc.artboards.length <= 1) return ed().notify("El documento necesita al menos una mesa de trabajo.", "error");
+  ed().commit("Eliminar mesa de trabajo", (d) => {
+    d.artboards = d.artboards.filter((a) => a.id !== id);
+    if (d.activeArtboard === id) d.activeArtboard = d.artboards[0].id;
+  });
+}
+
+export function addLayer() {
+  const id = uid("l");
+  ed().commit("Nueva capa", (d) => {
+    d.layers.push({ id, name: `Capa ${d.layers.length + 1}`, visible: true, locked: false, color: ["#3e8bff", "#e8572a", "#2e7d4f", "#c94f6d"][d.layers.length % 4], children: [] });
+    d.activeLayer = id;
+  });
+}
+
+/** Insert node into the active (unlocked) layer; returns false if impossible. */
+export function insertNode(n: Node, label: string) {
+  const { doc } = ed();
+  const layer = doc.layers.find((l) => l.id === doc.activeLayer);
+  if (!layer || layer.locked || !layer.visible) {
+    ed().notify("La capa activa está bloqueada u oculta.", "error");
+    return false;
+  }
+  ed().commit(label, (d) => {
+    d.layers.find((l) => l.id === d.activeLayer)!.children.push(n as never);
+  });
+  ed().select([n.id]);
+  return true;
+}
+
+export function deleteAnchors() {
+  const { anchorSel, selection } = ed();
+  const id = selection[0];
+  if (!id || !anchorSel.length) return false;
+  ed().commit("Eliminar nodos", (d) => {
+    const f = find(d as Doc, id);
+    if (!f || f.node.type !== "path") return;
+    const n = f.node;
+    const bySub = new Map<number, Set<number>>();
+    anchorSel.forEach((r) => { if (!bySub.has(r.sub)) bySub.set(r.sub, new Set()); bySub.get(r.sub)!.add(r.idx); });
+    n.subs = n.subs.map((s, si) => ({ ...s, pts: s.pts.filter((_, i) => !bySub.get(si)?.has(i)) })).filter((s) => s.pts.length >= 2);
+    if (!n.subs.length) f.parent.splice(f.index, 1);
+  });
+  useEd.setState({ anchorSel: [] });
+  return true;
+}
+
+export const canSelect = (id: string) => !isEffectivelyLocked(ed().doc, id);
+export const identity = () => [...I];

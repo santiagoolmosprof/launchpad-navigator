@@ -1,0 +1,171 @@
+import { useEffect, useRef } from "react";
+import * as A from "./actions";
+import { ControlBar, MenuBar, StatusBar, type FileCmds } from "./Bars";
+import { Canvas } from "./Canvas";
+import { Dialogs } from "./Dialogs";
+import { autosave, download, exportSVGString, importSVG, loadAutosave, safeName, validateDoc } from "./io";
+import { uid } from "./ops";
+import { RightPanels } from "./Panels";
+import { sampleDoc } from "./sample";
+import { ed, useEd } from "./store";
+import { Toolbar } from "./Toolbar";
+import type { Tool } from "./types";
+
+const KEY_TOOLS: Record<string, Tool> = { v: "select", a: "direct", h: "hand", z: "zoom", m: "rect", l: "ellipse", p: "pen", b: "brush", n: "pencil", t: "text", i: "eyedropper", g: "gradient", "\\": "line" };
+const SHIFT_TOOLS: Record<string, Tool> = { m: "rrect", l: "polygon", s: "star", o: "artboard" };
+
+export default function Editor() {
+  const openRef = useRef<HTMLInputElement>(null);
+  const svgRef = useRef<HTMLInputElement>(null);
+  const imgRef = useRef<HTMLInputElement>(null);
+  const ui = useEd((s) => s.ui);
+  const toast = useEd((s) => s.toast);
+
+  // load autosave or sample
+  useEffect(() => {
+    (async () => {
+      const saved = await loadAutosave();
+      ed().loadDoc(saved ?? sampleDoc());
+      useEd.setState({ saveState: "saved" });
+      setTimeout(A.fitArtboard, 30);
+    })();
+  }, []);
+
+  // autosave
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout> | undefined;
+    let prev = ed().doc;
+    return useEd.subscribe((s) => {
+      if (s.doc === prev || s.gestureStart) return;
+      prev = s.doc;
+      clearTimeout(t);
+      t = setTimeout(async () => {
+        useEd.setState({ saveState: "saving" });
+        try { await autosave(ed().doc); useEd.setState({ saveState: "saved" }); } catch { useEd.setState({ saveState: "error" }); }
+      }, 700);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => useEd.setState({ toast: null }), 4200);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  const f: FileCmds = {
+    newDoc: () => ed().setUI({ dialog: "new" }),
+    open: () => openRef.current?.click(),
+    importSvg: () => svgRef.current?.click(),
+    place: () => imgRef.current?.click(),
+    save: () => { const d = ed().doc; download(new Blob([JSON.stringify(d)], { type: "application/json" }), `${safeName(d.name)}.vstudio.json`); },
+    exportDlg: () => ed().setUI({ dialog: "export" }),
+    exportSvgQuick: async () => { const d = ed().doc; const ab = d.artboards.find((a) => a.id === d.activeArtboard)!; download(new Blob([await exportSVGString(d, ab)], { type: "image/svg+xml" }), `${safeName(d.name)}-${safeName(ab.name)}.svg`); },
+    loadSample: () => { ed().loadDoc(sampleDoc()); setTimeout(A.fitArtboard, 30); },
+  };
+
+  // keyboard
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (t.closest("input, textarea, select, [contenteditable=true], [role=dialog], [role=menu]")) return;
+      const st = ed();
+      if (st.editingText) return;
+      const m = e.metaKey || e.ctrlKey;
+      const k = e.key.toLowerCase();
+      const run = (fn: () => void) => { e.preventDefault(); fn(); };
+      if (m) {
+        if (k === "z") return run(e.shiftKey ? st.redo : st.undo);
+        if (k === "c") return run(A.copySel);
+        if (k === "x") return run(A.cutSel);
+        if (k === "v") return run(() => A.paste(e.shiftKey));
+        if (k === "d" && e.shiftKey) return run(() => st.setUI({ checker: !st.ui.checker }));
+        if (k === "d") return run(A.duplicateSel);
+        if (k === "a") return run(e.shiftKey ? A.deselect : A.selectAll);
+        if (k === "s") return run(f.save);
+        if (k === "o") return run(f.open);
+        if (k === "n" && e.altKey) return run(f.newDoc);
+        if (k === "e" && e.altKey) return run(f.exportDlg);
+        if (k === "i" && e.shiftKey) return run(f.importSvg);
+        if (k === "p" && e.shiftKey) return run(f.place);
+        if (k === "g") return run(e.shiftKey ? A.ungroupSel : A.groupSel);
+        if (e.code === "Digit7") return run(e.altKey ? A.releaseClip : A.makeClip);
+        if (e.code === "BracketRight") return run(() => A.arrangeSel(e.shiftKey ? "front" : "forward"));
+        if (e.code === "BracketLeft") return run(() => A.arrangeSel(e.shiftKey ? "back" : "backward"));
+        if (e.code === "Digit0") return run(e.altKey ? A.fitAll : A.fitArtboard);
+        if (e.code === "Digit1") return run(() => A.zoomTo(1));
+        if (k === "=" || k === "+") return run(() => A.zoomTo(st.view.zoom * 1.25));
+        if (k === "-") return run(() => A.zoomTo(st.view.zoom / 1.25));
+        if (k === "z" && e.altKey) return run(A.zoomSelection);
+        if (k === "r") return run(() => st.setUI({ rulers: !st.ui.rulers }));
+        if (k === "'") return run(() => st.setUI(e.shiftKey ? { snapGrid: !st.ui.snapGrid } : { grid: !st.ui.grid }));
+        if (k === ";") return run(() => st.setUI({ guides: !st.ui.guides }));
+        if (k === "y") return run(() => st.setUI({ outline: !st.ui.outline }));
+        if (k === "u") return run(() => st.setUI({ snapObjects: !st.ui.snapObjects }));
+        return;
+      }
+      if (e.altKey && e.code === "Digit7") return;
+      if (k === "delete" || k === "backspace") return run(() => { if (!(st.tool === "direct" && A.deleteAnchors())) A.deleteSel(); });
+      if (k === "escape") return run(() => { st.select([]); });
+      if (k.startsWith("arrow")) {
+        const d = e.shiftKey ? 10 : 1;
+        return run(() => A.nudge(k === "arrowleft" ? -d : k === "arrowright" ? d : 0, k === "arrowup" ? -d : k === "arrowdown" ? d : 0));
+      }
+      if (k === "tab") return run(() => st.setUI({ rightPanel: !st.ui.rightPanel }));
+      if (k === "?") return run(() => st.setUI({ dialog: "shortcuts" }));
+      if (k === "x") return run(e.shiftKey ? A.swapFillStroke : () => st.set({ fillFocus: st.fillFocus === "fill" ? "stroke" : "fill" }));
+      if (k === "d" && !e.shiftKey) return run(A.defaultFillStroke);
+      if (k === "/") return run(() => A.setPaint(st.fillFocus, { type: "none" }));
+      const tool = e.shiftKey ? SHIFT_TOOLS[k] : KEY_TOOLS[k];
+      if (tool) run(() => st.setTool(tool));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const readText = (file: File) => file.text();
+
+  return (
+    <div className="vs-app">
+      <MenuBar f={f} />
+      <ControlBar />
+      <div className="vs-main">
+        {ui.leftPanel && <Toolbar onPlaceImage={f.place} />}
+        <main className="vs-stage" aria-label="Lienzo"><Canvas /></main>
+        {ui.rightPanel && <RightPanels />}
+      </div>
+      <StatusBar />
+      <Dialogs />
+      {toast && <div role="status" className={`vs-toast ${toast.kind === "error" ? "is-error" : ""}`}>{toast.msg}</div>}
+
+      <input ref={openRef} type="file" accept=".json,application/json" hidden onChange={async (e) => {
+        const file = e.target.files?.[0]; e.target.value = "";
+        if (!file) return;
+        try { ed().loadDoc(validateDoc(JSON.parse(await readText(file)))); setTimeout(A.fitArtboard, 30); ed().notify(`Abierto «${file.name}».`); }
+        catch (err) { ed().notify((err as Error).message || "No se pudo abrir el archivo.", "error"); }
+      }} />
+      <input ref={svgRef} type="file" accept=".svg,image/svg+xml" hidden onChange={async (e) => {
+        const file = e.target.files?.[0]; e.target.value = "";
+        if (!file) return;
+        try {
+          const { node, warnings } = await importSVG(await readText(file));
+          if (!node) return ed().notify("El SVG no contiene elementos compatibles.", "error");
+          node.name = file.name.replace(/\.svg$/i, "");
+          const d = ed().doc; const ab = d.artboards.find((a) => a.id === d.activeArtboard)!;
+          node.m = [node.m[0], node.m[1], node.m[2], node.m[3], node.m[4] + ab.x, node.m[5] + ab.y];
+          if (A.insertNode(node, "Importar SVG")) ed().notify(warnings.length ? `SVG importado. ${warnings.join(" ")}` : "SVG importado como grupo editable.");
+        } catch (err) { ed().notify((err as Error).message, "error"); }
+      }} />
+      <input ref={imgRef} type="file" accept="image/png,image/jpeg" hidden onChange={async (e) => {
+        const file = e.target.files?.[0]; e.target.value = "";
+        if (!file) return;
+        if (file.size > 15_000_000) return ed().notify("Imagen demasiado grande (máx. 15 MB).", "error");
+        const href = await new Promise<string>((res) => { const r = new FileReader(); r.onload = () => res(r.result as string); r.readAsDataURL(file); });
+        const img = new Image(); img.src = href; await img.decode().catch(() => null);
+        const d = ed().doc; const ab = d.artboards.find((a) => a.id === d.activeArtboard)!;
+        const s = Math.min(1, (ab.w * 0.8) / (img.naturalWidth || 1), (ab.h * 0.8) / (img.naturalHeight || 1));
+        const w = (img.naturalWidth || 200) * s, h = (img.naturalHeight || 200) * s;
+        A.insertNode({ id: uid("i"), type: "image", name: file.name, visible: true, locked: false, opacity: 1, href, w, h, m: [1, 0, 0, 1, ab.x + (ab.w - w) / 2, ab.y + (ab.h - h) / 2] }, "Colocar imagen");
+      }} />
+    </div>
+  );
+}

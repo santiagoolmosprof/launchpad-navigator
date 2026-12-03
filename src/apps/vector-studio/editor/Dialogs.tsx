@@ -1,0 +1,116 @@
+import { useState } from "react";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { fitArtboard } from "./actions";
+import { download, exportPNG, exportSVGString, safeName } from "./io";
+import { blankDoc } from "./sample";
+import { ed, useEd } from "./store";
+import { Num } from "./ui";
+
+const PRESETS: Record<string, [number, number]> = { A4: [595, 842], A3: [842, 1191], Carta: [612, 792], Cuadrado: [1080, 1080], "Pantalla 1920×1080": [1920, 1080] };
+
+function NewDoc({ close }: { close: () => void }) {
+  const [name, setName] = useState("Sin título");
+  const [preset, setPreset] = useState("A4");
+  const [w, setW] = useState(595);
+  const [h, setH] = useState(842);
+  const pick = (p: string) => { setPreset(p); if (PRESETS[p]) { setW(PRESETS[p][0]); setH(PRESETS[p][1]); } };
+  return (
+    <div className="space-y-3 text-[12px]">
+      <label className="vs-field">Nombre<input className="vs-text-input" value={name} onChange={(e) => setName(e.target.value)} /></label>
+      <div className="flex flex-wrap gap-1">
+        {[...Object.keys(PRESETS), "Personalizado"].map((p) => <button key={p} className={`vs-seg ${preset === p ? "is-active" : ""}`} onClick={() => pick(p)}>{p}</button>)}
+      </div>
+      <div className="flex items-center gap-2">
+        <Num label="Anchura" value={w} min={1} max={20000} width={120} onChange={(v) => { setW(v); setPreset("Personalizado"); }} suffix="pt" />
+        <Num label="Altura" value={h} min={1} max={20000} width={120} onChange={(v) => { setH(v); setPreset("Personalizado"); }} suffix="pt" />
+      </div>
+      <div className="flex gap-1">
+        <button className={`vs-seg ${h >= w ? "is-active" : ""}`} onClick={() => h < w && (setW(h), setH(w))}>Vertical</button>
+        <button className={`vs-seg ${w > h ? "is-active" : ""}`} onClick={() => h > w && (setW(h), setH(w))}>Horizontal</button>
+      </div>
+      <div className="flex justify-end gap-2">
+        <button className="vs-btn" onClick={close}>Cancelar</button>
+        <button className="vs-btn is-primary" onClick={() => { ed().loadDoc(blankDoc(name, w, h)); close(); setTimeout(fitArtboard, 30); }}>Crear</button>
+      </div>
+      <p className="vs-muted text-[10px]">El documento actual se sustituye; guárdalo antes como .json si lo necesitas. Unidades en puntos (1 pt = 1 px a 100 %).</p>
+    </div>
+  );
+}
+
+function ExportDlg({ close }: { close: () => void }) {
+  const doc = useEd((s) => s.doc);
+  const [ab, setAb] = useState(doc.activeArtboard);
+  const [fmt, setFmt] = useState<"svg" | "png">("png");
+  const [scale, setScale] = useState(2);
+  const [transparent, setTransparent] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const a = doc.artboards.find((x) => x.id === ab)!;
+  const run = async () => {
+    setBusy(true);
+    try {
+      const base = `${safeName(doc.name)}-${safeName(a.name)}`;
+      if (fmt === "svg") download(new Blob([await exportSVGString(doc, a, transparent ? null : "#ffffff")], { type: "image/svg+xml" }), `${base}.svg`);
+      else download(await exportPNG(doc, a, scale, transparent ? null : "#ffffff"), `${base}@${scale}x.png`);
+      ed().notify("Exportación completada.");
+      close();
+    } catch (e) { ed().notify((e as Error).message, "error"); } finally { setBusy(false); }
+  };
+  return (
+    <div className="space-y-3 text-[12px]">
+      <label className="vs-field">Mesa de trabajo
+        <select className="vs-select" value={ab} onChange={(e) => setAb(e.target.value)}>{doc.artboards.map((x) => <option key={x.id} value={x.id}>{x.name} ({x.w}×{x.h})</option>)}</select>
+      </label>
+      <div className="flex gap-1">
+        <button className={`vs-seg ${fmt === "png" ? "is-active" : ""}`} onClick={() => setFmt("png")}>PNG</button>
+        <button className={`vs-seg ${fmt === "svg" ? "is-active" : ""}`} onClick={() => setFmt("svg")}>SVG</button>
+      </div>
+      {fmt === "png" && <div className="flex items-center gap-2"><Num label="Escala" value={scale} min={0.1} max={8} step={0.5} width={100} suffix="×" onChange={setScale} /><span className="vs-muted">{Math.round(a.w * scale)}×{Math.round(a.h * scale)} px (máx. 8192)</span></div>}
+      <label className="vs-check"><input type="checkbox" checked={transparent} onChange={(e) => setTransparent(e.target.checked)} /> Fondo transparente</label>
+      <p className="vs-muted text-[10px]">Solo se exporta lo que cae dentro de la mesa. En PNG, las fuentes web se sustituyen por fuentes del sistema si el navegador no puede incrustarlas.</p>
+      <div className="flex justify-end gap-2"><button className="vs-btn" onClick={close}>Cancelar</button><button className="vs-btn is-primary" disabled={busy} onClick={run}>{busy ? "Exportando…" : "Exportar"}</button></div>
+    </div>
+  );
+}
+
+const SHORTCUTS: [string, string][] = [
+  ["V / A", "Selección / Selección directa"], ["P", "Pluma"], ["N / B", "Lápiz / Pincel"], ["T", "Texto"], ["M / Shift+M", "Rectángulo / redondeado"],
+  ["L / Shift+L", "Elipse / Polígono"], ["Shift+S", "Estrella"], ["\\", "Línea"], ["I", "Cuentagotas"], ["G", "Degradado"], ["Shift+O", "Mesa de trabajo"],
+  ["H / Espacio", "Mano"], ["Z (Alt)", "Zoom (alejar)"], ["X / Shift+X", "Alternar / intercambiar relleno-trazo"], ["D", "Colores por defecto"], ["/", "Ninguno"],
+  ["Ctrl/⌘ Z · Shift Z", "Deshacer · Rehacer"], ["Ctrl/⌘ C X V D", "Copiar, cortar, pegar, duplicar"], ["Ctrl/⌘ A · Shift A", "Seleccionar todo · Deseleccionar"],
+  ["Ctrl/⌘ G · Shift G", "Agrupar · Desagrupar"], ["Ctrl/⌘ 7 · Alt 7", "Máscara de recorte crear · liberar"], ["Ctrl/⌘ [ ] (Shift)", "Orden (al fondo/frente)"],
+  ["Ctrl/⌘ S", "Guardar .json"], ["Ctrl/⌘ O", "Abrir .json"], ["Alt+Ctrl/⌘ E", "Exportar"], ["Ctrl/⌘ 0 · 1 · + · −", "Encajar · 100 % · Acercar · Alejar"],
+  ["Ctrl/⌘ R ' ; Y", "Reglas, cuadrícula, guías, contornos"], ["Flechas (Shift)", "Desplazar 1 pt (10 pt)"], ["Supr / Retroceso", "Borrar objetos o nodos"],
+  ["Enter / Esc", "Terminar trazado de pluma · salir de edición"], ["Tab", "Mostrar/ocultar paneles"], ["Rueda · Ctrl+rueda · pellizco", "Desplazar · zoom"],
+];
+
+function About() {
+  return (
+    <div className="space-y-2 text-[12px] leading-relaxed">
+      <p><b>Formatos admitidos</b>: documento nativo <code>.json</code> (capas, grupos, máscaras, estilos, degradados, curvas, imágenes incrustadas, mesas y guías); importación de SVG; exportación SVG y PNG.</p>
+      <p><b>Importación SVG</b>: rect, circle, ellipse, line, polyline, polygon, path (incluidos arcos), text simple, g e imágenes incrustadas. Se eliminan scripts, manejadores de eventos y enlaces externos. Se omiten use/symbol, filtros, máscaras, patrones y recortes del archivo original (se avisa).</p>
+      <p><b>Límites reales</b>: no lee ni escribe .ai, EPS ni PDF. Color solo RGB (sin CMYK ni tintas planas). No hay contornear trazo, crear contornos de texto, efectos, pinceles artísticos, símbolos, texto en trazado ni fusiones. Las imágenes son de referencia (no se vectorizan). PNG máximo 8192 px por lado.</p>
+      <p><b>Guardado</b>: autoguardado en este navegador (IndexedDB). Nada se sube a servidores.</p>
+    </div>
+  );
+}
+
+export function Dialogs() {
+  const d = useEd((s) => s.ui.dialog);
+  const close = () => ed().setUI({ dialog: null });
+  const titles = { new: "Nuevo documento", export: "Exportar", shortcuts: "Atajos de teclado", about: "Formatos y límites" } as const;
+  return (
+    <Dialog open={!!d} onOpenChange={(o) => !o && close()}>
+      <DialogContent className="vs-dialog max-w-lg">
+        <DialogHeader><DialogTitle>{d ? titles[d] : ""}</DialogTitle><DialogDescription className="sr-only">{d ? titles[d] : ""}</DialogDescription></DialogHeader>
+        {d === "new" && <NewDoc close={close} />}
+        {d === "export" && <ExportDlg close={close} />}
+        {d === "about" && <About />}
+        {d === "shortcuts" && (
+          <dl className="grid max-h-[60vh] grid-cols-[auto_1fr] gap-x-4 gap-y-1 overflow-auto text-[12px]">
+            {SHORTCUTS.map(([k, v]) => <><dt key={k} className="font-mono text-[11px] vs-accent-text">{k}</dt><dd key={v}>{v}</dd></>)}
+          </dl>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}

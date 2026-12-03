@@ -1,0 +1,97 @@
+import {
+  ArrowLeftRight, Brush, Circle, Hand, Hexagon, Minus, MousePointer2, MousePointerClick, PenTool, Pencil, Pipette,
+  RectangleHorizontal, Square, Star, Type, ZoomIn, Blend, Frame, RotateCcw, Image as ImageIcon,
+} from "lucide-react";
+import { defaultFillStroke, setPaint, swapFillStroke, styledSelection } from "./actions";
+import { find } from "./ops";
+import { useEd } from "./store";
+import type { Paint, Tool } from "./types";
+import { isStyled } from "./types";
+
+export const TOOLS: { t: Tool; label: string; key: string; Icon: typeof Square }[] = [
+  { t: "select", label: "Selección", key: "V", Icon: MousePointer2 },
+  { t: "direct", label: "Selección directa", key: "A", Icon: MousePointerClick },
+  { t: "pen", label: "Pluma", key: "P", Icon: PenTool },
+  { t: "pencil", label: "Lápiz", key: "N", Icon: Pencil },
+  { t: "brush", label: "Pincel", key: "B", Icon: Brush },
+  { t: "text", label: "Texto", key: "T", Icon: Type },
+  { t: "rect", label: "Rectángulo", key: "M", Icon: Square },
+  { t: "rrect", label: "Rectángulo redondeado", key: "Shift+M", Icon: RectangleHorizontal },
+  { t: "ellipse", label: "Elipse", key: "L", Icon: Circle },
+  { t: "line", label: "Segmento de línea", key: "\\", Icon: Minus },
+  { t: "polygon", label: "Polígono", key: "Shift+L", Icon: Hexagon },
+  { t: "star", label: "Estrella", key: "Shift+S", Icon: Star },
+  { t: "eyedropper", label: "Cuentagotas", key: "I", Icon: Pipette },
+  { t: "gradient", label: "Degradado", key: "G", Icon: Blend },
+  { t: "artboard", label: "Mesa de trabajo", key: "Shift+O", Icon: Frame },
+  { t: "hand", label: "Mano", key: "H / Espacio", Icon: Hand },
+  { t: "zoom", label: "Zoom (Alt: alejar)", key: "Z", Icon: ZoomIn },
+];
+
+export function paintCss(p: Paint) {
+  if (p.type === "none") return "transparent";
+  if (p.type === "solid") return p.color;
+  const st = p.stops.map((s) => `${s.color} ${s.offset * 100}%`).join(",");
+  return p.type === "linear" ? `linear-gradient(90deg,${st})` : `radial-gradient(${st})`;
+}
+
+export function useActiveStyle() {
+  const doc = useEd((s) => s.doc);
+  const sel = useEd((s) => s.selection);
+  const def = useEd((s) => s.defaultStyle);
+  void sel;
+  const ids = styledSelection();
+  const first = ids.length ? find(doc, ids[0])?.node : null;
+  return first && isStyled(first) ? first.style : def;
+}
+
+export function FillStrokeWidget() {
+  const st = useActiveStyle();
+  const focus = useEd((s) => s.fillFocus);
+  const set = useEd((s) => s.set);
+  const sw = (which: "fill" | "stroke") => {
+    const p = st[which];
+    return (
+      <button
+        className={`vs-fs vs-fs-${which} ${focus === which ? "is-focus" : ""}`}
+        title={`${which === "fill" ? "Relleno" : "Trazo"} (X alterna)`}
+        aria-label={which === "fill" ? "Relleno activo" : "Trazo activo"}
+        onClick={() => set({ fillFocus: which })}
+        style={{ ["--fs-color" as string]: paintCss(p) }}
+      >
+        {p.type === "none" && <span className="vs-none-slash" />}
+      </button>
+    );
+  };
+  return (
+    <div className="vs-fs-wrap">
+      <div className="relative h-11 w-11">
+        {focus === "fill" ? <>{sw("stroke")}{sw("fill")}</> : <>{sw("fill")}{sw("stroke")}</>}
+      </div>
+      <div className="mt-1 flex gap-0.5">
+        <button className="vs-mini" title="Intercambiar relleno y trazo (Shift+X)" aria-label="Intercambiar relleno y trazo" onClick={swapFillStroke}><ArrowLeftRight size={10} /></button>
+        <button className="vs-mini" title="Relleno y trazo por defecto (D)" aria-label="Por defecto" onClick={defaultFillStroke}><RotateCcw size={10} /></button>
+        <button className="vs-mini" title="Ninguno (/)" aria-label="Ninguno" onClick={() => setPaint(focus, { type: "none" })}><span className="vs-none-mini" /></button>
+      </div>
+    </div>
+  );
+}
+
+export function Toolbar({ onPlaceImage }: { onPlaceImage: () => void }) {
+  const tool = useEd((s) => s.tool);
+  const setTool = useEd((s) => s.setTool);
+  return (
+    <nav className="vs-toolbar" aria-label="Herramientas">
+      {TOOLS.map(({ t, label, key, Icon }) => (
+        <button key={t} className={`vs-tool ${tool === t ? "is-active" : ""}`} title={`${label} (${key})`} aria-label={label} aria-pressed={tool === t} onClick={() => setTool(t)}>
+          <Icon size={16} strokeWidth={1.6} />
+        </button>
+      ))}
+      <button className="vs-tool" title="Colocar imagen PNG/JPEG (Shift+Ctrl+P)" aria-label="Colocar imagen" onClick={onPlaceImage}>
+        <ImageIcon size={16} strokeWidth={1.6} />
+      </button>
+      <div className="vs-toolbar-sep" />
+      <FillStrokeWidget />
+    </nav>
+  );
+}

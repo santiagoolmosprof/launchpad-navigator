@@ -1,0 +1,464 @@
+import {
+  AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical,
+  ChevronDown, ChevronRight, Copy, Eye, EyeOff, Lock, Plus, Trash2, Unlock, FlipHorizontal2, FlipVertical2,
+  AlignHorizontalSpaceAround, AlignVerticalSpaceAround, Layers as LayersIcon, Combine, SquareMinus, SquaresIntersect, SquaresExclude,
+} from "lucide-react";
+import { useState } from "react";
+import {
+  addArtboard, addLayer, align, booleanSel, deleteArtboard, distribute, duplicateArtboard, flip, setBounds,
+  setPaint, styledSelection, updateNodes, updateStyle, rotateSel,
+} from "./actions";
+import { matRotation, mul } from "./geom";
+import { find, moveNodeTo, selectionBounds } from "./ops";
+import { ed, useEd } from "./store";
+import { paintCss, useActiveStyle } from "./Toolbar";
+import type { Doc, Node, Paint, Stop, TextNode } from "./types";
+import { isStyled } from "./types";
+import { HexInput, IconBtn, Num, Section, hexToRgb, rgbToHex } from "./ui";
+
+const FONTS = ["IBM Plex Sans", "IBM Plex Mono", "Fraunces", "Space Grotesk", "Georgia", "Arial", "Helvetica", "Times New Roman", "Courier New", "Verdana", "system-ui"];
+const TYPE_NAMES: Record<string, string> = { rect: "Rectángulo", ellipse: "Elipse", polygon: "Polígono", star: "Estrella", path: "Trazado", text: "Texto", image: "Imagen", group: "Grupo" };
+
+/* ---------------- Properties ---------------- */
+export function PropertiesPanel() {
+  const doc = useEd((s) => s.doc);
+  const sel = useEd((s) => s.selection);
+  const b = sel.length ? selectionBounds(doc, sel) : null;
+  const [lock, setLock] = useState(false);
+  const one = sel.length === 1 ? find(doc, sel[0]) : null;
+  const n = one?.node;
+  const rotation = one ? matRotation(mul(one.parentM, one.node.m)) : null;
+  return (
+    <Section id="props" title="Propiedades">
+      {!sel.length && <DocProps />}
+      {sel.length > 0 && (
+        <div className="space-y-2">
+          <div className="vs-muted text-[11px]">
+            {sel.length > 1 ? `${sel.length} objetos seleccionados` : `${TYPE_NAMES[n!.type]}${n!.type === "group" && n!.clip ? " de recorte" : ""} · ${n!.name}`}
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            <Num label="X" value={b?.x ?? null} onChange={(v) => setBounds({ x: v })} title="Posición X" width={100} />
+            <Num label="Y" value={b?.y ?? null} onChange={(v) => setBounds({ y: v })} title="Posición Y" width={100} />
+            <Num label="An" value={b?.w ?? null} min={0.01} onChange={(v) => setBounds({ w: v }, lock)} title="Anchura" width={100} />
+            <Num label="Al" value={b?.h ?? null} min={0.01} onChange={(v) => setBounds({ h: v }, lock)} title="Altura" width={100} />
+          </div>
+          <div className="flex items-center gap-1.5">
+            <label className="vs-check"><input type="checkbox" checked={lock} onChange={(e) => setLock(e.target.checked)} /> Proporciones</label>
+            <Num label="∠" value={rotation} onChange={(v) => rotation != null ? rotateSel(v - rotation) : rotateSel(v)} title="Rotación (grados)" suffix="°" width={80} />
+            <IconBtn title="Reflejar horizontal" onClick={() => flip("h")}><FlipHorizontal2 size={13} /></IconBtn>
+            <IconBtn title="Reflejar vertical" onClick={() => flip("v")}><FlipVertical2 size={13} /></IconBtn>
+          </div>
+          <OpacityRow />
+          {n && <TypeProps n={n} />}
+        </div>
+      )}
+    </Section>
+  );
+}
+
+function OpacityRow() {
+  const doc = useEd((s) => s.doc);
+  const sel = useEd((s) => s.selection);
+  const n = find(doc, sel[0])?.node;
+  return (
+    <Num label="Opacidad" value={n ? Math.round(n.opacity * 100) : null} min={0} max={100} suffix="%" width={130}
+      onChange={(v) => updateNodes((x) => { x.opacity = v / 100; }, "Opacidad")} />
+  );
+}
+
+function DocProps() {
+  const doc = useEd((s) => s.doc);
+  const ab = doc.artboards.find((a) => a.id === doc.activeArtboard)!;
+  const setAb = (p: Partial<typeof ab>) => ed().commit("Editar mesa", (d) => { Object.assign(d.artboards.find((a) => a.id === ab.id)!, p); });
+  return (
+    <div className="space-y-2">
+      <label className="vs-field">Documento
+        <input className="vs-text-input" value={doc.name} onChange={(e) => ed().commit("Renombrar documento", (d) => { d.name = e.target.value; })} />
+      </label>
+      <div className="vs-muted text-[11px]">Mesa activa: {ab.name}</div>
+      <div className="grid grid-cols-2 gap-1.5">
+        <Num label="An" value={ab.w} min={1} onChange={(w) => setAb({ w })} width={100} title="Anchura de la mesa" />
+        <Num label="Al" value={ab.h} min={1} onChange={(h) => setAb({ h })} width={100} title="Altura de la mesa" />
+      </div>
+      <p className="vs-muted text-[11px]">Sin selección: los cambios de color y trazo se aplican a los objetos nuevos.</p>
+    </div>
+  );
+}
+
+function TypeProps({ n }: { n: Node }) {
+  const upd = (fn: (x: Node) => void, label = "Editar propiedad") => updateNodes(fn, label, [n.id]);
+  if (n.type === "rect")
+    return <Num label="Radio esquina" value={n.rx} min={0} width={150} onChange={(v) => upd((x) => { if (x.type === "rect") x.rx = v; })} />;
+  if (n.type === "polygon")
+    return <Num label="Lados" value={n.sides} min={3} max={64} precision={0} width={120} onChange={(v) => upd((x) => { if (x.type === "polygon") x.sides = Math.round(v); })} />;
+  if (n.type === "star")
+    return (
+      <div className="flex gap-1.5">
+        <Num label="Puntas" value={n.points} min={3} max={64} precision={0} width={100} onChange={(v) => upd((x) => { if (x.type === "star") x.points = Math.round(v); })} />
+        <Num label="Interior" value={Math.round(n.inner * 100)} min={1} max={100} suffix="%" width={110} onChange={(v) => upd((x) => { if (x.type === "star") x.inner = v / 100; })} />
+      </div>
+    );
+  if (n.type === "path")
+    return (
+      <div className="flex items-center gap-2 text-[11px]">
+        <span className="vs-muted">{n.subs.reduce((a, s) => a + s.pts.length, 0)} nodos · {n.subs.length} subtrazado(s)</span>
+        <select className="vs-select" value={n.fillRule} aria-label="Regla de relleno" onChange={(e) => upd((x) => { if (x.type === "path") x.fillRule = e.target.value as "nonzero"; })}>
+          <option value="nonzero">No cero</option><option value="evenodd">Par-impar</option>
+        </select>
+      </div>
+    );
+  if (n.type === "text") return <TextProps n={n} />;
+  if (n.type === "image") return <div className="vs-muted text-[11px]">Imagen incrustada {Math.round(n.w)}×{Math.round(n.h)} px (referencia rasterizada)</div>;
+  if (n.type === "group") return <div className="vs-muted text-[11px]">{n.children.length} objetos{n.clip ? " · el superior actúa de máscara" : ""}</div>;
+  return null;
+}
+
+function TextProps({ n }: { n: TextNode }) {
+  const upd = (p: Partial<TextNode>) => updateNodes((x) => { if (x.type === "text") Object.assign(x, p); }, "Editar texto", [n.id]);
+  return (
+    <div className="space-y-1.5">
+      <textarea className="vs-text-input w-full" rows={2} aria-label="Contenido del texto" value={n.text} onChange={(e) => upd({ text: e.target.value })} />
+      <div className="flex gap-1.5">
+        <select className="vs-select flex-1" aria-label="Familia" value={n.font} onChange={(e) => upd({ font: e.target.value })}>
+          {[...new Set([n.font, ...FONTS])].map((f) => <option key={f} value={f}>{f}</option>)}
+        </select>
+        <select className="vs-select" aria-label="Peso" value={n.weight} onChange={(e) => upd({ weight: +e.target.value })}>
+          {[300, 400, 500, 600, 700, 800].map((w) => <option key={w} value={w}>{w}</option>)}
+        </select>
+      </div>
+      <div className="grid grid-cols-2 gap-1.5">
+        <Num label="Tamaño" value={n.size} min={1} width={100} onChange={(v) => upd({ size: v })} />
+        <Num label="Interl." value={n.lineHeight} step={0.05} min={0.5} width={100} onChange={(v) => upd({ lineHeight: v })} title="Interlineado (múltiplo)" />
+        <Num label="Espac." value={n.tracking} step={10} width={100} onChange={(v) => upd({ tracking: v })} title="Espaciado (milésimas de em)" />
+        <label className="vs-check"><input type="checkbox" checked={n.italic} onChange={(e) => upd({ italic: e.target.checked })} /> Cursiva</label>
+      </div>
+      <div className="flex gap-1">
+        {(["left", "center", "right"] as const).map((a) => (
+          <button key={a} className={`vs-seg ${n.align === a ? "is-active" : ""}`} onClick={() => upd({ align: a })}>{a === "left" ? "Izquierda" : a === "center" ? "Centro" : "Derecha"}</button>
+        ))}
+      </div>
+      <p className="vs-muted text-[10px]">Doble clic sobre el texto para editar en el lienzo. Convertir texto en contornos no está disponible.</p>
+    </div>
+  );
+}
+
+/* ---------------- Color & swatches ---------------- */
+export function ColorPanel() {
+  const st = useActiveStyle();
+  const focus = useEd((s) => s.fillFocus);
+  const doc = useEd((s) => s.doc);
+  const p = st[focus];
+  const color = p.type === "solid" ? p.color : p.type === "none" ? "#000000" : p.stops[0].color;
+  const [r, g, b] = hexToRgb(color);
+  const apply = (c: string) => {
+    if (p.type === "linear" || p.type === "radial") return; // edit in gradient panel
+    setPaint(focus, { type: "solid", color: c });
+  };
+  return (
+    <Section id="color" title="Color y muestras">
+      <div className="mb-2 flex gap-1">
+        {(["fill", "stroke"] as const).map((w) => (
+          <button key={w} className={`vs-seg ${focus === w ? "is-active" : ""}`} onClick={() => ed().set({ fillFocus: w })}>
+            <span className="vs-swatch-dot" style={{ background: paintCss(st[w]) }} />{w === "fill" ? "Relleno" : "Trazo"}
+          </button>
+        ))}
+      </div>
+      {p.type === "linear" || p.type === "radial" ? (
+        <p className="vs-muted text-[11px]">Degradado aplicado: edítalo en el panel Degradado o pulsa una muestra para volver a color sólido.</p>
+      ) : (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <input type="color" className="vs-color" aria-label="Selector de color" value={color} onChange={(e) => apply(e.target.value)} />
+          <HexInput value={color} onChange={apply} />
+          <Num label="R" value={r} min={0} max={255} precision={0} width={52} onChange={(v) => apply(rgbToHex(v, g, b))} />
+          <Num label="G" value={g} min={0} max={255} precision={0} width={52} onChange={(v) => apply(rgbToHex(r, v, b))} />
+          <Num label="B" value={b} min={0} max={255} precision={0} width={52} onChange={(v) => apply(rgbToHex(r, g, v))} />
+        </div>
+      )}
+      <div className="mt-2 grid grid-cols-8 gap-1">
+        <button className="vs-swatch vs-swatch-none" title="Ninguno" aria-label="Ninguno" onClick={() => setPaint(focus, { type: "none" })} />
+        {doc.swatches.map((c, i) => (
+          <button key={i} className="vs-swatch" style={{ background: c }} title={`${c} · Alt+clic: eliminar · Doble clic: sustituir por el color actual`} aria-label={`Muestra ${c}`}
+            onClick={(e) => e.altKey ? ed().commit("Eliminar muestra", (d) => { d.swatches.splice(i, 1); }) : setPaint(focus, { type: "solid", color: c })}
+            onDoubleClick={() => ed().commit("Editar muestra", (d) => { d.swatches[i] = color; })} />
+        ))}
+        <button className="vs-swatch vs-swatch-add" title="Añadir color actual a muestras" aria-label="Añadir muestra" onClick={() => ed().commit("Nueva muestra", (d) => { d.swatches.push(color); })}><Plus size={10} /></button>
+      </div>
+    </Section>
+  );
+}
+
+/* ---------------- Stroke ---------------- */
+export function StrokePanel() {
+  const st = useActiveStyle();
+  return (
+    <Section id="stroke" title="Trazo">
+      <div className="space-y-1.5">
+        <Num label="Grosor" value={st.strokeWidth} min={0} step={0.5} suffix="pt" width={120} onChange={(v) => updateStyle((s) => { s.strokeWidth = v; if (v > 0 && s.stroke.type === "none") s.stroke = { type: "solid", color: "#1b1b1b" }; }, "Grosor de trazo")} />
+        <div className="flex items-center gap-1 text-[11px]"><span className="vs-muted w-12">Remate</span>
+          {(["butt", "round", "square"] as const).map((c) => <button key={c} className={`vs-seg ${st.cap === c ? "is-active" : ""}`} onClick={() => updateStyle((s) => { s.cap = c; }, "Remate")}>{{ butt: "Plano", round: "Redondo", square: "Cuadrado" }[c]}</button>)}
+        </div>
+        <div className="flex items-center gap-1 text-[11px]"><span className="vs-muted w-12">Unión</span>
+          {(["miter", "round", "bevel"] as const).map((c) => <button key={c} className={`vs-seg ${st.join === c ? "is-active" : ""}`} onClick={() => updateStyle((s) => { s.join = c; }, "Unión")}>{{ miter: "Inglete", round: "Redonda", bevel: "Biselada" }[c]}</button>)}
+        </div>
+        <label className="vs-field">Discontinuo (guion, hueco…)
+          <DashInput value={st.dash} />
+        </label>
+      </div>
+    </Section>
+  );
+}
+function DashInput({ value }: { value: number[] }) {
+  const [t, setT] = useState(value.join(" "));
+  const [last, setLast] = useState(value);
+  if (last !== value) { setLast(value); setT(value.join(" ")); }
+  const commit = () => {
+    const arr = t.split(/[\s,]+/).map(Number).filter((v) => !isNaN(v) && v >= 0);
+    updateStyle((s) => { s.dash = arr.some((v) => v > 0) ? arr : []; }, "Patrón discontinuo");
+  };
+  return <input className="vs-text-input" placeholder="p. ej. 6 3" value={t} onChange={(e) => setT(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === "Enter" && commit()} />;
+}
+
+/* ---------------- Gradient ---------------- */
+export function GradientPanel() {
+  const st = useActiveStyle();
+  const focus = useEd((s) => s.fillFocus);
+  const p = st[focus];
+  const [stopIdx, setStopIdx] = useState(0);
+  const isG = p.type === "linear" || p.type === "radial";
+  const make = (type: "linear" | "radial") => {
+    const stops: Stop[] = isG ? (p as { stops: Stop[] }).stops : [{ offset: 0, color: p.type === "solid" ? p.color : "#ffffff", opacity: 1 }, { offset: 1, color: "#1b1b1b", opacity: 1 }];
+    setPaint(focus, type === "linear" ? { type, stops, x1: 0, y1: 0.5, x2: 1, y2: 0.5 } : { type, stops, cx: 0.5, cy: 0.5, r: 0.5 });
+  };
+  const edit = (fn: (g: Extract<Paint, { stops: Stop[] }>) => void) => updateStyle((s) => { const g = s[focus]; if (g.type === "linear" || g.type === "radial") fn(g); }, "Editar degradado");
+  const stops = isG ? (p as { stops: Stop[] }).stops : [];
+  const cur = stops[Math.min(stopIdx, stops.length - 1)];
+  return (
+    <Section id="gradient" title="Degradado">
+      <div className="mb-2 flex gap-1">
+        <button className={`vs-seg ${p.type === "linear" ? "is-active" : ""}`} onClick={() => make("linear")}>Lineal</button>
+        <button className={`vs-seg ${p.type === "radial" ? "is-active" : ""}`} onClick={() => make("radial")}>Radial</button>
+        {isG && <button className="vs-seg" onClick={() => setPaint(focus, { type: "solid", color: stops[0].color })}>Quitar</button>}
+      </div>
+      {isG ? (
+        <div className="space-y-1.5">
+          <div className="vs-grad-bar" style={{ background: `linear-gradient(90deg,${stops.map((s) => `${s.color} ${s.offset * 100}%`).join(",")})` }}
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              const off = (e.clientX - r.left) / r.width;
+              edit((g) => { g.stops.push({ offset: off, color: cur?.color ?? "#888888", opacity: 1 }); g.stops.sort((a, b) => a.offset - b.offset); });
+            }} title="Clic para añadir un punto de color">
+            {stops.map((s, i) => (
+              <button key={i} className={`vs-grad-stop ${i === stopIdx ? "is-active" : ""}`} style={{ left: `${s.offset * 100}%`, background: s.color }} aria-label={`Punto ${i + 1}`} onClick={(e) => { e.stopPropagation(); setStopIdx(i); }} />
+            ))}
+          </div>
+          {cur && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <input type="color" className="vs-color" aria-label="Color del punto" value={cur.color} onChange={(e) => edit((g) => { g.stops[stopIdx].color = e.target.value; })} />
+              <Num label="Pos" value={Math.round(cur.offset * 100)} min={0} max={100} suffix="%" width={80} onChange={(v) => edit((g) => { g.stops[stopIdx].offset = v / 100; })} />
+              <Num label="Opac" value={Math.round(cur.opacity * 100)} min={0} max={100} suffix="%" width={84} onChange={(v) => edit((g) => { g.stops[stopIdx].opacity = v / 100; })} />
+              <IconBtn title="Eliminar punto" disabled={stops.length <= 2} onClick={() => { edit((g) => { g.stops.splice(stopIdx, 1); }); setStopIdx(0); }}><Trash2 size={12} /></IconBtn>
+            </div>
+          )}
+          {p.type === "linear" && <Num label="Ángulo" value={Math.round((Math.atan2(p.y2 - p.y1, p.x2 - p.x1) * 180) / Math.PI)} suffix="°" width={110}
+            onChange={(v) => edit((g) => { if (g.type !== "linear") return; const a = (v * Math.PI) / 180; g.x1 = 0.5 - Math.cos(a) / 2; g.y1 = 0.5 - Math.sin(a) / 2; g.x2 = 0.5 + Math.cos(a) / 2; g.y2 = 0.5 + Math.sin(a) / 2; })} />}
+          {p.type === "radial" && <Num label="Radio" value={Math.round(p.r * 100)} min={1} suffix="%" width={100} onChange={(v) => edit((g) => { if (g.type === "radial") g.r = v / 100; })} />}
+          <p className="vs-muted text-[10px]">Con la herramienta Degradado (G) arrastra los puntos sobre el objeto.</p>
+        </div>
+      ) : <p className="vs-muted text-[11px]">Elige Lineal o Radial para aplicar un degradado al {focus === "fill" ? "relleno" : "trazo"}.</p>}
+    </Section>
+  );
+}
+
+/* ---------------- Align & Pathfinder ---------------- */
+export function AlignPanel() {
+  const [toAb, setToAb] = useState(false);
+  const I = 14;
+  return (
+    <Section id="align" title="Alinear">
+      <div className="flex flex-wrap gap-0.5">
+        <IconBtn title="Alinear a la izquierda" onClick={() => align("left", toAb)}><AlignStartVertical size={I} /></IconBtn>
+        <IconBtn title="Centrar horizontalmente" onClick={() => align("hcenter", toAb)}><AlignCenterVertical size={I} /></IconBtn>
+        <IconBtn title="Alinear a la derecha" onClick={() => align("right", toAb)}><AlignEndVertical size={I} /></IconBtn>
+        <IconBtn title="Alinear arriba" onClick={() => align("top", toAb)}><AlignStartHorizontal size={I} /></IconBtn>
+        <IconBtn title="Centrar verticalmente" onClick={() => align("vcenter", toAb)}><AlignCenterHorizontal size={I} /></IconBtn>
+        <IconBtn title="Alinear abajo" onClick={() => align("bottom", toAb)}><AlignEndHorizontal size={I} /></IconBtn>
+        <IconBtn title="Distribuir centros horizontalmente (3+)" onClick={() => distribute("h")}><AlignHorizontalSpaceAround size={I} /></IconBtn>
+        <IconBtn title="Distribuir centros verticalmente (3+)" onClick={() => distribute("v")}><AlignVerticalSpaceAround size={I} /></IconBtn>
+      </div>
+      <label className="vs-check mt-1.5"><input type="checkbox" checked={toAb} onChange={(e) => setToAb(e.target.checked)} /> Alinear a la mesa de trabajo</label>
+    </Section>
+  );
+}
+export function PathfinderPanel() {
+  return (
+    <Section id="pathfinder" title="Buscatrazos">
+      <div className="flex gap-0.5">
+        <IconBtn title="Unir" onClick={() => booleanSel("unite")}><Combine size={15} /></IconBtn>
+        <IconBtn title="Menos frente" onClick={() => booleanSel("subtract")}><SquareMinus size={15} /></IconBtn>
+        <IconBtn title="Intersecar" onClick={() => booleanSel("intersect")}><SquaresIntersect size={15} /></IconBtn>
+        <IconBtn title="Excluir" onClick={() => booleanSel("exclude")}><SquaresExclude size={15} /></IconBtn>
+      </div>
+      <p className="vs-muted mt-1 text-[10px]">Geometría real (curvas y transformaciones incluidas). Texto e imágenes no participan.</p>
+    </Section>
+  );
+}
+
+/* ---------------- Layers ---------------- */
+export function LayersPanel() {
+  const doc = useEd((s) => s.doc);
+  const [drag, setDrag] = useState<string | null>(null);
+  return (
+    <Section id="layers" title="Capas" actions={<IconBtn title="Nueva capa" onClick={addLayer}><Plus size={12} /></IconBtn>}>
+      <ul className="vs-layers" role="tree" aria-label="Capas">
+        {[...doc.layers].reverse().map((l) => (
+          <LayerRow key={l.id} layerId={l.id} drag={drag} setDrag={setDrag} />
+        ))}
+      </ul>
+    </Section>
+  );
+}
+
+function rename(id: string, name: string, isLayer: boolean) {
+  ed().commit("Renombrar", (d) => {
+    if (isLayer) { const l = d.layers.find((x) => x.id === id); if (l) l.name = name; }
+    else { const f = find(d as Doc, id); if (f) f.node.name = name; }
+  });
+}
+
+function NameEdit({ name, onDone }: { name: string; onDone: (v: string | null) => void }) {
+  const [v, setV] = useState(name);
+  return <input autoFocus className="vs-text-input h-5 flex-1" value={v} onChange={(e) => setV(e.target.value)} onBlur={() => onDone(v.trim() || null)} onKeyDown={(e) => { if (e.key === "Enter") onDone(v.trim() || null); if (e.key === "Escape") onDone(null); e.stopPropagation(); }} />;
+}
+
+function LayerRow({ layerId, drag, setDrag }: { layerId: string; drag: string | null; setDrag: (s: string | null) => void }) {
+  const doc = useEd((s) => s.doc);
+  const l = doc.layers.find((x) => x.id === layerId)!;
+  const [open, setOpen] = useState(true);
+  const [editing, setEditing] = useState(false);
+  const active = doc.activeLayer === l.id;
+  const idx = doc.layers.indexOf(l);
+  return (
+    <li role="treeitem" aria-expanded={open}>
+      <div className={`vs-layer-row vs-layer-top ${active ? "is-active" : ""}`} style={{ ["--layer-color" as string]: l.color }}
+        onClick={() => ed().commit("Capa activa", (d) => { d.activeLayer = l.id; })}
+        onDragOver={(e) => drag && e.preventDefault()}
+        onDrop={() => { if (drag) { ed().commit("Mover a capa", (d) => moveNodeTo(d as Doc, drag, l.id, "inside")); setDrag(null); } }}>
+        <IconBtn title={l.visible ? "Ocultar capa" : "Mostrar capa"} onClick={() => ed().commit("Visibilidad de capa", (d) => { const x = d.layers[idx]; x.visible = !x.visible; })}>{l.visible ? <Eye size={12} /> : <EyeOff size={12} />}</IconBtn>
+        <IconBtn title={l.locked ? "Desbloquear capa" : "Bloquear capa"} onClick={() => ed().commit("Bloqueo de capa", (d) => { const x = d.layers[idx]; x.locked = !x.locked; })}>{l.locked ? <Lock size={12} /> : <Unlock size={12} className="opacity-30" />}</IconBtn>
+        <button className="vs-tree-caret" aria-label={open ? "Contraer" : "Expandir"} onClick={(e) => { e.stopPropagation(); setOpen(!open); }}>{open ? <ChevronDown size={11} /> : <ChevronRight size={11} />}</button>
+        <span className="vs-layer-swatch" />
+        {editing ? <NameEdit name={l.name} onDone={(v) => { if (v) rename(l.id, v, true); setEditing(false); }} /> : <span className="flex-1 truncate font-medium" onDoubleClick={() => setEditing(true)} title="Doble clic para renombrar">{l.name}</span>}
+        <IconBtn title="Subir capa" disabled={idx === doc.layers.length - 1} onClick={() => ed().commit("Reordenar capa", (d) => { const [x] = d.layers.splice(idx, 1); d.layers.splice(idx + 1, 0, x); })}>▲</IconBtn>
+        <IconBtn title="Bajar capa" disabled={idx === 0} onClick={() => ed().commit("Reordenar capa", (d) => { const [x] = d.layers.splice(idx, 1); d.layers.splice(idx - 1, 0, x); })}>▼</IconBtn>
+        <IconBtn title="Eliminar capa" disabled={doc.layers.length <= 1} onClick={() => ed().commit("Eliminar capa", (d) => { d.layers.splice(idx, 1); if (d.activeLayer === l.id) d.activeLayer = d.layers[0].id; })}><Trash2 size={11} /></IconBtn>
+      </div>
+      {open && (
+        <ul role="group">
+          {[...l.children].reverse().map((n) => <NodeRow key={n.id} n={n} depth={1} drag={drag} setDrag={setDrag} color={l.color} />)}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+function NodeRow({ n, depth, drag, setDrag, color }: { n: Node; depth: number; drag: string | null; setDrag: (s: string | null) => void; color: string }) {
+  const sel = useEd((s) => s.selection);
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [over, setOver] = useState<"before" | "after" | "inside" | null>(null);
+  const selected = sel.includes(n.id);
+  const toggle = (key: "visible" | "locked") => ed().commit(key === "visible" ? "Visibilidad" : "Bloqueo", (d) => { const f = find(d as Doc, n.id); if (f) (f.node as Node)[key] = !f.node[key]; });
+  return (
+    <li role="treeitem" aria-selected={selected}>
+      <div
+        className={`vs-layer-row ${selected ? "is-selected" : ""} ${over ? `drop-${over}` : ""}`}
+        style={{ paddingLeft: depth * 12, ["--layer-color" as string]: color }}
+        draggable={!editing}
+        onDragStart={(e) => { setDrag(n.id); e.dataTransfer.effectAllowed = "move"; }}
+        onDragEnd={() => setDrag(null)}
+        onDragOver={(e) => {
+          if (!drag || drag === n.id) return;
+          e.preventDefault();
+          const r = e.currentTarget.getBoundingClientRect();
+          const y = (e.clientY - r.top) / r.height;
+          setOver(n.type === "group" && y > 0.3 && y < 0.7 ? "inside" : y < 0.5 ? "before" : "after");
+        }}
+        onDragLeave={() => setOver(null)}
+        onDrop={(e) => { e.stopPropagation(); if (drag && over) ed().commit("Reordenar", (d) => moveNodeTo(d as Doc, drag, n.id, over)); setOver(null); setDrag(null); }}
+        onClick={(e) => {
+          const st = ed();
+          if (e.shiftKey || e.metaKey || e.ctrlKey) st.select(selected ? st.selection.filter((x) => x !== n.id) : [...st.selection, n.id]);
+          else st.select([n.id]);
+        }}
+      >
+        <IconBtn title={n.visible ? "Ocultar" : "Mostrar"} onClick={() => toggle("visible")}>{n.visible ? <Eye size={11} /> : <EyeOff size={11} />}</IconBtn>
+        <IconBtn title={n.locked ? "Desbloquear" : "Bloquear"} onClick={() => toggle("locked")}>{n.locked ? <Lock size={11} /> : <Unlock size={11} className="opacity-25" />}</IconBtn>
+        {n.type === "group" ? <button className="vs-tree-caret" aria-label={open ? "Contraer" : "Expandir"} onClick={(e) => { e.stopPropagation(); setOpen(!open); }}>{open ? <ChevronDown size={11} /> : <ChevronRight size={11} />}</button> : <span className="w-[14px]" />}
+        <span className="vs-node-type">{n.type === "group" ? (n.clip ? "◩" : <LayersIcon size={10} />) : TYPE_NAMES[n.type][0]}</span>
+        {editing ? <NameEdit name={n.name} onDone={(v) => { if (v) rename(n.id, v, false); setEditing(false); }} /> : <span className="flex-1 truncate" onDoubleClick={() => setEditing(true)} title="Doble clic para renombrar · arrastra para reordenar">{n.name}</span>}
+        {selected && <span className="vs-sel-dot" />}
+      </div>
+      {open && n.type === "group" && (
+        <ul role="group">{[...n.children].reverse().map((c) => <NodeRow key={c.id} n={c} depth={depth + 1} drag={drag} setDrag={setDrag} color={color} />)}</ul>
+      )}
+    </li>
+  );
+}
+
+/* ---------------- Artboards ---------------- */
+export function ArtboardsPanel() {
+  const doc = useEd((s) => s.doc);
+  const [editing, setEditing] = useState<string | null>(null);
+  return (
+    <Section id="artboards" title="Mesas de trabajo" actions={<IconBtn title="Nueva mesa de trabajo" onClick={() => addArtboard()}><Plus size={12} /></IconBtn>}>
+      <ul className="space-y-1">
+        {doc.artboards.map((a, i) => (
+          <li key={a.id} className={`vs-ab-row ${a.id === doc.activeArtboard ? "is-active" : ""}`} onClick={() => ed().commit("Activar mesa", (d) => { d.activeArtboard = a.id; })}>
+            <span className="vs-muted w-4 text-right">{i + 1}</span>
+            {editing === a.id ? <NameEdit name={a.name} onDone={(v) => { if (v) ed().commit("Renombrar mesa", (d) => { d.artboards[i].name = v; }); setEditing(null); }} /> : <span className="flex-1 truncate" onDoubleClick={() => setEditing(a.id)} title="Doble clic para renombrar">{a.name}</span>}
+            <Num value={a.w} min={1} width={52} title="Anchura" onChange={(v) => ed().commit("Tamaño de mesa", (d) => { d.artboards[i].w = v; })} />
+            <Num value={a.h} min={1} width={52} title="Altura" onChange={(v) => ed().commit("Tamaño de mesa", (d) => { d.artboards[i].h = v; })} />
+            <IconBtn title="Duplicar mesa" onClick={() => duplicateArtboard(a.id)}><Copy size={11} /></IconBtn>
+            <IconBtn title="Eliminar mesa (no borra el arte)" onClick={() => deleteArtboard(a.id)}><Trash2 size={11} /></IconBtn>
+          </li>
+        ))}
+      </ul>
+    </Section>
+  );
+}
+
+/* ---------------- History ---------------- */
+export function HistoryPanel() {
+  const past = useEd((s) => s.past);
+  const future = useEd((s) => s.future);
+  const last = useEd((s) => s.lastLabel);
+  return (
+    <Section id="history" title="Historial">
+      <ol className="vs-history">
+        {past.slice(-40).map((h, i, arr) => (
+          <li key={i}><button onClick={() => ed().jumpTo(past.length - arr.length + i)}>{h.label}</button></li>
+        ))}
+        <li className="is-current">{last}</li>
+        {future.map((h, i) => <li key={`f${i}`} className="is-future"><button onClick={() => { for (let k = 0; k <= i; k++) ed().redo(); }}>{h.label}</button></li>)}
+      </ol>
+    </Section>
+  );
+}
+
+export function RightPanels() {
+  void styledSelection;
+  void isStyled;
+  return (
+    <aside className="vs-panels" aria-label="Paneles">
+      <PropertiesPanel />
+      <LayersPanel />
+      <ColorPanel />
+      <StrokePanel />
+      <GradientPanel />
+      <AlignPanel />
+      <PathfinderPanel />
+      <ArtboardsPanel />
+      <HistoryPanel />
+    </aside>
+  );
+}
