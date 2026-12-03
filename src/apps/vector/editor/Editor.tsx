@@ -5,6 +5,7 @@ import { Canvas } from "./Canvas";
 import { Dialogs } from "./Dialogs";
 import { autosave, download, exportPDF, exportSVGString, importSVG, loadAutosave, safeName, validateDoc } from "./io";
 import { uid, walk } from "./ops";
+import { openWithPicker, saveDoc, touchRecent } from "./files";
 import { RightPanels } from "./Panels";
 import { blankDoc, sampleDoc } from "./sample";
 import { installClipboard } from "./clipboard";
@@ -43,7 +44,7 @@ export default function Editor() {
       clearTimeout(t);
       t = setTimeout(async () => {
         useEd.setState({ saveState: "saving" });
-        try { await autosave(ed().doc); useEd.setState({ saveState: "saved" }); } catch { useEd.setState({ saveState: "error" }); }
+        try { await autosave(ed().doc); useEd.setState({ saveState: "saved" }); void touchRecent(ed().doc).catch(() => undefined); } catch { useEd.setState({ saveState: "error" }); }
       }, 700);
     });
   }, []);
@@ -56,10 +57,12 @@ export default function Editor() {
 
   const f: FileCmds = {
     newDoc: () => ed().setUI({ dialog: "new" }),
-    open: () => openRef.current?.click(),
+    open: () => void openWithPicker(openSvgAsDoc).then((done) => { if (!done) openRef.current?.click(); }),
     importSvg: () => svgRef.current?.click(),
     place: () => imgRef.current?.click(),
-    save: () => { const d = ed().doc; download(new Blob([JSON.stringify(d)], { type: "application/json" }), `${safeName(d.name)}.vstudio.json`); },
+    save: () => void saveDoc(),
+    saveAs: () => void saveDoc(true),
+    recent: () => ed().setUI({ dialog: "recent" }),
     exportDlg: () => ed().setUI({ dialog: "export" }),
     exportSvgQuick: async () => { const d = ed().doc; const ab = d.artboards.find((a) => a.id === d.activeArtboard)!; download(new Blob([await exportSVGString(d, ab)], { type: "image/svg+xml" }), `${safeName(d.name)}-${safeName(ab.name)}.svg`); },
     exportPdf: async () => {
@@ -92,7 +95,7 @@ export default function Editor() {
         if (k === "d" && e.shiftKey) return run(() => st.setUI({ checker: !st.ui.checker }));
         if (k === "d") return run(A.duplicateSel);
         if (k === "a") return run(e.shiftKey ? A.deselect : A.selectAll);
-        if (k === "s") return run(f.save);
+        if (k === "s") return run(e.shiftKey ? f.saveAs : f.save);
         if (k === "o" && e.shiftKey) return run(() => void A.outlineText());
         if (k === "o") return run(f.open);
         if (k === "n" && e.altKey) return run(f.newDoc);

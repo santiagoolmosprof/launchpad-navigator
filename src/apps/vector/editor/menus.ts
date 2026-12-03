@@ -9,6 +9,8 @@ export type FileCmds = {
   importSvg: () => void;
   place: () => void;
   save: () => void;
+  saveAs: () => void;
+  recent: () => void;
   exportDlg: () => void;
   exportSvgQuick: () => void;
   exportPdf: () => void;
@@ -40,12 +42,14 @@ export function buildMenus(f: FileCmds, { ui, sel, past, fut, clip }: MenuState)
       items: [
         { label: "Nuevo…", sc: `Alt+${mod}N`, run: f.newDoc },
         { label: "Abrir (.json / .svg)…", sc: `${mod}O`, run: f.open },
+        { label: "Documentos recientes…", run: f.recent },
         { label: "Cargar póster de ejemplo", run: f.loadSample },
         "-",
         { label: "Importar SVG…", sc: `Shift+${mod}I`, run: f.importSvg },
         { label: "Colocar imagen PNG/JPEG…", sc: `Shift+${mod}P`, run: f.place },
         "-",
-        { label: "Guardar como .json", sc: `${mod}S`, run: f.save },
+        { label: "Guardar", sc: `${mod}S`, run: f.save },
+        { label: "Guardar como…", sc: `Shift+${mod}S`, run: f.saveAs },
         { label: "Exportar…", sc: `Alt+${mod}E`, run: f.exportDlg },
         { label: "Exportar SVG rápido", run: f.exportSvgQuick },
         { label: "Exportar PDF (todas las mesas)", run: f.exportPdf },

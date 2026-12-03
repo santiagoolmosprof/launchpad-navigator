@@ -107,6 +107,7 @@ export function ControlBar() {
 }
 
 export function StatusBar() {
+  const fileName = useEd((s) => s.fileName);
   const view = useEd((s) => s.view);
   const cursor = useEd((s) => s.cursor);
   const save = useEd((s) => s.saveState);
@@ -120,7 +121,7 @@ export function StatusBar() {
       </select>
       <span className="vs-muted font-mono">X {(cursor.x - ab.x).toFixed(1)}  Y {(cursor.y - ab.y).toFixed(1)}</span>
       <span className="flex-1" />
-      <span className="vs-muted truncate">{doc.name}</span>
+      <span className="vs-muted truncate" title={fileName ? `Ctrl/⌘ S guarda sobre «${fileName}»` : "Sin archivo enlazado: Ctrl/⌘ S pedirá dónde guardar"}>{doc.name}{fileName ? ` · ${fileName}` : ""}</span>
       <span className={`vs-save is-${save}`}>
         {save === "saving" ? <><Loader2 size={11} className="animate-spin" /> Guardando…</> : save === "saved" ? <><Check size={11} /> Guardado en este navegador</> : save === "error" ? <><CloudOff size={11} /> Error al autoguardar</> : <><Cloud size={11} /> Cambios sin guardar</>}
       </span>

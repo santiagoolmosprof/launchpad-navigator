@@ -1,4 +1,5 @@
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
+import { listRecents, openRecent, removeRecent, type Recent } from "./files";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { fitArtboard } from "./actions";
 import { download, exportPNG, exportSVGString, safeName } from "./io";
@@ -34,6 +35,32 @@ function NewDoc({ close }: { close: () => void }) {
         <button className="vs-btn is-primary" onClick={() => { ed().loadDoc(blankDoc(name, w, h)); close(); setTimeout(fitArtboard, 30); }}>Crear</button>
       </div>
       <p className="vs-muted text-[10px]">El documento actual se sustituye; guárdalo antes como .json si lo necesitas. Unidades en puntos (1 pt = 1 px a 100 %).</p>
+    </div>
+  );
+}
+
+function RecentDlg({ close }: { close: () => void }) {
+  const [items, setItems] = useState<Recent[] | null>(null);
+  const current = useEd((s) => s.doc.id);
+  useEffect(() => { void listRecents().then(setItems); }, []);
+  if (!items) return <p className="vs-muted text-[12px]">Cargando…</p>;
+  if (!items.length) return <p className="text-[12px]">Aún no hay documentos recientes. Se añaden al guardar, abrir o editar.</p>;
+  return (
+    <div className="grid max-h-[60vh] grid-cols-2 gap-2 overflow-auto sm:grid-cols-3">
+      {items.map((r) => (
+        <div key={r.id} className={`group relative rounded-lg border p-1.5 ${r.id === current ? "border-primary" : "border-border"}`}>
+          <button className="block w-full text-left" onClick={() => { void openRecent(r.id).then(() => { close(); setTimeout(fitArtboard, 30); }); }} aria-label={`Abrir ${r.name}`}>
+            <div className="flex aspect-[4/3] items-center justify-center overflow-hidden rounded bg-white">
+              {r.thumb ? <img src={r.thumb} alt="" className="max-h-full max-w-full object-contain" /> : <span className="vs-muted text-[10px]">Sin vista previa</span>}
+            </div>
+            <div className="mt-1 truncate text-[12px] font-medium">{r.name}{r.id === current ? " (abierto)" : ""}</div>
+            <div className="vs-muted truncate text-[10px]">{new Date(r.updated).toLocaleString()}{r.file ? ` · ${r.file}` : ""}</div>
+          </button>
+          {r.id !== current && (
+            <button className="vs-icon-btn absolute right-1 top-1 bg-background/80" title="Quitar de recientes" aria-label={`Quitar ${r.name} de recientes`} onClick={() => { void removeRecent(r.id).then(() => listRecents().then(setItems)); }}>×</button>
+          )}
+        </div>
+      ))}
     </div>
   );
 }
@@ -99,7 +126,7 @@ function About() {
 export function Dialogs() {
   const d = useEd((s) => s.ui.dialog);
   const close = () => ed().setUI({ dialog: null });
-  const titles = { new: "Nuevo documento", export: "Exportar", shortcuts: "Atajos de teclado", about: "Formatos y límites", repeat: "Repetir", blend: "Fusión", recolor: "Recolorear", trace: "Vectorizar imagen" } as const;
+  const titles = { recent: "Documentos recientes", new: "Nuevo documento", export: "Exportar", shortcuts: "Atajos de teclado", about: "Formatos y límites", repeat: "Repetir", blend: "Fusión", recolor: "Recolorear", trace: "Vectorizar imagen" } as const;
   return (
     <Dialog open={!!d} onOpenChange={(o) => !o && close()}>
       <DialogContent className="vs-dialog max-w-lg">
@@ -107,6 +134,7 @@ export function Dialogs() {
         {d === "new" && <NewDoc close={close} />}
         {d === "export" && <ExportDlg close={close} />}
         {d === "about" && <About />}
+        {d === "recent" && <RecentDlg close={close} />}
         {d === "repeat" && <RepeatDlg close={close} />}
         {d === "blend" && <BlendDlg close={close} />}
         {d === "recolor" && <RecolorDlg close={close} />}

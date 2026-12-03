@@ -1,7 +1,7 @@
 import { syncSymbols } from "./symbols";
 import { produce, type Draft } from "immer";
 import { create } from "zustand";
-import { find } from "./ops";
+import { find, uid } from "./ops";
 import { blankDoc } from "./sample";
 import type { Doc, Node, Paint, Style, Tool } from "./types";
 
@@ -20,7 +20,7 @@ export type UIState = {
   gridSize: number;
   rightPanel: boolean;
   leftPanel: boolean;
-  dialog: null | "new" | "export" | "shortcuts" | "about" | "repeat" | "blend" | "recolor" | "trace";
+  dialog: null | "new" | "export" | "shortcuts" | "about" | "recent" | "repeat" | "blend" | "recolor" | "trace";
   closedSections: Record<string, boolean>;
 };
 
@@ -39,6 +39,8 @@ type State = {
   view: { zoom: number; panX: number; panY: number };
   ui: UIState;
   saveState: "saved" | "saving" | "unsaved" | "error";
+  /** Nombre del archivo enlazado (Guardar escribe sobre él), si lo hay. */
+  fileName: string | null;
   clipboard: Node[];
   editingText: string | null;
   toast: { msg: string; kind: "info" | "error"; t: number } | null;
@@ -93,6 +95,7 @@ export const useEd = create<State & Actions>((set, get) => ({
     closedSections: { history: true, artboards: true, pathfinder: false },
   },
   saveState: "saved",
+  fileName: null,
   clipboard: [],
   editingText: null,
   toast: null,
@@ -170,6 +173,7 @@ export const useEd = create<State & Actions>((set, get) => ({
     for (let k = 0; k < steps; k++) get().undo();
   },
   loadDoc: (doc, reset = true) => {
+    if (!doc.id) doc = { ...doc, id: uid("doc") };
     set({
       doc,
       selection: [],

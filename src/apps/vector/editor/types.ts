@@ -69,6 +69,8 @@ export type Guide = { id: string; axis: "x" | "y"; pos: number };
 
 export type Doc = {
   version: 1;
+  /** Identificador estable del documento (recientes y archivo enlazado). */
+  id?: string;
   name: string;
   artboards: Artboard[];
   activeArtboard: string;

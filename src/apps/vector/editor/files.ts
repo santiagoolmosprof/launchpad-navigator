@@ -1,0 +1,132 @@
+import { del as idbDel, get as idbGet, set as idbSet } from "idb-keyval";
+import { download, exportSVGString, safeName, validateDoc } from "./io";
+import { uid } from "./ops";
+import { ed, useEd } from "./store";
+import type { Doc } from "./types";
+
+/**
+ * Archivos: guardar sobre el mismo archivo (File System Access, en Chrome/Edge de escritorio) y
+ * documentos recientes guardados en este navegador. Donde no hay acceso a archivos (Safari, iPad)
+ * «Guardar» descarga una copia y los recientes siguen funcionando.
+ */
+type Handle = FileSystemFileHandle;
+type Win = Window & {
+  showSaveFilePicker?: (o: object) => Promise<Handle>;
+  showOpenFilePicker?: (o: object) => Promise<Handle[]>;
+};
+const W = () => window as Win;
+export const canUseFiles = () => typeof window !== "undefined" && !!W().showSaveFilePicker;
+
+export type Recent = { id: string; name: string; updated: number; thumb?: string; file?: string };
+const RECENTS = "vector:recents";
+const docKey = (id: string) => `vector:doc:${id}`;
+const handleKey = (id: string) => `vector:handle:${id}`;
+const MAX = 12;
+
+let handle: Handle | null = null;
+export const currentFileName = () => handle?.name ?? null;
+
+/** Se llama al cargar otro documento: olvida el archivo enlazado salvo que se indique uno. */
+export function linkFile(h: Handle | null) {
+  handle = h;
+  useEd.setState({ fileName: h?.name ?? null });
+}
+
+export function ensureDocId(d: Doc) {
+  if (!d.id && !Object.isFrozen(d)) d.id = uid("doc");
+  return d;
+}
+
+// Al cambiar de documento se olvida el archivo enlazado (openWithPicker/openRecent lo vuelven a enlazar).
+useEd.subscribe((s, p) => { if (s.doc.id !== p.doc.id && handle) linkFile(null); });
+
+const JSON_TYPE = { description: "Documento de Vector", accept: { "application/json": [".json"] } };
+
+async function writeTo(h: Handle, d: Doc) {
+  const w = await h.createWritable();
+  await w.write(new Blob([JSON.stringify(d)], { type: "application/json" }));
+  await w.close();
+}
+
+export async function saveDoc(as = false) {
+  const d = ensureDocId(ed().doc);
+  if (!canUseFiles()) {
+    download(new Blob([JSON.stringify(d)], { type: "application/json" }), `${safeName(d.name)}.vector.json`);
+    void touchRecent(d, true);
+    return ed().notify("Copia descargada. Este navegador no permite guardar sobre el mismo archivo; el documento también queda en Recientes.");
+  }
+  try {
+    if (as || !handle) {
+      const h = await W().showSaveFilePicker!({ suggestedName: `${safeName(d.name)}.vector.json`, types: [JSON_TYPE] });
+      linkFile(h);
+      await idbSet(handleKey(d.id!), h).catch(() => undefined);
+    }
+    await writeTo(handle!, d);
+    useEd.setState({ saveState: "saved" });
+    void touchRecent(d, true);
+    ed().notify(`Guardado en «${handle!.name}».`);
+  } catch (e) {
+    if ((e as Error).name !== "AbortError") ed().notify(`No se pudo guardar: ${(e as Error).message}`, "error");
+  }
+}
+
+/** Abre con el selector del sistema (y enlaza el archivo). Devuelve false si no está disponible. */
+export async function openWithPicker(openSvg: (f: File) => Promise<void>): Promise<boolean> {
+  if (!W().showOpenFilePicker) return false;
+  try {
+    const [h] = await W().showOpenFilePicker!({ types: [{ description: "Vector o SVG", accept: { "application/json": [".json"], "image/svg+xml": [".svg"] } }] });
+    const file = await h.getFile();
+    if (/\.svg$/i.test(file.name)) { await openSvg(file); linkFile(null); return true; }
+    const d = ensureDocId(validateDoc(JSON.parse(await file.text())));
+    ed().loadDoc(d);
+    linkFile(h);
+    await idbSet(handleKey(d.id!), h).catch(() => undefined);
+    void touchRecent(d, true);
+    ed().notify(`Abierto «${file.name}». Ctrl/⌘ S guarda sobre este archivo.`);
+  } catch (e) {
+    if ((e as Error).name !== "AbortError") ed().notify((e as Error).message || "No se pudo abrir el archivo.", "error");
+  }
+  return true;
+}
+
+/* ---------- Recientes ---------- */
+export async function listRecents(): Promise<Recent[]> {
+  return ((await idbGet(RECENTS)) as Recent[] | undefined) ?? [];
+}
+
+let lastThumb = 0;
+/** Guarda el documento entre los recientes (la miniatura se renueva como mucho cada 15 s). */
+export async function touchRecent(d: Doc, forceThumb = false) {
+  ensureDocId(d);
+  const list = await listRecents();
+  const prev = list.find((r) => r.id === d.id);
+  let thumb = prev?.thumb;
+  if (forceThumb || !thumb || Date.now() - lastThumb > 15000) {
+    lastThumb = Date.now();
+    try {
+      const ab = d.artboards.find((a) => a.id === d.activeArtboard) ?? d.artboards[0];
+      const svg = await exportSVGString(d, ab, "#ffffff");
+      thumb = svg.length < 400_000 ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}` : undefined;
+    } catch { /* sin miniatura */ }
+  }
+  const entry: Recent = { id: d.id!, name: d.name, updated: Date.now(), thumb, file: handle?.name ?? prev?.file };
+  const next = [entry, ...list.filter((r) => r.id !== d.id)];
+  for (const old of next.slice(MAX)) { await idbDel(docKey(old.id)); await idbDel(handleKey(old.id)); }
+  await idbSet(docKey(d.id!), d);
+  await idbSet(RECENTS, next.slice(0, MAX));
+}
+
+export async function openRecent(id: string) {
+  const d = (await idbGet(docKey(id))) as Doc | undefined;
+  if (!d) { await removeRecent(id); return ed().notify("Ese documento ya no está disponible.", "error"); }
+  ed().loadDoc(validateDoc(d));
+  const h = (await idbGet(handleKey(id)).catch(() => undefined)) as Handle | undefined;
+  linkFile(h ?? null);
+  ed().notify(`Abierto «${d.name}».`);
+}
+
+export async function removeRecent(id: string) {
+  await idbSet(RECENTS, (await listRecents()).filter((r) => r.id !== id));
+  await idbDel(docKey(id));
+  await idbDel(handleKey(id));
+}
