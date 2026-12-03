@@ -48,22 +48,27 @@ export const P = (x: number, y: number, hix = 0, hiy = 0, hox = 0, hoy = 0, smoo
 
 const K = 0.5522847498;
 
-export function rectSubs(w: number, h: number, rx: number): SubPath[] {
+export function rectSubs(w: number, h: number, rx: number, smooth = 0): SubPath[] {
   const r = Math.max(0, Math.min(rx, w / 2, h / 2));
   if (r <= 0) return [{ closed: true, pts: [P(0, 0), P(w, 0), P(w, h), P(0, h)] }];
-  const k = r * K;
+  const s = Math.max(0, Math.min(1, smooth));
+  // Con suavizado la curva empieza antes (p) y sus manejadores se acercan a la esquina (c):
+  // la curvatura crece poco a poco en lugar de saltar como en un arco de círculo.
+  const p = Math.min(r * (1 + s), w / 2, h / 2);
+  const c = r * (1 - K) * (1 - 0.65 * s) * (p / (r * (1 + s)));
+  const k = p - c;
   return [
     {
       closed: true,
       pts: [
-        P(r, 0, -k, 0, 0, 0),
-        P(w - r, 0, 0, 0, k, 0),
-        P(w, r, 0, -k, 0, 0),
-        P(w, h - r, 0, 0, 0, k),
-        P(w - r, h, k, 0, 0, 0),
-        P(r, h, 0, 0, -k, 0),
-        P(0, h - r, 0, k, 0, 0),
-        P(0, r, 0, 0, 0, -k),
+        P(p, 0, -k, 0, 0, 0),
+        P(w - p, 0, 0, 0, k, 0),
+        P(w, p, 0, -k, 0, 0),
+        P(w, h - p, 0, 0, 0, k),
+        P(w - p, h, k, 0, 0, 0),
+        P(p, h, 0, 0, -k, 0),
+        P(0, h - p, 0, k, 0, 0),
+        P(0, p, 0, 0, 0, -k),
       ],
     },
   ];
@@ -108,7 +113,7 @@ export function starPoints(w: number, h: number, n: number, inner: number) {
 export function nodeSubs(n: Node): SubPath[] | null {
   switch (n.type) {
     case "rect":
-      return rectSubs(n.w, n.h, n.rx);
+      return rectSubs(n.w, n.h, n.rx, n.smooth);
     case "ellipse":
       return ellipseSubs(n.w, n.h);
     case "polygon":

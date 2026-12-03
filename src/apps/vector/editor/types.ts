@@ -27,11 +27,15 @@ export type Blend =
   | "hard-light" | "soft-light" | "difference" | "exclusion" | "hue" | "saturation" | "color" | "luminosity";
 export type Shadow = { x: number; y: number; blur: number; color: string; opacity: number };
 /** Efectos no destructivos: se dibujan con filtros SVG y no cambian la geometría. */
-export type Effects = { shadow?: Shadow; blur?: number };
+export type Noise = { amount: number; size: number };
+/** Cristal: desenfoca (y opcionalmente distorsiona) lo que hay debajo dentro de la forma. */
+export type Glass = { blur: number; tint: number; distort: number };
+export type Effects = { shadow?: Shadow; blur?: number; noise?: Noise; glass?: Glass };
 
 type Base = { id: string; name: string; visible: boolean; locked: boolean; m: Mat; opacity: number; blend?: Blend; fx?: Effects };
 
-export type RectNode = Base & { type: "rect"; w: number; h: number; rx: number; style: Style };
+/** `smooth` (0–1): suavizado de esquinas continuo, tipo «squircle». */
+export type RectNode = Base & { type: "rect"; w: number; h: number; rx: number; smooth?: number; style: Style };
 export type EllipseNode = Base & { type: "ellipse"; w: number; h: number; style: Style };
 export type PolygonNode = Base & { type: "polygon"; w: number; h: number; sides: number; style: Style };
 export type StarNode = Base & { type: "star"; w: number; h: number; points: number; inner: number; style: Style };

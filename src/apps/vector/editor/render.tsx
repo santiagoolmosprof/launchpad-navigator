@@ -1,9 +1,20 @@
 import type { ReactElement, SVGProps } from "react";
-import { fontStack, localBounds, matStr, nodeSubs, subsToD, textAnchorX, textLines } from "./geom";
+import { fontStack, inv, localBounds, matStr, mul, nodeSubs, subsToD, textAnchorX, textLines } from "./geom";
 import { getSymbol } from "./symbols";
-import type { Doc, Node, Paint, Style, TextNode } from "./types";
+import type { Doc, Mat, Node, Paint, Style, TextNode } from "./types";
 
-export type RenderCtx = { outline: boolean; interactive: boolean; zoom: number };
+/** Lo que se ha dibujado antes que un objeto, con la matriz de su contenedor (para el efecto cristal). */
+export type BackItem = { node: Node; m: Mat };
+export type RenderCtx = {
+  outline: boolean;
+  interactive: boolean;
+  zoom: number;
+  /** Matriz del contenedor en coordenadas del documento. */
+  pm?: Mat;
+  /** Contenido que queda por debajo (se calcula solo si algún objeto usa cristal). */
+  back?: () => BackItem[];
+};
+const I: Mat = [1, 0, 0, 1, 0, 0];
 
 function paintRef(p: Paint, id: string, which: "fill" | "stroke") {
   if (p.type === "none") return "none";
@@ -74,6 +85,7 @@ export function primitive(n: Node, extra: Record<string, unknown>, ctx: RenderCt
   const p = { ...st, ...extra } as Record<string, unknown>;
   switch (n.type) {
     case "rect":
+      if (n.smooth && n.rx > 0) return <path d={subsToD(nodeSubs(n)!)} {...p} />;
       return <rect width={Math.abs(n.w)} height={Math.abs(n.h)} rx={n.rx || undefined} {...p} />;
     case "ellipse":
       return <ellipse cx={n.w / 2} cy={n.h / 2} rx={Math.abs(n.w / 2)} ry={Math.abs(n.h / 2)} {...p} />;
@@ -95,30 +107,80 @@ export function primitive(n: Node, extra: Record<string, unknown>, ctx: RenderCt
   }
 }
 
-/** Modo de fusión y efectos (sombra, desenfoque) envuelven al objeto en un grupo con filtro. */
+/** Modo de fusión y efectos (sombra, desenfoque, ruido, cristal) envuelven al objeto en un grupo con filtro. */
 export function ArtNode(props: { node: Node; ctx: RenderCtx; locked?: boolean }) {
   const n = props.node;
+  const ctx = props.ctx;
   if (!n.visible) return null;
-  const inner = <ArtNodeBody {...props} />;
-  if (props.ctx.outline) return inner;
+  let inner = <ArtNodeBody {...props} />;
+  if (ctx.outline) return inner;
   const sh = n.fx?.shadow;
   const blur = n.fx?.blur ?? 0;
+  const noise = n.fx?.noise && n.fx.noise.amount > 0 ? n.fx.noise : undefined;
+  const glass = n.fx?.glass && ctx.back && n.type !== "group" && n.type !== "symbol" ? n.fx.glass : undefined;
   const blend = n.blend && n.blend !== "normal" ? n.blend : undefined;
-  if (!sh && !blur && !blend) return inner;
+  if (!sh && !blur && !noise && !glass && !blend) return inner;
   const fid = `fx-${n.id}`;
+  const hasFilter = !!(sh || blur > 0 || noise);
+  let src = "SourceGraphic";
+  const prims: ReactElement[] = [];
+  if (blur > 0) { prims.push(<feGaussianBlur key="b" in={src} stdDeviation={blur} result="b" />); src = "b"; }
+  if (noise) {
+    prims.push(
+      <feTurbulence key="t" type="fractalNoise" baseFrequency={0.9 / Math.max(0.2, noise.size)} numOctaves={3} stitchTiles="stitch" result="nt" />,
+      <feColorMatrix key="g" in="nt" type="saturate" values="0" result="ng" />,
+      <feComponentTransfer key="a" in="ng" result="na"><feFuncA type="linear" slope={0} intercept={noise.amount} /></feComponentTransfer>,
+      <feComposite key="c" in="na" in2={src} operator="in" result="nm" />,
+      <feBlend key="m" in="nm" in2={src} mode="overlay" result="n" />,
+    );
+    src = "n";
+  }
+  if (sh) prims.push(<feDropShadow key="s" in={src} dx={sh.x} dy={sh.y} stdDeviation={sh.blur / 2} floodColor={sh.color} floodOpacity={sh.opacity} />);
+  if (glass) inner = <g opacity={glass.tint}>{inner}</g>;
   return (
-    <g style={blend ? { mixBlendMode: blend } : undefined} filter={sh || blur ? `url(#${fid})` : undefined}>
-      {(sh || blur > 0) && (
+    <g style={blend ? { mixBlendMode: blend } : undefined} filter={hasFilter ? `url(#${fid})` : undefined}>
+      {hasFilter && (
         <defs>
-          <filter id={fid} x="-50%" y="-50%" width="200%" height="200%" colorInterpolationFilters="sRGB">
-            {blur > 0 && <feGaussianBlur in="SourceGraphic" stdDeviation={blur} result="b" />}
-            {sh && <feDropShadow in={blur > 0 ? "b" : "SourceGraphic"} dx={sh.x} dy={sh.y} stdDeviation={sh.blur / 2} floodColor={sh.color} floodOpacity={sh.opacity} />}
-          </filter>
+          <filter id={fid} x="-50%" y="-50%" width="200%" height="200%" colorInterpolationFilters="sRGB">{prims}</filter>
         </defs>
       )}
+      {glass && <GlassBackdrop n={n} ctx={ctx} glass={glass} />}
       {inner}
     </g>
   );
+}
+
+function GlassBackdrop({ n, ctx, glass }: { n: Node; ctx: RenderCtx; glass: NonNullable<NonNullable<Node["fx"]>["glass"]> }) {
+  const items = ctx.back!();
+  const plain: RenderCtx = { outline: false, interactive: false, zoom: ctx.zoom };
+  const cid = `glc-${n.id}`, fid = `glf-${n.id}`;
+  return (
+    <g clipPath={`url(#${cid})`} pointerEvents="none">
+      <defs>
+        <clipPath id={cid}>{primitive(n, { transform: matStr(n.m) }, plain)}</clipPath>
+        <filter id={fid} x="-20%" y="-20%" width="140%" height="140%" colorInterpolationFilters="sRGB">
+          {glass.distort > 0 && <feTurbulence type="turbulence" baseFrequency={0.012} numOctaves={2} seed={3} result="w" />}
+          {glass.distort > 0 && <feDisplacementMap in="SourceGraphic" in2="w" scale={glass.distort} xChannelSelector="R" yChannelSelector="G" result="d" />}
+          <feGaussianBlur in={glass.distort > 0 ? "d" : "SourceGraphic"} stdDeviation={glass.blur} />
+        </filter>
+      </defs>
+      <g filter={`url(#${fid})`}>
+        <g transform={matStr(inv(ctx.pm ?? I))}>
+          {items.map((it, i) => (
+            <g key={`${it.node.id}-${i}`} transform={matStr(it.m)}><ArtNode node={it.node} ctx={plain} /></g>
+          ))}
+        </g>
+      </g>
+    </g>
+  );
+}
+
+/** Contexto de los hijos de un grupo: matriz acumulada y lo que queda debajo de cada uno. */
+function childCtx(ctx: RenderCtx, g: Node, siblings: Node[], i: number): RenderCtx {
+  if (!ctx.back) return ctx;
+  const pm = mul(ctx.pm ?? I, g.m);
+  const parentBack = ctx.back;
+  return { ...ctx, pm, back: () => [...parentBack(), ...siblings.slice(0, i).map((c) => ({ node: c, m: pm }))] };
 }
 
 function ArtNodeBody({ node: n, ctx, locked }: { node: Node; ctx: RenderCtx; locked?: boolean }) {
@@ -154,8 +216,8 @@ function ArtNodeBody({ node: n, ctx, locked }: { node: Node; ctx: RenderCtx; loc
             <clipPath id={cid}>{primitive(mask, { transform: matStr(mask.m) }, { ...ctx, outline: false })}</clipPath>
           </defs>
           <g clipPath={ctx.outline ? undefined : `url(#${cid})`}>
-            {rest.map((c) => (
-              <ArtNode key={c.id} node={c} ctx={ctx} locked={isLocked} />
+            {rest.map((c, i) => (
+              <ArtNode key={c.id} node={c} ctx={childCtx(ctx, n, rest, i)} locked={isLocked} />
             ))}
           </g>
           {ctx.outline && <ArtNode node={{ ...mask, visible: true }} ctx={ctx} locked={isLocked} />}
@@ -171,8 +233,8 @@ function ArtNodeBody({ node: n, ctx, locked }: { node: Node; ctx: RenderCtx; loc
     }
     return (
       <g {...common}>
-        {n.children.map((c) => (
-          <ArtNode key={c.id} node={c} ctx={ctx} locked={isLocked} />
+        {n.children.map((c, i) => (
+          <ArtNode key={c.id} node={c} ctx={childCtx(ctx, n, n.children, i)} locked={isLocked} />
         ))}
       </g>
     );
@@ -198,14 +260,20 @@ function ArtNodeBody({ node: n, ctx, locked }: { node: Node; ctx: RenderCtx; loc
   );
 }
 
+const usesGlass = (ns: Node[]): boolean => ns.some((n) => !!n.fx?.glass || (n.type === "group" && usesGlass(n.children)));
+
 export function DocArt({ doc, ctx }: { doc: Doc; ctx: RenderCtx }) {
+  const glass = !ctx.outline && doc.layers.some((l) => usesGlass(l.children));
+  const order: Node[] = [];
+  if (glass) for (const l of doc.layers) if (l.visible) order.push(...l.children);
+  const at = (n: Node) => (glass ? { ...ctx, pm: I, back: () => order.slice(0, order.indexOf(n)).map((node) => ({ node, m: I })) } : ctx);
   return (
     <>
       {doc.layers.map((l) =>
         l.visible ? (
           <g key={l.id} data-layer-id={l.id}>
             {l.children.map((n) => (
-              <ArtNode key={n.id} node={n} ctx={ctx} locked={l.locked} />
+              <ArtNode key={n.id} node={n} ctx={at(n)} locked={l.locked} />
             ))}
           </g>
         ) : null,

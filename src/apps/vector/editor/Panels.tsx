@@ -92,7 +92,13 @@ function DocProps() {
 function TypeProps({ n }: { n: Node }) {
   const upd = (fn: (x: Node) => void, label = "Editar propiedad") => updateNodes(fn, label, [n.id]);
   if (n.type === "rect")
-    return <Num label="Radio esquina" value={n.rx} min={0} width={150} onChange={(v) => upd((x) => { if (x.type === "rect") x.rx = v; })} />;
+    return (
+      <div className="flex gap-1.5">
+        <Num label="Radio esquina" value={n.rx} min={0} width={130} onChange={(v) => upd((x) => { if (x.type === "rect") x.rx = v; })} />
+        <Num label="Suavizado" title="Suavizado de esquinas (curvatura continua, como en iOS)" value={Math.round((n.smooth ?? 0) * 100)} min={0} max={100} suffix="%" width={110}
+          onChange={(v) => upd((x) => { if (x.type === "rect") { if (v > 0) x.smooth = v / 100; else delete x.smooth; } }, "Suavizado de esquinas")} />
+      </div>
+    );
   if (n.type === "polygon")
     return <Num label="Lados" value={n.sides} min={3} max={64} precision={0} width={120} onChange={(v) => upd((x) => { if (x.type === "polygon") x.sides = Math.round(v); })} />;
   if (n.type === "star")
@@ -219,8 +225,10 @@ export function EffectsPanel() {
   const n = sel.length ? find(doc, sel[0])?.node : null;
   if (!n) return null;
   const sh = n.fx?.shadow;
+  const nz = n.fx?.noise;
+  const gl = n.fx?.glass;
   const setFx = (label: string, fn: (fx: NonNullable<Node["fx"]>) => void) =>
-    updateNodes((x) => { x.fx = { ...(x.fx ?? {}) }; fn(x.fx); if (!x.fx.shadow && !x.fx.blur) delete x.fx; }, label);
+    updateNodes((x) => { x.fx = { ...(x.fx ?? {}) }; fn(x.fx); if (!x.fx.shadow && !x.fx.blur && !x.fx.noise && !x.fx.glass) delete x.fx; }, label);
   const setSh = (p: Partial<Shadow>) => setFx("Sombra", (fx) => { fx.shadow = { ...(fx.shadow ?? DEFAULT_SHADOW), ...p }; });
   return (
     <Section id="effects" title="Apariencia">
@@ -244,6 +252,29 @@ export function EffectsPanel() {
           </div>
         )}
         <Num label="Desenfoque" value={n.fx?.blur ?? 0} min={0} max={200} step={0.5} suffix="pt" width={150} onChange={(v) => setFx("Desenfoque", (fx) => { if (v > 0) fx.blur = v; else delete fx.blur; })} />
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={!!nz} onChange={(e) => setFx(e.target.checked ? "Añadir ruido" : "Quitar ruido", (fx) => { if (e.target.checked) fx.noise = { amount: 0.35, size: 1 }; else delete fx.noise; })} />
+          Ruido (grano)
+        </label>
+        {nz && (
+          <div className="grid grid-cols-2 gap-1.5 pl-5">
+            <Num label="Cantidad" value={Math.round(nz.amount * 100)} min={0} max={100} suffix="%" width={84} onChange={(v) => setFx("Ruido", (fx) => { fx.noise = { ...nz, amount: v / 100 }; })} />
+            <Num label="Grano" value={nz.size} min={0.2} max={20} step={0.1} suffix="pt" width={84} onChange={(v) => setFx("Ruido", (fx) => { fx.noise = { ...nz, size: v }; })} />
+          </div>
+        )}
+        {n.type !== "group" && n.type !== "symbol" && (
+          <label className="flex items-center gap-2" title="Desenfoca lo que queda debajo del objeto, como un cristal esmerilado">
+            <input type="checkbox" checked={!!gl} onChange={(e) => setFx(e.target.checked ? "Añadir cristal" : "Quitar cristal", (fx) => { if (e.target.checked) fx.glass = { blur: 10, tint: 0.35, distort: 0 }; else delete fx.glass; })} />
+            Cristal
+          </label>
+        )}
+        {gl && (
+          <div className="grid grid-cols-2 gap-1.5 pl-5">
+            <Num label="Desenf." value={gl.blur} min={0} max={100} step={1} width={84} onChange={(v) => setFx("Cristal", (fx) => { fx.glass = { ...gl, blur: v }; })} />
+            <Num label="Tinte" value={Math.round(gl.tint * 100)} min={0} max={100} suffix="%" width={84} onChange={(v) => setFx("Cristal", (fx) => { fx.glass = { ...gl, tint: v / 100 }; })} />
+            <Num label="Distorsión" value={gl.distort} min={0} max={100} step={1} width={176} onChange={(v) => setFx("Cristal", (fx) => { fx.glass = { ...gl, distort: v }; })} />
+          </div>
+        )}
       </div>
     </Section>
   );
