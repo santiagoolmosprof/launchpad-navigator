@@ -6,9 +6,9 @@ import {
 import { useState } from "react";
 import {
   addArtboard, addLayer, align, booleanSel, deleteArtboard, distribute, distributeSpacing, duplicateArtboard, flip, setBounds,
-  setPaint, styledSelection, updateNodes, updateStyle, rotateSel,
+  setPaint, styledSelection, updateNodes, updateStyle, rotateSel, releaseTextPath,
 } from "./actions";
-import { matRotation, mul } from "./geom";
+import { localBounds, matRotation, mul } from "./geom";
 import { find, moveNodeTo, selectionBounds } from "./ops";
 import { ed, useEd } from "./store";
 import { paintCss, useActiveStyle } from "./Toolbar";
@@ -142,7 +142,18 @@ function TextProps({ n }: { n: TextNode }) {
           <button key={a} className={`vs-seg ${n.align === a ? "is-active" : ""}`} onClick={() => upd({ align: a })}>{a === "left" ? "Izquierda" : a === "center" ? "Centro" : "Derecha"}</button>
         ))}
       </div>
-      <p className="vs-muted text-[10px]">Doble clic sobre el texto para editar en el lienzo. Convertir texto en contornos no está disponible.</p>
+      {n.onPath ? (
+        <div className="flex items-center gap-1.5">
+          <Num label="Inicio" value={n.onPath.offset} min={0} max={100} suffix="%" width={110} onChange={(v) => updateNodes((x) => { if (x.type === "text" && x.onPath) x.onPath.offset = v; }, "Posición en el trazado", [n.id])} />
+          <button className="vs-btn text-[11px]" onClick={releaseTextPath}>Soltar del trazado</button>
+        </div>
+      ) : (
+        <div className="flex items-center gap-1.5">
+          <label className="vs-check"><input type="checkbox" checked={!!n.box} onChange={(e) => upd({ box: e.target.checked ? Math.max(40, Math.round(localBounds(n)?.w ?? 200)) : undefined })} /> Caja de texto</label>
+          {!!n.box && <Num label="Ancho" value={n.box} min={5} width={110} suffix="pt" onChange={(v) => upd({ box: v })} title="Las líneas se ajustan a esta anchura" />}
+        </div>
+      )}
+      <p className="vs-muted text-[10px]">Doble clic sobre el texto para editar en el lienzo. Arrastra con la herramienta Texto para crear una caja con ajuste de línea.</p>
     </div>
   );
 }

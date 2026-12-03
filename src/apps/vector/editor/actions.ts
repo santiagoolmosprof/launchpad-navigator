@@ -553,8 +553,10 @@ export async function outlineStroke() {
 export async function outlineText() {
   if (!need()) return;
   const { doc } = ed();
-  const ids = styledSelection().filter((id) => find(doc, id)?.node.type === "text");
-  if (!ids.length) return ed().notify("Selecciona uno o más textos.", "error");
+  const all = styledSelection().filter((id) => find(doc, id)?.node.type === "text");
+  const ids = all.filter((id) => { const n = find(doc, id)?.node; return n?.type === "text" && !n.onPath; });
+  if (all.length > ids.length) ed().notify("El texto en trazado no se puede contornear todavía: suéltalo del trazado primero.");
+  if (!ids.length) return all.length ? undefined : ed().notify("Selecciona uno o más textos.", "error");
   const { textToSubs } = await import("./textOutline");
   const results = new Map<string, SubPath[]>();
   const notes = new Set<string>();
@@ -810,3 +812,65 @@ export function deleteSymbol(ref: string) {
 }
 
 export const symbolUses = (ref: string) => symbolCount(ed().doc, ref);
+
+/* ---------- Texto en trazado ---------- */
+/**
+ * Con un texto y un trazado (o forma) seleccionados, el texto pasa a seguir el trazado, que deja
+ * de dibujarse. Con solo un trazado, se crea un texto nuevo sobre él.
+ */
+export function textOnPath() {
+  const { doc, defaultStyle } = ed();
+  const ids = sel();
+  const text = ids.map((id) => find(doc, id)).find((f) => f?.node.type === "text");
+  const path = ids.map((id) => find(doc, id)).find((f) => f && f.node.type !== "text" && f.node.type !== "group" && !!nodeSubs(f.node));
+  if (!path || ids.length > 2) return ed().notify("Selecciona un trazado o forma (y, si quieres, el texto que irá sobre él).", "error");
+  const pathWorld = mul(path.parentM, path.node.m);
+  let out = "";
+  ed().commit("Texto en trazado", (d) => {
+    const pf = find(d as Doc, path.node.id)!;
+    if (text) {
+      const tf = find(d as Doc, text.node.id)!;
+      if (tf.node.type !== "text") return;
+      const toText = mul(inv(mul(tf.parentM, tf.node.m)), pathWorld);
+      tf.node.onPath = { subs: mapSubsM(nodeSubs(pf.node)!, toText), offset: 0 };
+      delete tf.node.box;
+      out = tf.node.id;
+    } else {
+      const fill = defaultStyle.fill.type === "none" ? { type: "solid" as const, color: "#1b1b1b" } : defaultStyle.fill;
+      const t: Node = {
+        id: uid("t"), type: "text", name: "Texto en trazado", visible: true, locked: false, opacity: 1, m: pf.node.m, text: "Escribe sobre el trazado",
+        font: "IBM Plex Sans", size: 24, weight: 400, italic: false, lineHeight: 1.2, tracking: 0, align: "left",
+        style: { ...defaultStyle, fill, stroke: { type: "none" } }, onPath: { subs: deepClone(nodeSubs(pf.node)!), offset: 0 },
+      };
+      pf.parent.splice(pf.index + 1, 0, t);
+      out = t.id;
+    }
+    removeNodes(d as Doc, [path.node.id]);
+  });
+  ed().select([out]);
+  if (!text) useEd.setState({ editingText: out });
+}
+
+/** Suelta el texto del trazado: el texto vuelve a ser normal y el trazado reaparece. */
+export function releaseTextPath() {
+  const { doc } = ed();
+  const ids = sel().filter((id) => { const n = find(doc, id)?.node; return n?.type === "text" && !!n.onPath; });
+  if (!ids.length) return ed().notify("Selecciona un texto en trazado.", "error");
+  ed().commit("Soltar texto del trazado", (d) => {
+    for (const id of ids) {
+      const f = find(d as Doc, id);
+      if (!f || f.node.type !== "text" || !f.node.onPath) continue;
+      const path: PathNode = {
+        id: uid("p"), type: "path", name: "Trazado", visible: true, locked: false, opacity: 1, m: [...f.node.m] as Mat, subs: deepClone(f.node.onPath.subs), fillRule: "nonzero",
+        style: { fill: { type: "none" }, stroke: { type: "solid", color: "#1b1b1b" }, strokeWidth: 1, cap: "butt", join: "miter", dash: [] },
+      };
+      delete f.node.onPath;
+      f.parent.splice(f.index, 0, path);
+    }
+  });
+}
+
+const mapSubsM = (subs: SubPath[], m: Mat): SubPath[] => subs.map((s) => ({
+  closed: s.closed,
+  pts: s.pts.map((p) => { const a = ap(m, p.x, p.y), hi = apv(m, p.hix, p.hiy), ho = apv(m, p.hox, p.hoy); return { ...p, x: a.x, y: a.y, hix: hi.x, hiy: hi.y, hox: ho.x, hoy: ho.y }; }),
+}));

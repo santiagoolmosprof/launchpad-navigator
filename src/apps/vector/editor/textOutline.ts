@@ -1,5 +1,5 @@
 import type { Font, PathCommand } from "opentype.js";
-import { textLines } from "./geom";
+import { textAnchorX, textLines } from "./geom";
 import type { Pt, SubPath, TextNode } from "./types";
 
 /**
@@ -115,7 +115,7 @@ export async function textToSubs(n: TextNode): Promise<TextOutline> {
   textLines(n).forEach((line, i) => {
     if (!line) return;
     const w = font.getAdvanceWidth(line, n.size, opts);
-    const x = n.align === "center" ? -w / 2 : n.align === "right" ? -w : 0;
+    const x = textAnchorX(n) + (n.align === "center" ? -w / 2 : n.align === "right" ? -w : 0);
     const y = n.size * 0.8 + i * n.size * n.lineHeight;
     for (const g of font.stringToGlyphs(line)) if (g.index === 0) missing = true;
     subs.push(...commandsToSubs(font.getPath(line, x, y, n.size, opts).commands));

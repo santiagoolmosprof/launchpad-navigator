@@ -220,11 +220,42 @@ export function measureText(t: TextNode, line: string) {
 export const fontStack = (font: string) =>
   /\s/.test(font) && !font.includes(",") ? `"${font}", sans-serif` : `${font}, sans-serif`;
 
+/** Líneas que se dibujan: en una caja se ajustan a su anchura; en un trazado, una sola línea. */
 export function textLines(t: TextNode) {
-  return t.text.split("\n");
+  const paras = t.text.split("\n");
+  if (t.onPath) return [paras.join(" ")];
+  if (!t.box || t.box <= 0) return paras;
+  const out: string[] = [];
+  for (const para of paras) {
+    let line = "";
+    for (const tok of para.split(/(\s+)/)) {
+      if (!tok) continue;
+      const test = line + tok;
+      if (line.trim() && measureText(t, test.trimEnd()) > t.box) {
+        out.push(line.trimEnd());
+        line = tok.trimStart();
+      } else line = test;
+      // Palabras más largas que la caja: se parten por caracteres.
+      while (measureText(t, line.trimEnd()) > t.box && line.trim().length > 1) {
+        let k = line.length - 1;
+        while (k > 1 && measureText(t, line.slice(0, k)) > t.box) k--;
+        out.push(line.slice(0, k));
+        line = line.slice(k).trimStart();
+      }
+    }
+    out.push(line.trimEnd());
+  }
+  return out;
 }
+/** Posición x del ancla del texto: el origen, o el borde/centro de la caja. */
+export const textAnchorX = (t: TextNode) => (!t.box ? 0 : t.align === "left" ? 0 : t.align === "center" ? t.box / 2 : t.box);
 export function textBounds(t: TextNode): Rect {
+  if (t.onPath) {
+    const b = subsBounds(t.onPath.subs) ?? { x: 0, y: 0, w: 1, h: 1 };
+    return { x: b.x - t.size * 0.5, y: b.y - t.size, w: b.w + t.size, h: b.h + t.size * 1.5 };
+  }
   const lines = textLines(t);
+  if (t.box) return { x: 0, y: 0, w: t.box, h: t.size * (1 + (lines.length - 1) * t.lineHeight) };
   const widths = lines.map((l) => measureText(t, l));
   const w = Math.max(1, ...widths);
   const h = t.size * (1 + (lines.length - 1) * t.lineHeight);

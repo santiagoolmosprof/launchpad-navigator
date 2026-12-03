@@ -104,6 +104,8 @@ export function buildMenus(f: FileCmds, { ui, sel, past, fut, clip }: MenuState)
         { label: "Convertir forma en trazado", run: A.convertToPath, disabled: none },
         { label: "Contornear trazo", run: () => void A.outlineStroke(), disabled: none },
         { label: "Crear contornos de texto", sc: `Shift+${mod}O`, run: () => void A.outlineText(), disabled: none },
+        { label: "Texto en trazado", run: A.textOnPath, disabled: none },
+        { label: "Soltar texto del trazado", run: A.releaseTextPath, disabled: none },
         "-",
         "-",
         { label: "Repetir (radial, cuadrícula, espejo)…", run: () => setUI({ dialog: "repeat" }), disabled: none },

@@ -1,5 +1,5 @@
 import type { ReactElement, SVGProps } from "react";
-import { fontStack, localBounds, matStr, nodeSubs, subsToD, textLines } from "./geom";
+import { fontStack, localBounds, matStr, nodeSubs, subsToD, textAnchorX, textLines } from "./geom";
 import { getSymbol } from "./symbols";
 import type { Doc, Node, Paint, Style, TextNode } from "./types";
 
@@ -57,8 +57,10 @@ function textEl(n: TextNode, props: SVGProps<SVGTextElement>) {
       textAnchor={anchor}
       style={{ whiteSpace: "pre" }}
     >
-      {textLines(n).map((l, i) => (
-        <tspan key={i} x={0} y={n.size * 0.8 + i * n.size * n.lineHeight}>
+      {n.onPath ? (
+        <textPath href={`#tp-${n.id}`} startOffset={`${n.onPath.offset}%`}>{textLines(n)[0]}</textPath>
+      ) : textLines(n).map((l, i) => (
+        <tspan key={i} x={textAnchorX(n)} y={n.size * 0.8 + i * n.size * n.lineHeight}>
           {l || " "}
         </tspan>
       ))}
@@ -80,6 +82,7 @@ export function primitive(n: Node, extra: Record<string, unknown>, ctx: RenderCt
     case "path":
       return <path d={subsToD(nodeSubs(n)!)} fillRule={n.type === "path" ? n.fillRule : undefined} {...p} />;
     case "text":
+      if (n.onPath) return <g><defs><path id={`tp-${n.id}`} d={subsToD(n.onPath.subs)} /></defs>{textEl(n, p as SVGProps<SVGTextElement>)}</g>;
       return textEl(n, p as SVGProps<SVGTextElement>);
     case "image":
       return ctx.outline ? (

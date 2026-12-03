@@ -48,6 +48,10 @@ export type TextNode = Base & {
   tracking: number;
   align: TextAlign;
   style: Style;
+  /** Caja de texto: anchura en la que se ajustan las líneas (texto de área). */
+  box?: number;
+  /** Texto en trazado: el texto sigue estos subtrazados (coordenadas locales); `offset` en %. */
+  onPath?: { subs: SubPath[]; offset: number };
 };
 export type ImageNode = Base & { type: "image"; href: string; w: number; h: number };
 export type GroupNode = Base & { type: "group"; children: Node[]; clip: boolean };

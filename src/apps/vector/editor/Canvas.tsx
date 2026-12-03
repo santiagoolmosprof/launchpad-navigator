@@ -31,7 +31,8 @@ type Gesture =
   | { k: "ab-new"; start: XY }
   | { k: "ab-move"; id: string; start: XY; ab: Artboard }
   | { k: "zoom-drag"; start: XY }
-  | { k: "sb"; picked: number[]; remove: boolean };
+  | { k: "sb"; picked: number[]; remove: boolean }
+  | { k: "textbox"; start: XY };
 
 type Cands = { xs: number[]; ys: number[] };
 
@@ -375,13 +376,8 @@ export function Canvas() {
             return;
           }
         }
-        const id = uid("t");
-        const fill = st.defaultStyle.fill.type === "none" ? { type: "solid" as const, color: "#1b1b1b" } : st.defaultStyle.fill;
-        const ok = insertNode(
-          { id, type: "text", name: "Texto", visible: true, locked: false, opacity: 1, m: [1, 0, 0, 1, w.x, w.y - 19], text: "Texto", font: "IBM Plex Sans", size: 24, weight: 400, italic: false, lineHeight: 1.2, tracking: 0, align: "left", style: { ...st.defaultStyle, fill, stroke: { type: "none" } } },
-          "Texto nuevo",
-        );
-        if (ok) useEd.setState({ editingText: id });
+        // Clic: texto de punto. Arrastrar: caja de texto con ajuste de línea (se decide al soltar).
+        g.current = { k: "textbox", start: w };
         return;
       }
       case "eyedropper": {
@@ -552,6 +548,9 @@ export function Canvas() {
         });
         return;
       }
+      case "textbox":
+        setDraft({ x: Math.min(gg.start.x, w.x), y: Math.min(gg.start.y, w.y), w: Math.abs(w.x - gg.start.x), h: Math.abs(w.y - gg.start.y) });
+        return;
       case "pencil": {
         // Con Apple Pencil llegan muchos más puntos agrupados: se usan todos para un trazo fino.
         const evs = (e.nativeEvent.getCoalescedEvents?.() ?? []) as PointerEvent[];
@@ -639,6 +638,22 @@ export function Canvas() {
     const r = vpRef.current!.getBoundingClientRect();
     const onRuler = e.clientX - r.left < 20 || e.clientY - r.top < 20;
     switch (gg.k) {
+      case "textbox": {
+        setDraft(null);
+        const z = st.view.zoom;
+        const boxW = Math.abs(w.x - gg.start.x);
+        const isBox = boxW * z > 8;
+        const x0 = isBox ? Math.min(gg.start.x, w.x) : gg.start.x;
+        const y0 = isBox ? Math.min(gg.start.y, w.y) : gg.start.y - 19;
+        const id = uid("t");
+        const fill = st.defaultStyle.fill.type === "none" ? { type: "solid" as const, color: "#1b1b1b" } : st.defaultStyle.fill;
+        const ok = insertNode(
+          { id, type: "text", name: isBox ? "Caja de texto" : "Texto", visible: true, locked: false, opacity: 1, m: [1, 0, 0, 1, x0, y0], text: isBox ? "Escribe aquí: las líneas se ajustan a la anchura de la caja." : "Texto", font: "IBM Plex Sans", size: 24, weight: 400, italic: false, lineHeight: 1.2, tracking: 0, align: "left", style: { ...st.defaultStyle, fill, stroke: { type: "none" } }, ...(isBox ? { box: boxW } : {}) },
+          isBox ? "Caja de texto" : "Texto nuevo",
+        );
+        if (ok) useEd.setState({ editingText: id });
+        return;
+      }
       case "sb": {
         setSbPick(null);
         if (!sb) return;
@@ -1145,7 +1160,9 @@ function TextEditor({ id }: { id: string }) {
       style={{
         left: b.x * view.zoom + view.panX - 4,
         top: b.y * view.zoom + view.panY - 2,
-        minWidth: Math.max(60, b.w * view.zoom + 24),
+        minWidth: n.box ? undefined : Math.max(60, b.w * view.zoom + 24),
+        width: n.box ? n.box * s + 8 : undefined,
+        whiteSpace: n.box ? "pre-wrap" : undefined,
         height: b.h * view.zoom + 8,
         fontFamily: n.font,
         fontSize: n.size * s,
