@@ -1,7 +1,9 @@
 export type Mat = [number, number, number, number, number, number];
 
 export type Stop = { offset: number; color: string; opacity: number };
-export type SolidPaint = { type: "solid"; color: string };
+/** `ref`: color global enlazado (al editarlo cambian todos los objetos que lo usan). */
+export type SolidPaint = { type: "solid"; color: string; ref?: string };
+export type GlobalColor = { id: string; name: string; color: string };
 export type LinearPaint = { type: "linear"; stops: Stop[]; x1: number; y1: number; x2: number; y2: number };
 export type RadialPaint = { type: "radial"; stops: Stop[]; cx: number; cy: number; r: number };
 export type Paint = { type: "none" } | SolidPaint | LinearPaint | RadialPaint;
@@ -9,6 +11,7 @@ export type Paint = { type: "none" } | SolidPaint | LinearPaint | RadialPaint;
 export type Cap = "butt" | "round" | "square";
 export type Join = "miter" | "round" | "bevel";
 
+export type Arrow = "none" | "arrow" | "triangle" | "circle" | "square" | "bar";
 export type Style = {
   fill: Paint;
   stroke: Paint;
@@ -16,6 +19,9 @@ export type Style = {
   cap: Cap;
   join: Join;
   dash: number[];
+  /** Puntas en el inicio y el final de los trazados abiertos. */
+  startArrow?: Arrow;
+  endArrow?: Arrow;
 };
 
 /** Anchor with handles relative to the anchor. */
@@ -52,6 +58,13 @@ export type TextNode = Base & {
   tracking: number;
   align: TextAlign;
   style: Style;
+  decoration?: "underline" | "line-through";
+  /** Mayúsculas (cambia el texto mostrado) o versalitas. */
+  caps?: "all" | "small";
+  /** Números de estilo antiguo (OpenType onum). */
+  oldstyle?: boolean;
+  /** Ligaduras desactivadas (OpenType liga). */
+  noLigatures?: boolean;
   /** Caja de texto: anchura en la que se ajustan las líneas (texto de área). */
   box?: number;
   /** Texto en trazado: el texto sigue estos subtrazados (coordenadas locales); `offset` en %. */
@@ -89,6 +102,7 @@ export type Doc = {
   guides: Guide[];
   symbols?: SymbolDef[];
   styles?: StyleDef[];
+  globals?: GlobalColor[];
 };
 
 export type Rect = { x: number; y: number; w: number; h: number };

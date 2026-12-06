@@ -2,7 +2,9 @@ import { Fragment, useEffect, useState } from "react";
 import { listRecents, openRecent, removeRecent, type Recent } from "./files";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { fitArtboard } from "./actions";
-import { download, exportPDF, exportPNG, exportSVGString, safeName } from "./io";
+import { download, exportPDF, exportRaster, exportSVGString, safeName, selectionDoc } from "./io";
+import { walk } from "./ops";
+import type { Artboard, Doc } from "./types";
 import { blankDoc } from "./sample";
 import { ed, useEd } from "./store";
 import { Num } from "./ui";
@@ -65,55 +67,96 @@ function RecentDlg({ close }: { close: () => void }) {
   );
 }
 
+type ExportFmt = "png" | "jpeg" | "webp" | "svg" | "pdf";
+const FMT_LABEL: Record<ExportFmt, string> = { png: "PNG", jpeg: "JPEG", webp: "WebP", svg: "SVG", pdf: "PDF" };
+
 function ExportDlg({ close }: { close: () => void }) {
   const doc = useEd((s) => s.doc);
-  const [ab, setAb] = useState(doc.activeArtboard);
-  const [fmt, setFmt] = useState<"svg" | "png" | "pdf">("png");
-  const [bleedMm, setBleedMm] = useState(3);
-  const [marks, setMarks] = useState(true);
+  const sel = useEd((s) => s.selection);
+  const [what, setWhat] = useState<string>(sel.length ? "sel" : doc.activeArtboard);
+  const [fmt, setFmt] = useState<ExportFmt>("png");
+  const [bleedMm, setBleedMm] = useState(0);
+  const [marks, setMarks] = useState(false);
   const [scale, setScale] = useState(2);
+  const [quality, setQuality] = useState(90);
   const [transparent, setTransparent] = useState(true);
   const [busy, setBusy] = useState(false);
-  const a = doc.artboards.find((x) => x.id === ab)!;
+  const raster = fmt === "png" || fmt === "jpeg" || fmt === "webp";
+  // Cada destino es un documento y la zona (mesa) a exportar.
+  const targets = (): { d: Doc; ab: Artboard; name: string }[] => {
+    if (what === "sel") {
+      let pad = 1;
+      walk(doc, (n) => { if (sel.includes(n.id) && "style" in n && n.style.stroke.type !== "none") pad = Math.max(pad, n.style.strokeWidth * (n.style.startArrow || n.style.endArrow ? 3 : 0.6)); });
+      const d = selectionDoc(doc, sel, pad);
+      return d ? [{ d, ab: d.artboards[0], name: `${safeName(doc.name)}-seleccion` }] : [];
+    }
+    const abs = what === "all" ? doc.artboards : doc.artboards.filter((x) => x.id === what);
+    return abs.map((ab) => ({ d: doc, ab, name: `${safeName(doc.name)}-${safeName(ab.name)}` }));
+  };
+  const first = targets()[0];
   const run = async () => {
     setBusy(true);
     try {
-      const base = `${safeName(doc.name)}-${safeName(a.name)}`;
+      const ts = targets();
+      if (!ts.length) throw new Error("No hay nada que exportar.");
       if (fmt === "pdf") {
-        download(await exportPDF(doc, { bleed: (bleedMm / 25.4) * 72, marks }), `${safeName(doc.name)}${marks || bleedMm ? "-imprenta" : ""}.pdf`);
-        ed().notify("PDF exportado (todas las mesas). Las fuentes web se sustituyen por fuentes estándar y los efectos no se incluyen.");
-        close();
-        return;
+        // Un solo PDF con una página por destino.
+        const pdfDoc = what === "sel" ? ts[0].d : { ...doc, artboards: ts.map((t) => t.ab) };
+        download(await exportPDF(pdfDoc, { bleed: (bleedMm / 25.4) * 72, marks }), `${what === "sel" ? ts[0].name : safeName(doc.name)}${marks || bleedMm ? "-imprenta" : ""}.pdf`);
+      } else {
+        for (const [i, t] of ts.entries()) {
+          if (i) await new Promise((r) => setTimeout(r, 350)); // el navegador limita las descargas seguidas
+          if (fmt === "svg") download(new Blob([await exportSVGString(t.d, t.ab, transparent ? null : "#ffffff")], { type: "image/svg+xml" }), `${t.name}.svg`);
+          else {
+            const blob = await exportRaster(t.d, t.ab, scale, transparent && fmt !== "jpeg" ? null : "#ffffff", fmt, quality / 100);
+            const ext = blob.type === "image/png" ? "png" : fmt === "jpeg" ? "jpg" : fmt;
+            if (ext !== (fmt === "jpeg" ? "jpg" : fmt)) ed().notify(`Este navegador no codifica ${FMT_LABEL[fmt]}: se ha guardado como PNG.`, "error");
+            download(blob, `${t.name}@${scale}x.${ext}`);
+          }
+        }
       }
-      if (fmt === "svg") download(new Blob([await exportSVGString(doc, a, transparent ? null : "#ffffff")], { type: "image/svg+xml" }), `${base}.svg`);
-      else download(await exportPNG(doc, a, scale, transparent ? null : "#ffffff"), `${base}@${scale}x.png`);
-      ed().notify("Exportación completada.");
+      ed().notify(ts.length > 1 && fmt !== "pdf" ? `${ts.length} archivos exportados.` : "Exportación completada.");
       close();
     } catch (e) { ed().notify((e as Error).message, "error"); } finally { setBusy(false); }
   };
   return (
     <div className="space-y-3 text-[12px]">
-      <label className="vs-field">Mesa de trabajo
-        <select className="vs-select" value={ab} onChange={(e) => setAb(e.target.value)}>{doc.artboards.map((x) => <option key={x.id} value={x.id}>{x.name} ({x.w}×{x.h})</option>)}</select>
+      <label className="vs-field">Qué exportar
+        <select className="vs-select" aria-label="Qué exportar" value={what} onChange={(e) => setWhat(e.target.value)}>
+          {sel.length > 0 && <option value="sel">Selección ({sel.length} {sel.length === 1 ? "objeto" : "objetos"})</option>}
+          {doc.artboards.map((x) => <option key={x.id} value={x.id}>{x.name} ({x.w}×{x.h})</option>)}
+          {doc.artboards.length > 1 && <option value="all">Todas las mesas ({doc.artboards.length})</option>}
+        </select>
       </label>
-      <div className="flex gap-1">
-        <button className={`vs-seg ${fmt === "png" ? "is-active" : ""}`} onClick={() => setFmt("png")}>PNG</button>
-        <button className={`vs-seg ${fmt === "svg" ? "is-active" : ""}`} onClick={() => setFmt("svg")}>SVG</button>
-        <button className={`vs-seg ${fmt === "pdf" ? "is-active" : ""}`} onClick={() => setFmt("pdf")}>PDF para imprenta</button>
+      <div className="flex flex-wrap gap-1">
+        {(Object.keys(FMT_LABEL) as ExportFmt[]).map((f) => <button key={f} className={`vs-seg ${fmt === f ? "is-active" : ""}`} onClick={() => setFmt(f)}>{FMT_LABEL[f]}</button>)}
       </div>
+      {raster && (
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[1, 2, 3, 4].map((k) => <button key={k} className={`vs-seg ${scale === k ? "is-active" : ""}`} onClick={() => setScale(k)}>{k}×</button>)}
+            <Num label="Escala" value={scale} min={0.1} max={8} step={0.5} width={100} suffix="×" onChange={setScale} />
+            {first && <span className="vs-muted">{Math.round(first.ab.w * scale)}×{Math.round(first.ab.h * scale)} px</span>}
+          </div>
+          {fmt !== "png" && <Num label="Calidad" value={quality} min={10} max={100} precision={0} suffix="%" width={120} onChange={(v) => setQuality(Math.round(v))} />}
+        </div>
+      )}
       {fmt === "pdf" && (
         <div className="space-y-2">
           <div className="flex items-center gap-2">
             <Num label="Sangrado" value={bleedMm} min={0} max={20} step={0.5} suffix="mm" width={130} onChange={setBleedMm} />
             <label className="vs-check"><input type="checkbox" checked={marks} onChange={(e) => setMarks(e.target.checked)} /> Marcas de corte</label>
           </div>
-          <p className="vs-muted text-[10px]">Una página por mesa de trabajo. El sangrado incluye lo que sobresale de la mesa (3 mm es lo habitual); deja que el fondo pase del borde. Color en RGB: si la imprenta pide CMYK, conviértelo en su programa de preimpresión.</p>
+          <p className="vs-muted text-[10px]">Para imprenta: 3 mm de sangrado y marcas de corte (deja que el fondo pase del borde). Color en RGB; los efectos no se incluyen.</p>
         </div>
       )}
-      {fmt === "png" && <div className="flex items-center gap-2"><Num label="Escala" value={scale} min={0.1} max={8} step={0.5} width={100} suffix="×" onChange={setScale} /><span className="vs-muted">{Math.round(a.w * scale)}×{Math.round(a.h * scale)} px (máx. 8192)</span></div>}
-      {fmt !== "pdf" && <label className="vs-check"><input type="checkbox" checked={transparent} onChange={(e) => setTransparent(e.target.checked)} /> Fondo transparente</label>}
-      <p className="vs-muted text-[10px]">Solo se exporta lo que cae dentro de la mesa. En PNG, las fuentes web se sustituyen por fuentes del sistema si el navegador no puede incrustarlas.</p>
-      <div className="flex justify-end gap-2"><button className="vs-btn" onClick={close}>Cancelar</button><button className="vs-btn is-primary" disabled={busy} onClick={run}>{busy ? "Exportando…" : "Exportar"}</button></div>
+      {fmt !== "pdf" && fmt !== "jpeg" && <label className="vs-check"><input type="checkbox" checked={transparent} onChange={(e) => setTransparent(e.target.checked)} /> Fondo transparente</label>}
+      <p className="vs-muted text-[10px]">
+        {what === "sel" ? "Solo se exportan los objetos seleccionados, recortados a su tamaño." : "Solo se exporta lo que cae dentro de la mesa."}
+        {what === "all" && fmt !== "pdf" ? " Se descarga un archivo por mesa: el navegador puede pedir permiso para varias descargas." : ""}
+        {fmt === "jpeg" ? " JPEG no tiene transparencia: el fondo será blanco." : ""}
+      </p>
+      <div className="flex justify-end gap-2"><button className="vs-btn" onClick={close}>Cancelar</button><button className="vs-btn is-primary" disabled={busy || !first} onClick={run}>{busy ? "Exportando…" : "Exportar"}</button></div>
     </div>
   );
 }

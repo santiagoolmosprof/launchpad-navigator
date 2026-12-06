@@ -13,11 +13,12 @@ import { localBounds, matRotation, mul } from "./geom";
 import { find, moveNodeTo, selectionBounds } from "./ops";
 import { ed, useEd } from "./store";
 import { paintCss, useActiveStyle } from "./Toolbar";
-import type { Blend, Doc, Node, Paint, Shadow, Stop, TextNode } from "./types";
+import type { Arrow, Blend, Doc, Node, Paint, Shadow, Stop, TextNode } from "./types";
 import { isStyled } from "./types";
 import { Circle as CircleIcon, Component, Hexagon, Image as ImageIcon, Spline, Square, Star as StarIcon, Type as TypeIcon } from "lucide-react";
 import { SymbolsPanel } from "./SymbolsPanel";
 import { StylesPanel } from "./StylesPanel";
+import { addGlobal, deleteGlobal, editGlobal, renameGlobal } from "./globals";
 
 const TYPE_ICONS = { rect: Square, ellipse: CircleIcon, polygon: Hexagon, star: StarIcon, path: Spline, text: TypeIcon, image: ImageIcon, symbol: Component } as const;
 import { HexInput, IconBtn, Num, Section, hexToRgb, rgbToHex } from "./ui";
@@ -161,6 +162,14 @@ function TextProps({ n }: { n: TextNode }) {
         <Num label="Espac." value={n.tracking} step={10} width={100} onChange={(v) => upd({ tracking: v })} title="Espaciado (milésimas de em)" />
         <label className="vs-check"><input type="checkbox" checked={n.italic} onChange={(e) => upd({ italic: e.target.checked })} /> Cursiva</label>
       </div>
+      <div className="flex flex-wrap gap-1" role="group" aria-label="Estilo de texto">
+        <button className={`vs-seg ${n.decoration === "underline" ? "is-active" : ""}`} title="Subrayado" aria-label="Subrayado" aria-pressed={n.decoration === "underline"} onClick={() => upd({ decoration: n.decoration === "underline" ? undefined : "underline" })}><u>S</u></button>
+        <button className={`vs-seg ${n.decoration === "line-through" ? "is-active" : ""}`} title="Tachado" aria-label="Tachado" aria-pressed={n.decoration === "line-through"} onClick={() => upd({ decoration: n.decoration === "line-through" ? undefined : "line-through" })}><s>T</s></button>
+        <button className={`vs-seg ${n.caps === "all" ? "is-active" : ""}`} title="Todo mayúsculas" aria-label="Todo mayúsculas" aria-pressed={n.caps === "all"} onClick={() => upd({ caps: n.caps === "all" ? undefined : "all" })}>AA</button>
+        <button className={`vs-seg ${n.caps === "small" ? "is-active" : ""}`} title="Versalitas" aria-label="Versalitas" aria-pressed={n.caps === "small"} onClick={() => upd({ caps: n.caps === "small" ? undefined : "small" })}><span style={{ fontVariantCaps: "small-caps" }}>Aa</span></button>
+        <button className={`vs-seg ${n.oldstyle ? "is-active" : ""}`} title="Números de estilo antiguo (OpenType, si la fuente los tiene)" aria-label="Números de estilo antiguo" aria-pressed={!!n.oldstyle} onClick={() => upd({ oldstyle: !n.oldstyle || undefined })}>123</button>
+        <button className={`vs-seg ${!n.noLigatures ? "is-active" : ""}`} title="Ligaduras (fi, fl…)" aria-label="Ligaduras (fi, fl…)" aria-pressed={!n.noLigatures} onClick={() => upd({ noLigatures: !n.noLigatures || undefined })}>fi</button>
+      </div>
       <div className="flex gap-1">
         {(["left", "center", "right"] as const).map((a) => (
           <button key={a} className={`vs-seg ${n.align === a ? "is-active" : ""}`} onClick={() => upd({ align: a })}>{a === "left" ? "Izquierda" : a === "center" ? "Centro" : "Derecha"}</button>
@@ -178,6 +187,37 @@ function TextProps({ n }: { n: TextNode }) {
         </div>
       )}
       <p className="vs-muted text-[10px]">Doble clic sobre el texto para editar en el lienzo. Arrastra con la herramienta Texto para crear una caja con ajuste de línea.</p>
+    </div>
+  );
+}
+
+/* ---------------- Colores globales ---------------- */
+function GlobalColors({ focus, color, linked }: { focus: "fill" | "stroke"; color: string; linked?: string }) {
+  const globals = useEd((s) => s.doc.globals) ?? [];
+  const [editing, setEditing] = useState<string | null>(null);
+  const g = globals.find((x) => x.id === editing);
+  return (
+    <div className="mt-2 space-y-1">
+      <div className="flex items-center justify-between text-[11px]"><span className="vs-muted">Colores globales</span>
+        <IconBtn title="Convertir el color actual en global" onClick={() => addGlobal(color)}><Plus size={12} /></IconBtn>
+      </div>
+      {!globals.length && <p className="vs-muted text-[10px]">Un color global queda enlazado: al cambiarlo, cambian todos los objetos que lo usan.</p>}
+      <div className="flex flex-wrap gap-1">
+        {globals.map((x) => (
+          <button key={x.id} className={`vs-swatch vs-swatch-global ${linked === x.id ? "is-linked" : ""}`} style={{ background: x.color }}
+            title={`${x.name} (${x.color}) · clic: aplicar · doble clic: editar`} aria-label={`Color global ${x.name}`}
+            onClick={() => setPaint(focus, { type: "solid", color: x.color, ref: x.id })} onDoubleClick={() => setEditing(x.id)} />
+        ))}
+      </div>
+      {g && (
+        <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-border p-1.5">
+          <input type="color" className="vs-color" aria-label={`Editar ${g.name}`} value={g.color} onChange={(e) => editGlobal(g.id, e.target.value)} />
+          <HexInput value={g.color} onChange={(v) => editGlobal(g.id, v)} />
+          <input className="vs-text-input h-6 w-24" aria-label="Nombre del color global" defaultValue={g.name} key={g.id} onBlur={(e) => e.target.value.trim() && renameGlobal(g.id, e.target.value.trim())} onKeyDown={(e) => e.stopPropagation()} />
+          <IconBtn title="Eliminar color global (los objetos conservan el color)" onClick={() => { deleteGlobal(g.id); setEditing(null); }}><Trash2 size={12} /></IconBtn>
+          <button className="vs-btn text-[11px]" onClick={() => setEditing(null)}>Listo</button>
+        </div>
+      )}
     </div>
   );
 }
@@ -223,6 +263,7 @@ export function ColorPanel() {
         ))}
         <button className="vs-swatch vs-swatch-add" title="Añadir color actual a muestras" aria-label="Añadir muestra" onClick={() => ed().commit("Nueva muestra", (d) => { d.swatches.push(color); })}><Plus size={10} /></button>
       </div>
+      <GlobalColors focus={focus} color={color} linked={p.type === "solid" ? p.ref : undefined} />
     </Section>
   );
 }
@@ -298,6 +339,8 @@ export function EffectsPanel() {
   );
 }
 
+const ARROWS: [Arrow, string][] = [["none", "ninguna"], ["arrow", "flecha"], ["triangle", "triángulo"], ["circle", "círculo"], ["square", "cuadrado"], ["bar", "barra"]];
+
 export function StrokePanel() {
   const st = useActiveStyle();
   return (
@@ -309,6 +352,14 @@ export function StrokePanel() {
         </div>
         <div className="flex items-center gap-1 text-[11px]"><span className="vs-muted w-12">Unión</span>
           {(["miter", "round", "bevel"] as const).map((c) => <button key={c} className={`vs-seg ${st.join === c ? "is-active" : ""}`} onClick={() => updateStyle((s) => { s.join = c; }, "Unión")}>{{ miter: "Inglete", round: "Redonda", bevel: "Biselada" }[c]}</button>)}
+        </div>
+        <div className="flex items-center gap-1.5 text-[11px]"><span className="vs-muted w-12">Puntas</span>
+          {(["startArrow", "endArrow"] as const).map((k) => (
+            <select key={k} className="vs-select flex-1" aria-label={k === "startArrow" ? "Punta inicial" : "Punta final"} value={st[k] ?? "none"}
+              onChange={(e) => updateStyle((s) => { const v = e.target.value as Arrow; if (v === "none") delete s[k]; else s[k] = v; }, k === "startArrow" ? "Punta inicial" : "Punta final")}>
+              {ARROWS.map(([v, l]) => <option key={v} value={v}>{k === "startArrow" ? "Inicio: " : "Final: "}{l}</option>)}
+            </select>
+          ))}
         </div>
         <label className="vs-field">Discontinuo (guion, hueco…)
           <DashInput value={st.dash} />

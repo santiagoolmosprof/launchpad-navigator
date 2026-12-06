@@ -195,6 +195,9 @@ textarea.vs-text-input { height: auto; padding: 4px 6px; resize: vertical; user-
 .vs-swatch-none { position: relative; background: var(--card) linear-gradient(to top right, transparent 46%, var(--destructive) 46%, var(--destructive) 54%, transparent 54%); }
 .vs-swatch-add { display: grid; place-items: center; color: var(--muted-foreground); }
 .vs-swatch-dot { width: 10px; height: 10px; border: 1px solid var(--border-strong); border-radius: 2px; }
+.vs-swatch-global { width: 22px; border-radius: 50%; position: relative; }
+.vs-swatch-global::after { content: ""; position: absolute; right: -2px; bottom: -2px; width: 7px; height: 7px; border-radius: 50%; background: var(--panel); border: 1px solid var(--border-strong); }
+.vs-swatch-global.is-linked { outline: 2px solid var(--selection); outline-offset: 1px; }
 .vs-grad-bar { position: relative; height: 16px; border-radius: 2px; border: 1px solid var(--border-strong); margin: 4px 6px 10px; cursor: copy; }
 .vs-grad-stop { position: absolute; top: 12px; width: 11px; height: 11px; transform: translateX(-50%) rotate(45deg); border: 2px solid var(--panel); outline: 1px solid var(--border-strong); }
 .vs-grad-stop.is-active { outline-color: var(--selection); outline-width: 2px; }

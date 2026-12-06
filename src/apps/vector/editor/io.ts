@@ -1,8 +1,8 @@
 import { get as idbGet, set as idbSet } from "idb-keyval";
 import { createElement } from "react";
-import { I, mul, P } from "./geom";
+import { deepClone, I, mul, P } from "./geom";
 import { parsePathData } from "./paperOps";
-import { uid } from "./ops";
+import { find, selectionBounds, uid, zSort } from "./ops";
 import { DocArt } from "./render";
 import { style } from "./sample";
 import type { Artboard, Doc, Mat, Node, Paint, Stop, Style } from "./types";
@@ -36,7 +36,12 @@ export async function exportSVGString(doc: Doc, ab: Artboard, background: string
   return `<?xml version="1.0" encoding="UTF-8"?>\n<!-- Creado con Vector -->\n${renderToStaticMarkup(el).replace(/ data-[a-z-]+="[^"]*"/g, "")}`;
 }
 
-export async function exportPNG(doc: Doc, ab: Artboard, scale: number, background: string | null) {
+export type RasterFmt = "png" | "jpeg" | "webp";
+export const exportPNG = (doc: Doc, ab: Artboard, scale: number, background: string | null) => exportRaster(doc, ab, scale, background, "png");
+
+/** Imagen de mapa de bits. JPEG no admite transparencia: se rellena de blanco si no hay fondo. */
+export async function exportRaster(doc: Doc, ab: Artboard, scale: number, background: string | null, fmt: RasterFmt, quality = 0.9) {
+  if (fmt === "jpeg" && !background) background = "#ffffff";
   const MAX = 8192;
   const w = Math.round(ab.w * scale);
   const h = Math.round(ab.h * scale);
@@ -56,10 +61,23 @@ export async function exportPNG(doc: Doc, ab: Artboard, scale: number, backgroun
     c.height = h;
     const ctx = c.getContext("2d")!;
     ctx.drawImage(img, 0, 0, w, h);
-    return await new Promise<Blob>((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error("Error al crear PNG"))), "image/png"));
+    const mime = `image/${fmt}`;
+    const blob = await new Promise<Blob>((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error(`Error al crear ${fmt.toUpperCase()}`))), mime, quality));
+    // Safari no codifica WebP: devuelve PNG; se avisa con el tipo real.
+    return blob;
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+/** Documento con solo la selección (en coordenadas del documento) y una mesa ajustada a ella. */
+export function selectionDoc(doc: Doc, ids: string[], pad = 0): Doc | null {
+  const nodes = zSort(doc, ids).map((id) => { const f = find(doc, id)!; return { ...deepClone(f.node), m: mul(f.parentM, f.node.m) } as Node; });
+  const b = selectionBounds(doc, ids);
+  if (!nodes.length || !b) return null;
+  const ab: Artboard = { id: "sel", name: "Selección", x: b.x - pad, y: b.y - pad, w: Math.max(1, b.w + pad * 2), h: Math.max(1, b.h + pad * 2) };
+  const layer = { ...doc.layers[0], visible: true, children: nodes };
+  return { ...doc, artboards: [ab], activeArtboard: ab.id, layers: [layer] };
 }
 
 export function validateDoc(x: unknown): Doc {

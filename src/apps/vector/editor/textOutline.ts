@@ -119,7 +119,14 @@ export async function textToSubs(n: TextNode): Promise<TextOutline> {
     const y = n.size * 0.8 + i * n.size * n.lineHeight;
     for (const g of font.stringToGlyphs(line)) if (g.index === 0) missing = true;
     subs.push(...commandsToSubs(font.getPath(line, x, y, n.size, opts).commands));
+    if (n.decoration) {
+      // Subrayado o tachado como un rectángulo bajo/sobre la línea.
+      const th = Math.max(0.5, n.size * 0.06);
+      const ly = n.decoration === "underline" ? y + n.size * 0.1 : y - n.size * 0.3;
+      subs.push({ closed: true, pts: [[x, ly], [x + w, ly], [x + w, ly + th], [x, ly + th]].map(([px, py]) => ({ x: px, y: py, hix: 0, hiy: 0, hox: 0, hoy: 0 })) });
+    }
   });
+  if (n.caps === "small") notes.push("Las versalitas se convierten como letras normales.");
   if (missing) notes.push("Algunos caracteres no están en la fuente y aparecen como un recuadro.");
   return { subs, notes };
 }

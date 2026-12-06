@@ -227,7 +227,7 @@ export const fontStack = (font: string) =>
 
 /** Líneas que se dibujan: en una caja se ajustan a su anchura; en un trazado, una sola línea. */
 export function textLines(t: TextNode) {
-  const paras = t.text.split("\n");
+  const paras = (t.caps === "all" ? t.text.toUpperCase() : t.text).split("\n");
   if (t.onPath) return [paras.join(" ")];
   if (!t.box || t.box <= 0) return paras;
   const out: string[] = [];

@@ -1,7 +1,7 @@
 import type { ReactElement, SVGProps } from "react";
 import { fontStack, inv, localBounds, matStr, mul, nodeSubs, subsToD, textAnchorX, textLines } from "./geom";
 import { getSymbol } from "./symbols";
-import type { Doc, Mat, Node, Paint, Style, TextNode } from "./types";
+import type { Arrow, Doc, Mat, Node, Paint, Style, TextNode } from "./types";
 
 /** Lo que se ha dibujado antes que un objeto, con la matriz de su contenedor (para el efecto cristal). */
 export type BackItem = { node: Node; m: Mat };
@@ -42,6 +42,36 @@ function GradientDef({ p, id }: { p: Paint; id: string }) {
   return null;
 }
 
+const ARROW_SHAPES: Record<Exclude<Arrow, "none">, { d: string; w: number; h: number; ref: number; fill: boolean }> = {
+  arrow: { d: "M0 0L5 3L0 6", w: 6, h: 6, ref: 4.2, fill: false },
+  triangle: { d: "M0 0L6 3L0 6Z", w: 6, h: 6, ref: 3, fill: true },
+  circle: { d: "M3 0A3 3 0 1 1 3 6A3 3 0 1 1 3 0Z", w: 6, h: 6, ref: 3, fill: true },
+  square: { d: "M0 0H5V5H0Z", w: 5, h: 5, ref: 2.5, fill: true },
+  bar: { d: "M1 0V6", w: 2, h: 6, ref: 1, fill: false },
+};
+const hasArrows = (st: Style) => (st.startArrow && st.startArrow !== "none") || (st.endArrow && st.endArrow !== "none");
+const arrowColor = (st: Style) => (st.stroke.type === "solid" ? st.stroke.color : st.stroke.type === "none" ? "none" : st.stroke.stops[0].color);
+
+/** Marcadores SVG de las puntas de flecha (escalan con el grosor del trazo). */
+function ArrowDefs({ st, id }: { st: Style; id: string }) {
+  const color = arrowColor(st);
+  return (
+    <>
+      {(["start", "end"] as const).map((w) => {
+        const a = w === "start" ? st.startArrow : st.endArrow;
+        if (!a || a === "none") return null;
+        const sh = ARROW_SHAPES[a];
+        return (
+          <marker key={w} id={`${id}-${w}`} viewBox={`-1 -1 ${sh.w + 2} ${sh.h + 2}`} refX={sh.ref} refY={sh.h / 2} markerWidth={sh.w + 2} markerHeight={sh.h + 2}
+            orient={w === "start" ? "auto-start-reverse" : "auto"} markerUnits="strokeWidth" overflow="visible">
+            <path d={sh.d} fill={sh.fill ? color : "none"} stroke={sh.fill ? "none" : color} strokeWidth={1} strokeLinecap="round" strokeLinejoin="round" />
+          </marker>
+        );
+      })}
+    </>
+  );
+}
+
 function styleProps(st: Style, id: string, ctx: RenderCtx): SVGProps<SVGElement> {
   if (ctx.outline)
     return { fill: "none", stroke: "var(--outline-ink, #000)", strokeWidth: 1, vectorEffect: "non-scaling-stroke" };
@@ -52,6 +82,8 @@ function styleProps(st: Style, id: string, ctx: RenderCtx): SVGProps<SVGElement>
     strokeLinecap: st.cap,
     strokeLinejoin: st.join,
     strokeDasharray: st.dash.length ? st.dash.join(" ") : undefined,
+    markerStart: st.startArrow && st.startArrow !== "none" && st.stroke.type !== "none" ? `url(#${id}-start)` : undefined,
+    markerEnd: st.endArrow && st.endArrow !== "none" && st.stroke.type !== "none" ? `url(#${id}-end)` : undefined,
   };
 }
 
@@ -66,7 +98,12 @@ function textEl(n: TextNode, props: SVGProps<SVGTextElement>) {
       fontStyle={n.italic ? "italic" : undefined}
       letterSpacing={n.tracking ? (n.tracking / 1000) * n.size : undefined}
       textAnchor={anchor}
-      style={{ whiteSpace: "pre" }}
+      textDecoration={n.decoration}
+      style={{
+        whiteSpace: "pre",
+        fontVariantCaps: n.caps === "small" ? "small-caps" : undefined,
+        fontFeatureSettings: [n.oldstyle && '"onum" 1', n.noLigatures && '"liga" 0'].filter(Boolean).join(", ") || undefined,
+      }}
     >
       {n.onPath ? (
         <textPath href={`#tp-${n.id}`} startOffset={`${n.onPath.offset}%`}>{textLines(n)[0]}</textPath>
@@ -259,16 +296,17 @@ function ArtNodeBody({ node: n, ctx, locked }: { node: Node; ctx: RenderCtx; loc
     );
   }
   const defs =
-    "style" in n && !ctx.outline && (n.style.fill.type !== "none" && n.style.fill.type !== "solid" || n.style.stroke.type === "linear" || n.style.stroke.type === "radial") ? (
+    "style" in n && !ctx.outline && (n.style.fill.type !== "none" && n.style.fill.type !== "solid" || n.style.stroke.type === "linear" || n.style.stroke.type === "radial" || hasArrows(n.style)) ? (
       <defs>
         <GradientDef p={n.style.fill} id={`${n.id}-fill`} />
         <GradientDef p={n.style.stroke} id={`${n.id}-stroke`} />
+        {hasArrows(n.style) && <ArrowDefs st={n.style} id={n.id} />}
       </defs>
     ) : null;
   // wider invisible hit area for thin or unfilled strokes
   const hit =
     ctx.interactive && !isLocked && "style" in n && n.type !== "text" && n.style.stroke.type !== "none"
-      ? primitive(n, { fill: "none", stroke: "transparent", strokeWidth: Math.max(n.style.strokeWidth, 8 / ctx.zoom), strokeDasharray: undefined, vectorEffect: undefined, opacity: undefined }, { ...ctx, outline: false })
+      ? primitive(n, { fill: "none", stroke: "transparent", strokeWidth: Math.max(n.style.strokeWidth, 8 / ctx.zoom), strokeDasharray: undefined, vectorEffect: undefined, opacity: undefined, markerStart: undefined, markerEnd: undefined }, { ...ctx, outline: false })
       : null;
   return (
     <g {...common}>
