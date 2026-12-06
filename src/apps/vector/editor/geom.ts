@@ -1,6 +1,6 @@
 import { getSymbol } from "./symbols";
 export const deepClone = <T,>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
-import type { Mat, Node, Pt, Rect, SubPath, TextNode } from "./types";
+import type { Artboard, Mat, Node, Pt, Rect, SubPath, TextNode } from "./types";
 
 export const I: Mat = [1, 0, 0, 1, 0, 0];
 export const mul = (a: Mat, b: Mat): Mat => [
@@ -382,3 +382,17 @@ export function nearestOnSubs(subs: SubPath[], x: number, y: number) {
 }
 
 export const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+
+/** Columnas y filas de la rejilla de maquetación de una mesa (en coordenadas del documento). */
+export function layoutCells(a: Artboard) {
+  const g = a.layout;
+  if (!g) return { cols: [] as { x: number; w: number }[], rows: [] as { y: number; h: number }[] };
+  const ix = a.x + g.margin, iw = Math.max(0, a.w - g.margin * 2);
+  const iy = a.y + g.margin, ih = Math.max(0, a.h - g.margin * 2);
+  const nc = Math.max(1, Math.round(g.cols)), nr = Math.max(0, Math.round(g.rows));
+  const cw = (iw - g.gutter * (nc - 1)) / nc;
+  const cols = Array.from({ length: nc }, (_, i) => ({ x: ix + i * (cw + g.gutter), w: Math.max(0, cw) }));
+  const rh = nr ? (ih - g.gutter * (nr - 1)) / nr : 0;
+  const rows = Array.from({ length: nr }, (_, i) => ({ y: iy + i * (rh + g.gutter), h: Math.max(0, rh) }));
+  return { cols, rows };
+}

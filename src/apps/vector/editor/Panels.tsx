@@ -689,7 +689,35 @@ export function ArtboardsPanel() {
           </li>
         ))}
       </ul>
+      <LayoutGridEditor />
     </Section>
+  );
+}
+
+/** Rejilla de columnas de la mesa activa (para maquetar; los objetos se ajustan a sus bordes). */
+function LayoutGridEditor() {
+  const doc = useEd((s) => s.doc);
+  const i = doc.artboards.findIndex((a) => a.id === doc.activeArtboard);
+  const a = doc.artboards[i];
+  if (!a) return null;
+  const g = a.layout;
+  const set = (p: Partial<NonNullable<typeof g>>) => ed().commit("Rejilla de columnas", (d) => { const ab = d.artboards[i]; ab.layout = { ...(ab.layout ?? { cols: 12, rows: 0, gutter: 20, margin: 40 }), ...p }; });
+  return (
+    <div className="mt-2 space-y-1.5 border-t border-border pt-2 text-[11px]">
+      <label className="flex items-center gap-2">
+        <input type="checkbox" checked={!!g} onChange={(e) => (e.target.checked ? set({}) : ed().commit("Quitar rejilla", (d) => { delete d.artboards[i].layout; }))} />
+        Rejilla de columnas en «{a.name}»
+      </label>
+      {g && (
+        <div className="grid grid-cols-2 gap-1.5">
+          <Num label="Columnas" value={g.cols} min={1} max={48} precision={0} width={100} onChange={(v) => set({ cols: Math.round(v) })} />
+          <Num label="Filas" value={g.rows} min={0} max={48} precision={0} width={100} onChange={(v) => set({ rows: Math.round(v) })} />
+          <Num label="Medianil" title="Separación entre columnas" value={g.gutter} min={0} suffix="pt" width={100} onChange={(v) => set({ gutter: v })} />
+          <Num label="Margen" title="Margen de la rejilla" value={g.margin} min={0} suffix="pt" width={100} onChange={(v) => set({ margin: v })} />
+        </div>
+      )}
+      {g && <p className="vs-muted text-[10px]">Se ve con las guías activadas (Ver › Guías) y no se exporta.</p>}
+    </div>
   );
 }
 

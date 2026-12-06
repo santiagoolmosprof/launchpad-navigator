@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEven
 import { SYMBOL_MIME } from "./SymbolsPanel";
 import { applyShapeBuild, enterIsolation, eraseAlong, exitIsolation, isoGroup, insertNode, knifeAlong, placeSymbol, scissorsClick, setViewportEl, styledSelection, zoomTo } from "./actions";
 import { buildRegions, regionAt, shapeBuildResult, type Region } from "./shapeBuilder";
-import { ap, apv, inv, localBounds, matStr, mul, nearestOnSubs, P, rot, sc, splitSegment, subsToD, tr } from "./geom";
+import { ap, apv, inv, layoutCells, localBounds, matStr, mul, nearestOnSubs, P, rot, sc, splitSegment, subsToD, tr } from "./geom";
 import { applyWorld, duplicate, find, isEffectivelyLocked, selectionBounds, topLevelOf, uid, walk, worldBounds, worldM, zSort } from "./ops";
 import { simplifyPoints } from "./paperOps";
 import { ArtNode, DocArt } from "./render";
@@ -64,6 +64,10 @@ function collectCands(doc: Doc, exclude: Set<string>): Cands {
   for (const a of doc.artboards) {
     xs.push(a.x, a.x + a.w / 2, a.x + a.w);
     ys.push(a.y, a.y + a.h / 2, a.y + a.h);
+    // Bordes de las columnas y filas de la rejilla de maquetación.
+    const { cols, rows } = layoutCells(a);
+    for (const c of cols) xs.push(c.x, c.x + c.w);
+    for (const r of rows) ys.push(r.y, r.y + r.h);
   }
   return { xs, ys };
 }
@@ -91,6 +95,8 @@ export function Canvas() {
   const [hover, setHover] = useState<XY | null>(null);
   const [pencil, setPencil] = useState<XY[]>([]);
   const [smart, setSmart] = useState<{ x: number[]; y: number[] }>({ x: [], y: [] });
+  /** Medidas con Alt: distancia de la selección a lo que hay bajo el puntero (o a su mesa). */
+  const [measure, setMeasure] = useState<string | null>(null);
   const [guideDraft, setGuideDraft] = useState<{ axis: "x" | "y"; pos: number } | null>(null);
   const [sb, setSb] = useState<{ regions: Region[]; ids: string[] } | null>(null);
   const [sbHover, setSbHover] = useState(-1);
@@ -126,7 +132,7 @@ export function Canvas() {
         e.preventDefault();
       }
     };
-    const up = (e: KeyboardEvent) => e.code === "Space" && setSpace(false);
+    const up = (e: KeyboardEvent) => { if (e.code === "Space") setSpace(false); if (e.key === "Alt") setMeasure(null); };
     window.addEventListener("keydown", down, true);
     window.addEventListener("keyup", up);
     return () => {
@@ -491,6 +497,12 @@ export function Canvas() {
     const gg = g.current;
     const st = ed();
     if (!gg) {
+      if ((tool === "select" || tool === "direct") && AL(e) && st.selection.length) {
+        const leaf = hitNode(document.elementFromPoint(e.clientX, e.clientY));
+        const id = leaf ? resolveSelectable(leaf, false) : null;
+        const target = id && !st.selection.includes(id) ? id : "__artboard__";
+        if (target !== measure) setMeasure(target);
+      } else if (measure) setMeasure(null);
       if (tool === "pen" && penRef.current.length) setHover(snapPt(w));
       if (tool === "shapebuilder" && sb) setSbHover(regionAt(sb.regions, w.x, w.y));
       return;
@@ -971,6 +983,16 @@ export function Canvas() {
               <text x={a.x} y={a.y - 6 / z} fontSize={11 / z} fill="var(--muted-foreground)" style={{ fontFamily: "var(--font-ui)" }}>{a.name}</text>
             </g>
           ))}
+          {ui.guides && doc.artboards.map((a) => {
+            const { cols, rows } = layoutCells(a);
+            if (!cols.length) return null;
+            return (
+              <g key={`lg-${a.id}`} pointerEvents="none">
+                {cols.map((c, i) => <rect key={`c${i}`} x={c.x} y={a.y} width={c.w} height={a.h} fill="var(--layout-grid, rgba(229,72,77,.07))" />)}
+                {rows.map((r, i) => <rect key={`r${i}`} x={a.x} y={r.y} width={a.w} height={r.h} fill="var(--layout-grid-row, rgba(62,99,221,.06))" />)}
+              </g>
+            );
+          })}
           {iso ? (
             <>
               {/* Aislado: el resto del documento se ve atenuado y no responde; el grupo se dibuja encima. */}
@@ -999,6 +1021,12 @@ export function Canvas() {
 
         {/* screen-space overlays */}
         {tool === "width" && <WidthMarks doc={doc} ids={selection} S={S} />}
+        {measure && selBounds && (() => {
+          const B = measure === "__artboard__"
+            ? doc.artboards.find((a) => selBounds.x < a.x + a.w && a.x < selBounds.x + selBounds.w && selBounds.y < a.y + a.h && a.y < selBounds.y + selBounds.h) ?? doc.artboards.find((a) => a.id === doc.activeArtboard)
+            : worldBounds(doc, measure);
+          return B ? <Measures A={selBounds} B={B} S={S} /> : null;
+        })()}
         <g>
           {ui.guides && doc.guides.map((q) => {
             const s = q.axis === "x" ? q.pos * z + view.panX : q.pos * z + view.panY;
@@ -1328,4 +1356,44 @@ function WidthMarks({ doc, ids, S }: { doc: Doc; ids: string[]; S: (p: XY) => XY
     }
   }
   return <g>{out}</g>;
+}
+
+/** Distancias entre la caja A (selección) y B (objeto o mesa): huecos o márgenes en horizontal y vertical. */
+function Measures({ A, B, S }: { A: Rect; B: Rect; S: (p: XY) => XY }) {
+  const segs: { a: XY; b: XY; d: number }[] = [];
+  const midY = (Math.max(A.y, B.y) + Math.min(A.y + A.h, B.y + B.h)) / 2;
+  const midX = (Math.max(A.x, B.x) + Math.min(A.x + A.w, B.x + B.w)) / 2;
+  const yH = Math.max(A.y, B.y) < Math.min(A.y + A.h, B.y + B.h) ? midY : A.y + A.h / 2;
+  const xV = Math.max(A.x, B.x) < Math.min(A.x + A.w, B.x + B.w) ? midX : A.x + A.w / 2;
+  const inside = B.x <= A.x && B.y <= A.y && B.x + B.w >= A.x + A.w && B.y + B.h >= A.y + A.h;
+  if (inside) {
+    segs.push({ a: { x: B.x, y: yH }, b: { x: A.x, y: yH }, d: A.x - B.x });
+    segs.push({ a: { x: A.x + A.w, y: yH }, b: { x: B.x + B.w, y: yH }, d: B.x + B.w - A.x - A.w });
+    segs.push({ a: { x: xV, y: B.y }, b: { x: xV, y: A.y }, d: A.y - B.y });
+    segs.push({ a: { x: xV, y: A.y + A.h }, b: { x: xV, y: B.y + B.h }, d: B.y + B.h - A.y - A.h });
+  } else {
+    if (B.x >= A.x + A.w) segs.push({ a: { x: A.x + A.w, y: yH }, b: { x: B.x, y: yH }, d: B.x - A.x - A.w });
+    else if (A.x >= B.x + B.w) segs.push({ a: { x: B.x + B.w, y: yH }, b: { x: A.x, y: yH }, d: A.x - B.x - B.w });
+    if (B.y >= A.y + A.h) segs.push({ a: { x: xV, y: A.y + A.h }, b: { x: xV, y: B.y }, d: B.y - A.y - A.h });
+    else if (A.y >= B.y + B.h) segs.push({ a: { x: xV, y: B.y + B.h }, b: { x: xV, y: A.y }, d: A.y - B.y - B.h });
+  }
+  const c = "#e5484d";
+  const bp = S({ x: B.x, y: B.y }), bq = S({ x: B.x + B.w, y: B.y + B.h });
+  return (
+    <g pointerEvents="none" data-measures>
+      <rect x={bp.x} y={bp.y} width={bq.x - bp.x} height={bq.y - bp.y} fill="none" stroke={c} strokeDasharray="3 2" />
+      {segs.filter((q) => q.d > 0.01).map((q, i) => {
+        const a = S(q.a), b = S(q.b);
+        const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+        const label = `${Math.round(q.d * 10) / 10}`;
+        return (
+          <g key={i}>
+            <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={c} />
+            <rect x={mx - label.length * 3.5 - 4} y={my - 8} width={label.length * 7 + 8} height={16} rx={3} fill={c} />
+            <text x={mx} y={my + 4} textAnchor="middle" fontSize={11} fill="#fff" style={{ fontFamily: "var(--font-ui)" }}>{label}</text>
+          </g>
+        );
+      })}
+    </g>
+  );
 }

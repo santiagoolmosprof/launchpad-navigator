@@ -100,7 +100,9 @@ export type StyledNode = ShapeNode | PathNode | TextNode;
 export type Node = ShapeNode | PathNode | TextNode | ImageNode | GroupNode | SymbolNode;
 
 export type Layer = { id: string; name: string; visible: boolean; locked: boolean; color: string; children: Node[] };
-export type Artboard = { id: string; name: string; x: number; y: number; w: number; h: number };
+/** Rejilla de maquetación de una mesa: columnas (y filas opcionales) con medianil y márgenes. */
+export type LayoutGrid = { cols: number; rows: number; gutter: number; margin: number };
+export type Artboard = { id: string; name: string; x: number; y: number; w: number; h: number; layout?: LayoutGrid };
 export type Guide = { id: string; axis: "x" | "y"; pos: number };
 
 /** Estilo guardado: apariencia reutilizable (relleno, trazo, opacidad, efectos y, si viene de un texto, tipografía). */
