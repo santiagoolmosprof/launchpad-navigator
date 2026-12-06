@@ -2,7 +2,7 @@
 type Any = any;
 import { mul, nodeSubs } from "./geom";
 import { find } from "./ops";
-import { getSymbol } from "./symbols";
+import { symbolContent } from "./symbols";
 import type { Doc, Mat, Node, Pt, SubPath } from "./types";
 
 type Scope = Any;
@@ -68,8 +68,7 @@ function nodeToPaper(s: Scope, n: Node, world: Mat): Any | null {
   if (!n.visible) return null;
   const m = mul(world, n.m);
   if (n.type === "symbol") {
-    const def = getSymbol(n.ref);
-    const items = (def?.children ?? []).map((c) => nodeToPaper(s, c, m)).filter(Boolean) as Any;
+    const items = (symbolContent(n) ?? []).map((c) => nodeToPaper(s, c, m)).filter(Boolean) as Any;
     return items.length ? items.reduce((a: Any, b: Any) => a.unite(b, { insert: false }) as Any) : null;
   }
   if (n.type === "group") {

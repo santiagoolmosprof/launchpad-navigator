@@ -6,7 +6,8 @@ import {
 } from "./ops";
 import { computeBoolean, outlineStrokeSubs, type BoolOp } from "./paperOps";
 import { ed, useEd } from "./store";
-import type { Artboard, Doc, GroupNode, Mat, Node, Paint, PathNode, Style, SubPath } from "./types";
+import type { Artboard, Doc, GroupNode, Mat, Node, Paint, PathNode, Style, SubPath, SymbolNode } from "./types";
+import { symbolContent } from "./symbols";
 import { isStyled } from "./types";
 import { profileOutline } from "./widthProfile";
 
@@ -906,8 +907,9 @@ export function detachSymbol() {
     for (const id of ids) {
       const f = find(d as Doc, id);
       if (!f || f.node.type !== "symbol") continue;
-      const def = (d as Doc).symbols?.find((s) => s.id === (f.node as { ref: string }).ref);
-      const g: Node = { id: uid("g"), type: "group", name: f.node.name, visible: f.node.visible, locked: false, opacity: f.node.opacity, m: f.node.m, clip: false, children: (def?.children ?? []).map((c) => cloneNode(deepClone(c))) };
+      // Se conserva la variante y los cambios propios de la copia.
+      const kids = symbolContent(deepClone(f.node) as SymbolNode) ?? [];
+      const g: Node = { id: uid("g"), type: "group", name: f.node.name, visible: f.node.visible, locked: false, opacity: f.node.opacity, m: f.node.m, clip: false, children: kids.map((c) => cloneNode(deepClone(c))) };
       f.parent[f.index] = g;
       out.push(g.id);
     }
@@ -935,6 +937,40 @@ export function redefineSymbol(ref: string) {
   ed().select([inst]);
   const k = symbolCount(ed().doc, ref);
   ed().notify(`«${def.name}» redefinido: ${k} ${k === 1 ? "copia actualizada" : "copias actualizadas"}.`);
+}
+
+/** Variante: otra versión del símbolo (por ejemplo, botón activo o inactivo) a partir de la selección. */
+export function addVariant(ref: string) {
+  if (!need()) return;
+  const { doc } = ed();
+  const ids = sel();
+  const def = doc.symbols?.find((s) => s.id === ref);
+  const b = selectionBounds(doc, ids);
+  if (!def || !b) return;
+  if (ids.some((id) => { const n = find(doc, id)?.node; return n?.type === "symbol" && n.ref === ref; }))
+    return ed().notify("Rompe antes el enlace de la copia para usarla como variante.", "error");
+  const vid = uid("var");
+  const name = `Variante ${(def.variants?.length ?? 0) + 1}`;
+  let inst = "";
+  ed().commit("Nueva variante", (d) => {
+    const s = (d as Doc).symbols!.find((x) => x.id === ref)!;
+    (s.variants ??= []).push({ id: vid, name, children: bakeNodes(doc, ids, b) as never });
+    inst = replaceSelWithInstance(d as Doc, ids, ref, def.name, b);
+    const n = find(d as Doc, inst)?.node;
+    if (n?.type === "symbol") n.variant = vid;
+  });
+  ed().select([inst]);
+  ed().notify(`«${name}» añadida a «${def.name}». Cambia de variante en cualquier copia desde Propiedades.`);
+}
+export function deleteVariant(ref: string, vid: string) {
+  ed().commit("Eliminar variante", (d) => {
+    const s = (d as Doc).symbols?.find((x) => x.id === ref);
+    if (s) s.variants = s.variants?.filter((v) => v.id !== vid);
+    walk(d as Doc, (n) => { if (n.type === "symbol" && n.ref === ref && n.variant === vid) delete (n as SymbolNode).variant; });
+  });
+}
+export function renameVariant(ref: string, vid: string, name: string) {
+  ed().commit("Renombrar variante", (d) => { const v = (d as Doc).symbols?.find((x) => x.id === ref)?.variants?.find((x) => x.id === vid); if (v) v.name = name; });
 }
 
 export function renameSymbol(ref: string, name: string) {

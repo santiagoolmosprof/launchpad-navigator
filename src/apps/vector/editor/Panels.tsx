@@ -13,7 +13,8 @@ import { localBounds, matRotation, mul } from "./geom";
 import { find, moveNodeTo, selectionBounds } from "./ops";
 import { ed, useEd } from "./store";
 import { paintCss, useActiveStyle } from "./Toolbar";
-import type { Arrow, Blend, Doc, Node, Paint, PatternKind, Shadow, Stop, TextNode } from "./types";
+import type { Arrow, Blend, Doc, Node, Paint, PatternKind, Shadow, Stop, SymbolNode, TextNode } from "./types";
+import { symbolTexts } from "./symbols";
 import { isStyled, paintColor } from "./types";
 import { Circle as CircleIcon, Component, Hexagon, Image as ImageIcon, Spline, Square, Star as StarIcon, Type as TypeIcon } from "lucide-react";
 import { SymbolsPanel } from "./SymbolsPanel";
@@ -137,7 +138,7 @@ function TypeProps({ n }: { n: Node }) {
         <div className="flex gap-1"><button className="vs-seg" onClick={cropImage}>Recortar</button><button className="vs-seg" onClick={() => ed().setUI({ dialog: "trace" })}>Vectorizar…</button></div>
       </div>
     );
-  if (n.type === "symbol") return <div className="vs-muted text-[11px]">Copia de «{ed().doc.symbols?.find((s) => s.id === n.ref)?.name ?? "símbolo perdido"}» · se actualiza al redefinir el símbolo</div>;
+  if (n.type === "symbol") return <SymbolProps n={n} />;
   if (n.type === "group")
     return (
       <div className="space-y-1.5">
@@ -150,6 +151,40 @@ function TypeProps({ n }: { n: Node }) {
       </div>
     );
   return null;
+}
+
+/** Copia de símbolo: variante y cambios propios (relleno, trazo y textos) sin romper el enlace. */
+function SymbolProps({ n }: { n: SymbolNode }) {
+  const def = useEd((s) => s.doc.symbols?.find((x) => x.id === n.ref));
+  const upd = (fn: (x: SymbolNode) => void, label: string) => updateNodes((x) => { if (x.type === "symbol") { fn(x); if (x.overrides && !x.overrides.fill && !x.overrides.stroke && !Object.keys(x.overrides.texts ?? {}).length) delete x.overrides; } }, label, [n.id]);
+  const o = n.overrides ?? {};
+  const texts = symbolTexts(n);
+  if (!def) return <div className="vs-muted text-[11px]">Símbolo perdido</div>;
+  return (
+    <div className="space-y-1.5 text-[11px]">
+      <div className="vs-muted">Copia de «{def.name}» · se actualiza al redefinir el símbolo</div>
+      {!!def.variants?.length && (
+        <label className="flex items-center gap-2"><span className="vs-muted w-14">Variante</span>
+          <select className="vs-select flex-1" aria-label="Variante" value={n.variant ?? ""} onChange={(e) => upd((x) => { if (e.target.value) x.variant = e.target.value; else delete x.variant; }, "Cambiar variante")}>
+            <option value="">Principal</option>
+            {def.variants.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+          </select>
+        </label>
+      )}
+      {(["fill", "stroke"] as const).map((k) => (
+        <label key={k} className="flex items-center gap-2"><span className="vs-muted w-14">{k === "fill" ? "Relleno" : "Trazo"}</span>
+          <input type="checkbox" aria-label={k === "fill" ? "Cambiar relleno de esta copia" : "Cambiar trazo de esta copia"} checked={!!o[k]} onChange={(e) => upd((x) => { x.overrides ??= {}; if (e.target.checked) x.overrides[k] = { type: "solid", color: k === "fill" ? "#3e63dd" : "#1b1b1b" }; else delete x.overrides[k]; }, "Cambio en la copia")} />
+          {o[k]?.type === "solid" && <input type="color" className="vs-color" aria-label={k === "fill" ? "Color de relleno de la copia" : "Color de trazo de la copia"} value={(o[k] as { color: string }).color} onChange={(e) => upd((x) => { x.overrides ??= {}; x.overrides[k] = { type: "solid", color: e.target.value }; }, "Cambio en la copia")} />}
+        </label>
+      ))}
+      {texts.map((t) => (
+        <input key={t.id} className="vs-text-input w-full" aria-label={`Texto de la copia: ${t.text.slice(0, 20)}`} value={o.texts?.[t.id] ?? t.text}
+          onKeyDown={(e) => e.stopPropagation()}
+          onChange={(e) => upd((x) => { x.overrides ??= {}; x.overrides.texts = { ...(x.overrides.texts ?? {}) }; if (e.target.value === t.text) delete x.overrides.texts[t.id]; else x.overrides.texts[t.id] = e.target.value; }, "Texto de la copia")} />
+      ))}
+      {n.overrides && <button className="vs-btn text-[11px]" onClick={() => upd((x) => { delete x.overrides; }, "Restablecer copia")}>Restablecer cambios de la copia</button>}
+    </div>
+  );
 }
 
 function TextProps({ n }: { n: TextNode }) {

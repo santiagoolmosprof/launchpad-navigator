@@ -92,8 +92,11 @@ export type ImageNode = Base & { type: "image"; href: string; w: number; h: numb
 /** `clip`: el objeto superior recorta al resto. `omask`: el objeto superior es una máscara de opacidad (luminancia). */
 export type GroupNode = Base & { type: "group"; children: Node[]; clip: boolean; omask?: boolean };
 /** Instancia de un símbolo: dibuja el contenido de `doc.symbols[ref]` con su propia transformación. */
-export type SymbolNode = Base & { type: "symbol"; ref: string };
-export type SymbolDef = { id: string; name: string; children: Node[] };
+export type SymbolOverrides = { fill?: Paint; stroke?: Paint; texts?: Record<string, string> };
+/** `variant`: variante del símbolo que se dibuja; `overrides`: cambios propios de esta copia sin romper el enlace. */
+export type SymbolNode = Base & { type: "symbol"; ref: string; variant?: string; overrides?: SymbolOverrides };
+export type SymbolVariant = { id: string; name: string; children: Node[] };
+export type SymbolDef = { id: string; name: string; children: Node[]; variants?: SymbolVariant[] };
 
 export type ShapeNode = RectNode | EllipseNode | PolygonNode | StarNode;
 export type StyledNode = ShapeNode | PathNode | TextNode;

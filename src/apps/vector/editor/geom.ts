@@ -1,4 +1,4 @@
-import { getSymbol } from "./symbols";
+import { symbolContent } from "./symbols";
 export const deepClone = <T,>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
 import type { Artboard, Mat, Node, Pt, Rect, SubPath, TextNode } from "./types";
 
@@ -314,8 +314,8 @@ export function localBounds(n: Node): Rect | null {
     case "text":
       return textBounds(n);
     case "symbol": {
-      const def = getSymbol(n.ref);
-      return def ? unionRects(def.children.filter((c) => c.visible).map((c) => { const b = localBounds(c); return b ? transformRect(c.m, b) : null; })) : null;
+      const kids = symbolContent(n);
+      return kids ? unionRects(kids.filter((c) => c.visible).map((c) => { const b = localBounds(c); return b ? transformRect(c.m, b) : null; })) : null;
     }
     case "group": {
       if (n.clip && n.children.length) {

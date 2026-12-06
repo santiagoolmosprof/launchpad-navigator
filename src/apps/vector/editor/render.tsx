@@ -1,6 +1,6 @@
 import type { ReactElement, SVGProps } from "react";
 import { fontStack, inv, localBounds, matStr, mul, nodeSubs, subsToD, textLayout, textLines } from "./geom";
-import { getSymbol } from "./symbols";
+import { getSymbol, symbolContent } from "./symbols";
 import { profileOutline } from "./widthProfile";
 import { conicImage, freeImage } from "./paintRaster";
 import type { Arrow, Doc, Mat, Node, Paint, Style, TextNode } from "./types";
@@ -292,13 +292,13 @@ function ArtNodeBody({ node: n, ctx, locked }: { node: Node; ctx: RenderCtx; loc
     if (isLocked) common.pointerEvents = "none";
   }
   if (n.type === "symbol") {
-    const def = getSymbol(n.ref);
-    if (!def) return null;
+    const kids = symbolContent(n);
+    if (!kids) return null;
     // El contenido no es interactivo: se selecciona y transforma la instancia completa.
     const inner = { ...ctx, interactive: false };
     return (
       <g {...common} data-symbol={ctx.interactive ? n.ref : undefined}>
-        {def.children.map((c) => <ArtNode key={c.id} node={c} ctx={inner} />)}
+        {kids.map((c) => <ArtNode key={c.id} node={c} ctx={inner} />)}
         {ctx.interactive && !isLocked && (() => { const b = localBounds(n); return b ? <rect x={b.x} y={b.y} width={b.w} height={b.h} fill="transparent" /> : null; })()}
       </g>
     );

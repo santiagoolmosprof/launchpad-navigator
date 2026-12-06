@@ -1,6 +1,6 @@
-import { Plus, RefreshCw, Trash2, Unlink } from "lucide-react";
+import { CopyPlus, Plus, RefreshCw, Trash2, Unlink } from "lucide-react";
 import { useState } from "react";
-import { createSymbol, deleteSymbol, detachSymbol, placeSymbol, redefineSymbol, renameSymbol } from "./actions";
+import { addVariant, createSymbol, deleteSymbol, deleteVariant, renameVariant, detachSymbol, placeSymbol, redefineSymbol, renameSymbol } from "./actions";
 import { localBounds, transformRect, unionRects } from "./geom";
 import { find, walk } from "./ops";
 import { NameEdit } from "./Panels";
@@ -26,6 +26,7 @@ export function SymbolsPanel() {
   const doc = useEd((s) => s.doc);
   const sel = useEd((s) => s.selection);
   const [editing, setEditing] = useState<string | null>(null);
+  const [editingV, setEditingV] = useState<string | null>(null);
   const symbols = doc.symbols ?? [];
   const uses = new Map<string, number>();
   walk(doc, (n) => { if (n.type === "symbol") uses.set(n.ref, (uses.get(n.ref) ?? 0) + 1); });
@@ -53,10 +54,26 @@ export function SymbolsPanel() {
                 ? <NameEdit name={s.name} onDone={(v) => { if (v) renameSymbol(s.id, v); setEditing(null); }} />
                 : <span className="min-w-0 flex-1 truncate text-[12px]" onDoubleClick={(e) => { e.stopPropagation(); setEditing(s.id); }}>{s.name}<span className="vs-muted"> · {uses.get(s.id) ?? 0}</span></span>}
             </button>
+            <IconBtn title={`Añadir una variante de «${s.name}» con la selección`} disabled={!sel.length} onClick={() => addVariant(s.id)}><CopyPlus size={12} /></IconBtn>
             <IconBtn title={`Redefinir «${s.name}» con la selección`} disabled={!sel.length} onClick={() => redefineSymbol(s.id)}><RefreshCw size={12} /></IconBtn>
             <IconBtn title={`Eliminar «${s.name}» (sus copias pasan a ser grupos)`} onClick={() => deleteSymbol(s.id)}><Trash2 size={12} /></IconBtn>
           </li>
-        ))}
+        )).flatMap((li, i) => {
+          const s = symbols[i];
+          if (!s.variants?.length) return [li];
+          return [li, (
+            <li key={`${s.id}-v`} className="flex flex-wrap gap-1 pb-1 pl-11">
+              {s.variants.map((v) => (
+                <span key={v.id} className="vs-chip flex items-center gap-1 rounded border border-border px-1.5 py-0.5 text-[10px]">
+                  {editingV === v.id
+                    ? <NameEdit name={v.name} onDone={(x) => { if (x) renameVariant(s.id, v.id, x); setEditingV(null); }} />
+                    : <span onDoubleClick={() => setEditingV(v.id)} title="Doble clic para renombrar">{v.name}</span>}
+                  <button aria-label={`Eliminar ${v.name}`} title="Eliminar variante (sus copias vuelven a la principal)" onClick={() => deleteVariant(s.id, v.id)}>×</button>
+                </span>
+              ))}
+            </li>
+          )];
+        })}
       </ul>
       {selRef && (
         <button type="button" className="vs-btn mt-2 flex items-center gap-1 text-[11px]" onClick={detachSymbol}><Unlink size={12} /> Romper enlace (editar esta copia)</button>
