@@ -54,7 +54,9 @@ const norm = (c: string) => c.trim().toLowerCase();
 
 function paintColors(p: Paint, add: (c: string) => void) {
   if (p.type === "solid") add(p.color);
-  else if (p.type === "linear" || p.type === "radial") p.stops.forEach((s) => add(s.color));
+  else if (p.type === "pattern") { add(p.color); if (p.bg) add(p.bg); }
+  else if (p.type === "free") p.points.forEach((q) => add(q.color));
+  else if (p.type !== "none") p.stops.forEach((s) => add(s.color));
 }
 
 /** Nodos afectados: la selección (con el contenido de los grupos) o todo el documento. */
@@ -81,7 +83,9 @@ export function recolor(map: Record<string, string>) {
   const sw = (c: string) => map[norm(c)] ?? c;
   const fix = (p: Paint) => {
     if (p.type === "solid") p.color = sw(p.color);
-    else if (p.type === "linear" || p.type === "radial") p.stops.forEach((s) => { s.color = sw(s.color); });
+    else if (p.type === "pattern") { p.color = sw(p.color); if (p.bg) p.bg = sw(p.bg); }
+    else if (p.type === "free") p.points.forEach((q) => { q.color = sw(q.color); });
+    else if (p.type !== "none") p.stops.forEach((s) => { s.color = sw(s.color); });
   };
   st.commit("Recolorear", (d) => {
     const rec = (n: Node) => {

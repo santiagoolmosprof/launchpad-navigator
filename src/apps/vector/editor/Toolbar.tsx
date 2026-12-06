@@ -36,8 +36,10 @@ export const TOOLS: { t: Tool; label: string; key: string; Icon: typeof Square }
 export function paintCss(p: Paint) {
   if (p.type === "none") return "transparent";
   if (p.type === "solid") return p.color;
+  if (p.type === "pattern") return `repeating-linear-gradient(45deg,${p.color} 0 3px,${p.bg ?? "transparent"} 3px 6px)`;
+  if (p.type === "free") return `linear-gradient(135deg,${p.points.map((q) => q.color).join(",")})`;
   const st = p.stops.map((s) => `${s.color} ${s.offset * 100}%`).join(",");
-  return p.type === "linear" ? `linear-gradient(90deg,${st})` : `radial-gradient(${st})`;
+  return p.type === "linear" ? `linear-gradient(90deg,${st})` : p.type === "conic" ? `conic-gradient(from ${p.angle + 90}deg,${st})` : `radial-gradient(${st})`;
 }
 
 export function useActiveStyle() {

@@ -2,7 +2,9 @@ import type { ReactElement, SVGProps } from "react";
 import { fontStack, inv, localBounds, matStr, mul, nodeSubs, subsToD, textAnchorX, textLines } from "./geom";
 import { getSymbol } from "./symbols";
 import { profileOutline } from "./widthProfile";
+import { conicImage, freeImage } from "./paintRaster";
 import type { Arrow, Doc, Mat, Node, Paint, Style, TextNode } from "./types";
+import { paintColor } from "./types";
 
 /** Lo que se ha dibujado antes que un objeto, con la matriz de su contenedor (para el efecto cristal). */
 export type BackItem = { node: Node; m: Mat };
@@ -23,7 +25,7 @@ function paintRef(p: Paint, id: string, which: "fill" | "stroke") {
   return `url(#${id}-${which})`;
 }
 
-function GradientDef({ p, id }: { p: Paint; id: string }) {
+function GradientDef({ p, id, n }: { p: Paint; id: string; n: Node }) {
   if (p.type === "linear")
     return (
       <linearGradient id={id} x1={p.x1} y1={p.y1} x2={p.x2} y2={p.y2}>
@@ -40,7 +42,65 @@ function GradientDef({ p, id }: { p: Paint; id: string }) {
         ))}
       </radialGradient>
     );
+  if (p.type === "conic" || p.type === "free") {
+    // Imagen generada que cubre la caja del objeto.
+    const b = localBounds(n);
+    const aspect = b && b.h > 0 ? b.w / b.h : 1;
+    const href = p.type === "conic" ? conicImage(p, aspect) : freeImage(p, aspect);
+    return (
+      <pattern id={id} patternContentUnits="objectBoundingBox" width={1} height={1}>
+        <image href={href} width={1} height={1} preserveAspectRatio="none" />
+      </pattern>
+    );
+  }
+  if (p.type === "pattern") return <PatternDef p={p} id={id} />;
   return null;
+}
+
+/** Patrones: motivos que se repiten en las coordenadas del objeto (escalan y giran con él). */
+function PatternDef({ p, id }: { p: Extract<Paint, { type: "pattern" }>; id: string }) {
+  if (p.kind === "symbol") {
+    const def = p.ref ? getSymbol(p.ref) : undefined;
+    const b = def ? unionBounds(def.children) : null;
+    if (!def || !b) return <pattern id={id} width={1} height={1} />;
+    const k = Math.max(0.01, p.size / 100);
+    const gap = Math.max(b.w, b.h) * 0.15;
+    const w = (b.w + gap) * k, h = (b.h + gap) * k;
+    return (
+      <pattern id={id} patternUnits="userSpaceOnUse" width={w} height={h} patternTransform={p.angle ? `rotate(${p.angle})` : undefined}>
+        {p.bg && <rect width={w} height={h} fill={p.bg} />}
+        <g transform={`scale(${k}) translate(${gap / 2 - b.x} ${gap / 2 - b.y})`}>
+          {def.children.map((c) => <ArtNode key={c.id} node={c} ctx={{ outline: false, interactive: false, zoom: 1 }} />)}
+        </g>
+      </pattern>
+    );
+  }
+  const s = Math.max(0.5, p.size);
+  const motif = {
+    dots: <circle cx={s / 2} cy={s / 2} r={s * 0.22} fill={p.color} />,
+    stripes: <rect width={s} height={s / 2} fill={p.color} />,
+    grid: <path d={`M0 0H${s}M0 0V${s}`} stroke={p.color} strokeWidth={Math.max(0.3, s * 0.08)} fill="none" />,
+    checker: <path d={`M0 0H${s / 2}V${s / 2}H0ZM${s / 2} ${s / 2}H${s}V${s}H${s / 2}Z`} fill={p.color} />,
+    waves: <path d={`M0 ${s * 0.6}Q${s / 4} ${s * 0.2} ${s / 2} ${s * 0.6}T${s} ${s * 0.6}`} stroke={p.color} strokeWidth={Math.max(0.3, s * 0.1)} fill="none" />,
+  }[p.kind];
+  return (
+    <pattern id={id} patternUnits="userSpaceOnUse" width={s} height={s} patternTransform={p.angle ? `rotate(${p.angle})` : undefined}>
+      {p.bg && <rect width={s} height={s} fill={p.bg} />}
+      {motif}
+    </pattern>
+  );
+}
+
+function unionBounds(ns: Node[]) {
+  let r: { x: number; y: number; w: number; h: number } | null = null;
+  for (const c of ns) {
+    const lb = localBounds(c);
+    if (!lb) continue;
+    const pts = [[lb.x, lb.y], [lb.x + lb.w, lb.y], [lb.x, lb.y + lb.h], [lb.x + lb.w, lb.y + lb.h]].map(([x, y]) => ({ x: c.m[0] * x + c.m[2] * y + c.m[4], y: c.m[1] * x + c.m[3] * y + c.m[5] }));
+    const x0 = Math.min(...pts.map((q) => q.x)), y0 = Math.min(...pts.map((q) => q.y)), x1 = Math.max(...pts.map((q) => q.x)), y1 = Math.max(...pts.map((q) => q.y));
+    r = r ? { x: Math.min(r.x, x0), y: Math.min(r.y, y0), w: Math.max(r.x + r.w, x1) - Math.min(r.x, x0), h: Math.max(r.y + r.h, y1) - Math.min(r.y, y0) } : { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  }
+  return r;
 }
 
 const ARROW_SHAPES: Record<Exclude<Arrow, "none">, { d: string; w: number; h: number; ref: number; fill: boolean }> = {
@@ -51,7 +111,7 @@ const ARROW_SHAPES: Record<Exclude<Arrow, "none">, { d: string; w: number; h: nu
   bar: { d: "M1 0V6", w: 2, h: 6, ref: 1, fill: false },
 };
 const hasArrows = (st: Style) => (st.startArrow && st.startArrow !== "none") || (st.endArrow && st.endArrow !== "none");
-const arrowColor = (st: Style) => (st.stroke.type === "solid" ? st.stroke.color : st.stroke.type === "none" ? "none" : st.stroke.stops[0].color);
+const arrowColor = (st: Style) => (st.stroke.type === "none" ? "none" : paintColor(st.stroke));
 
 /** Marcadores SVG de las puntas de flecha (escalan con el grosor del trazo). */
 function ArrowDefs({ st, id }: { st: Style; id: string }) {
@@ -297,10 +357,10 @@ function ArtNodeBody({ node: n, ctx, locked }: { node: Node; ctx: RenderCtx; loc
     );
   }
   const defs =
-    "style" in n && !ctx.outline && (n.style.fill.type !== "none" && n.style.fill.type !== "solid" || n.style.stroke.type === "linear" || n.style.stroke.type === "radial" || hasArrows(n.style)) ? (
+    "style" in n && !ctx.outline && (n.style.fill.type !== "none" && n.style.fill.type !== "solid" || n.style.stroke.type !== "none" && n.style.stroke.type !== "solid" || hasArrows(n.style)) ? (
       <defs>
-        <GradientDef p={n.style.fill} id={`${n.id}-fill`} />
-        <GradientDef p={n.style.stroke} id={`${n.id}-stroke`} />
+        <GradientDef p={n.style.fill} id={`${n.id}-fill`} n={n} />
+        <GradientDef p={n.style.stroke} id={`${n.id}-stroke`} n={n} />
         {hasArrows(n.style) && <ArrowDefs st={n.style} id={n.id} />}
       </defs>
     ) : null;

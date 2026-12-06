@@ -26,7 +26,7 @@ type Gesture =
   | { k: "pencil"; pts: XY[]; pr: number[] }
   | { k: "anchor"; start: XY; id: string }
   | { k: "handle"; id: string; sub: number; idx: number; which: "in" | "out" }
-  | { k: "grad"; id: string; which: "a" | "b" }
+  | { k: "grad"; id: string; which: string }
   | { k: "guide-new"; axis: "x" | "y" }
   | { k: "guide-move"; id: string }
   | { k: "ab-new"; start: XY }
@@ -291,7 +291,7 @@ export function Canvas() {
     const grad = t.closest("[data-grad]")?.getAttribute("data-grad");
     if (grad) {
       st.beginGesture();
-      g.current = { k: "grad", id: st.selection[0], which: grad as "a" | "b" };
+      g.current = { k: "grad", id: st.selection[0], which: grad };
       return;
     }
     const anchor = t.closest("[data-anchor]");
@@ -458,7 +458,7 @@ export function Canvas() {
         if (!id) return st.select([]);
         const n = find(doc, id)!.node;
         st.select([id]);
-        if (isStyled(n) && n.style.fill.type !== "linear" && n.style.fill.type !== "radial") {
+        if (isStyled(n) && !["linear", "radial", "conic", "free"].includes(n.style.fill.type)) {
           const c0 = n.style.fill.type === "solid" ? n.style.fill.color : "#ffffff";
           st.commit("Aplicar degradado", (d) => {
             const nn = find(d as Doc, id)!.node as Node;
@@ -677,6 +677,8 @@ export function Canvas() {
           const fl = n.style.fill;
           if (fl.type === "linear") { if (gg.which === "a") { fl.x1 = u; fl.y1 = v; } else { fl.x2 = u; fl.y2 = v; } }
           if (fl.type === "radial") { if (gg.which === "a") { fl.cx = u; fl.cy = v; } else fl.r = Math.max(0.01, Math.hypot(u - fl.cx, v - fl.cy)); }
+          if (fl.type === "conic") { if (gg.which === "a") { fl.cx = u; fl.cy = v; } else fl.angle = Math.round((Math.atan2((v - fl.cy) * lb.h, (u - fl.cx) * lb.w) * 180) / Math.PI + 90); }
+          if (fl.type === "free" && gg.which.startsWith("f")) { const q = fl.points[+gg.which.slice(1)]; if (q) { q.x = u; q.y = v; } }
         });
         return;
       }
@@ -1075,20 +1077,30 @@ export function Canvas() {
           })}
 
           {/* gradient handles */}
-          {gradTarget && isStyled(gradTarget.node) && (gradTarget.node.style.fill.type === "linear" || gradTarget.node.style.fill.type === "radial") && (() => {
+          {gradTarget && isStyled(gradTarget.node) && ["linear", "radial", "conic", "free"].includes(gradTarget.node.style.fill.type) && (() => {
             const n = gradTarget.node;
-            const fl = n.style.fill as Extract<typeof n.style.fill, { type: "linear" | "radial" }>;
+            const fl = n.style.fill;
             const lb = localBounds(n)!;
             const W = mul([z, 0, 0, z, view.panX, view.panY], mul(gradTarget.parentM, n.m));
             const L = (u: number, v: number) => ap(W, lb.x + u * lb.w, lb.y + v * lb.h);
+            if (fl.type === "free")
+              return (
+                <g>
+                  {fl.points.map((q, i) => { const c = L(q.x, q.y); return <circle key={i} data-grad={`f${i}`} cx={c.x} cy={c.y} r={7} fill={q.color} stroke="var(--panel)" strokeWidth={2} style={{ cursor: "move" }}><title>Punto de color {i + 1}</title></circle>; })}
+                </g>
+              );
+            if (fl.type !== "linear" && fl.type !== "radial" && fl.type !== "conic") return null;
             const a = fl.type === "linear" ? L(fl.x1, fl.y1) : L(fl.cx, fl.cy);
-            const b = fl.type === "linear" ? L(fl.x2, fl.y2) : L(fl.cx + fl.r, fl.cy);
+            let b: { x: number; y: number };
+            if (fl.type === "linear") b = L(fl.x2, fl.y2);
+            else if (fl.type === "radial") b = L(fl.cx + fl.r, fl.cy);
+            else { const ang = ((fl.angle - 90) * Math.PI) / 180; const rr = 0.35; b = L(fl.cx + (Math.cos(ang) * rr * Math.min(lb.w, lb.h)) / (lb.w || 1), fl.cy + (Math.sin(ang) * rr * Math.min(lb.w, lb.h)) / (lb.h || 1)); }
             return (
               <g>
                 <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="var(--panel)" strokeWidth={3} />
                 <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={selColor} strokeWidth={1} />
-                <circle data-grad="a" cx={a.x} cy={a.y} r={6} fill={fl.stops[0]?.color} stroke="var(--panel)" strokeWidth={2} style={{ cursor: "move" }}><title>Origen del degradado</title></circle>
-                <rect data-grad="b" x={b.x - 6} y={b.y - 6} width={12} height={12} fill={fl.stops.at(-1)?.color} stroke="var(--panel)" strokeWidth={2} style={{ cursor: "move" }}><title>{fl.type === "linear" ? "Final del degradado" : "Radio"}</title></rect>
+                <circle data-grad="a" cx={a.x} cy={a.y} r={6} fill={fl.stops[0]?.color} stroke="var(--panel)" strokeWidth={2} style={{ cursor: "move" }}><title>{fl.type === "linear" ? "Origen del degradado" : "Centro"}</title></circle>
+                <rect data-grad="b" x={b.x - 6} y={b.y - 6} width={12} height={12} fill={fl.stops.at(-1)?.color} stroke="var(--panel)" strokeWidth={2} style={{ cursor: "move" }}><title>{fl.type === "linear" ? "Final del degradado" : fl.type === "radial" ? "Radio" : "Ángulo"}</title></rect>
               </g>
             );
           })()}

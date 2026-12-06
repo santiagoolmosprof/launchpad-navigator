@@ -13,8 +13,8 @@ import { localBounds, matRotation, mul } from "./geom";
 import { find, moveNodeTo, selectionBounds } from "./ops";
 import { ed, useEd } from "./store";
 import { paintCss, useActiveStyle } from "./Toolbar";
-import type { Arrow, Blend, Doc, Node, Paint, Shadow, Stop, TextNode } from "./types";
-import { isStyled } from "./types";
+import type { Arrow, Blend, Doc, Node, Paint, PatternKind, Shadow, Stop, TextNode } from "./types";
+import { isStyled, paintColor } from "./types";
 import { Circle as CircleIcon, Component, Hexagon, Image as ImageIcon, Spline, Square, Star as StarIcon, Type as TypeIcon } from "lucide-react";
 import { SymbolsPanel } from "./SymbolsPanel";
 import { StylesPanel } from "./StylesPanel";
@@ -236,10 +236,10 @@ export function ColorPanel() {
   const focus = useEd((s) => s.fillFocus);
   const doc = useEd((s) => s.doc);
   const p = st[focus];
-  const color = p.type === "solid" ? p.color : p.type === "none" ? "#000000" : p.stops[0].color;
+  const color = paintColor(p);
   const [r, g, b] = hexToRgb(color);
   const apply = (c: string) => {
-    if (p.type === "linear" || p.type === "radial") return; // edit in gradient panel
+    if (p.type !== "solid" && p.type !== "none") return; // degradados y patrones: en su panel
     setPaint(focus, { type: "solid", color: c });
   };
   return (
@@ -251,8 +251,8 @@ export function ColorPanel() {
           </button>
         ))}
       </div>
-      {p.type === "linear" || p.type === "radial" ? (
-        <p className="vs-muted text-[11px]">Degradado aplicado: edítalo en el panel Degradado o pulsa una muestra para volver a color sólido.</p>
+      {p.type !== "solid" && p.type !== "none" ? (
+        <p className="vs-muted text-[11px]">{p.type === "pattern" ? "Patrón aplicado: edítalo en el panel Patrón" : "Degradado aplicado: edítalo en el panel Degradado"} o pulsa una muestra para volver a color sólido.</p>
       ) : (
         <div className="flex flex-wrap items-center gap-1.5">
           <input type="color" className="vs-color" aria-label="Selector de color" value={color} onChange={(e) => apply(e.target.value)} />
@@ -393,20 +393,32 @@ export function GradientPanel() {
   const focus = useEd((s) => s.fillFocus);
   const p = st[focus];
   const [stopIdx, setStopIdx] = useState(0);
-  const isG = p.type === "linear" || p.type === "radial";
-  const make = (type: "linear" | "radial") => {
+  const [ptIdx, setPtIdx] = useState(0);
+  const isG = p.type === "linear" || p.type === "radial" || p.type === "conic";
+  const base = paintColor(p);
+  const make = (type: "linear" | "radial" | "conic" | "free") => {
     const stops: Stop[] = isG ? (p as { stops: Stop[] }).stops : [{ offset: 0, color: p.type === "solid" ? p.color : "#ffffff", opacity: 1 }, { offset: 1, color: "#1b1b1b", opacity: 1 }];
+    if (type === "free") {
+      const pts = p.type === "free" ? p.points : [
+        { x: 0.15, y: 0.15, color: base === "#000000" ? "#f4b63f" : base }, { x: 0.85, y: 0.2, color: "#e5484d" },
+        { x: 0.25, y: 0.85, color: "#3e63dd" }, { x: 0.8, y: 0.8, color: "#46a758" },
+      ];
+      return setPaint(focus, { type: "free", points: pts });
+    }
+    if (type === "conic") return setPaint(focus, { type, stops: stops.length > 2 ? stops : [...stops, { offset: 1, color: stops[0].color, opacity: stops[0].opacity }], cx: 0.5, cy: 0.5, angle: 0 });
     setPaint(focus, type === "linear" ? { type, stops, x1: 0, y1: 0.5, x2: 1, y2: 0.5 } : { type, stops, cx: 0.5, cy: 0.5, r: 0.5 });
   };
-  const edit = (fn: (g: Extract<Paint, { stops: Stop[] }>) => void) => updateStyle((s) => { const g = s[focus]; if (g.type === "linear" || g.type === "radial") fn(g); }, "Editar degradado");
+  const edit = (fn: (g: Extract<Paint, { stops: Stop[] }>) => void) => updateStyle((s) => { const g = s[focus]; if (g.type === "linear" || g.type === "radial" || g.type === "conic") fn(g); }, "Editar degradado");
+  const editFree = (fn: (g: Extract<Paint, { type: "free" }>) => void) => updateStyle((s) => { const g = s[focus]; if (g.type === "free") fn(g); }, "Editar degradado libre");
   const stops = isG ? (p as { stops: Stop[] }).stops : [];
   const cur = stops[Math.min(stopIdx, stops.length - 1)];
+  const fp = p.type === "free" ? p.points[Math.min(ptIdx, p.points.length - 1)] : null;
+  const KINDS = [["linear", "Lineal"], ["radial", "Radial"], ["conic", "Angular"], ["free", "Libre"]] as const;
   return (
     <Section id="gradient" title="Degradado">
-      <div className="mb-2 flex gap-1">
-        <button className={`vs-seg ${p.type === "linear" ? "is-active" : ""}`} onClick={() => make("linear")}>Lineal</button>
-        <button className={`vs-seg ${p.type === "radial" ? "is-active" : ""}`} onClick={() => make("radial")}>Radial</button>
-        {isG && <button className="vs-seg" onClick={() => setPaint(focus, { type: "solid", color: stops[0].color })}>Quitar</button>}
+      <div className="mb-2 flex flex-wrap gap-1">
+        {KINDS.map(([k, l]) => <button key={k} className={`vs-seg ${p.type === k ? "is-active" : ""}`} onClick={() => make(k)}>{l}</button>)}
+        {(isG || p.type === "free") && <button className="vs-seg" onClick={() => setPaint(focus, { type: "solid", color: base })}>Quitar</button>}
       </div>
       {isG ? (
         <div className="space-y-1.5">
@@ -431,9 +443,78 @@ export function GradientPanel() {
           {p.type === "linear" && <Num label="Ángulo" value={Math.round((Math.atan2(p.y2 - p.y1, p.x2 - p.x1) * 180) / Math.PI)} suffix="°" width={110}
             onChange={(v) => edit((g) => { if (g.type !== "linear") return; const a = (v * Math.PI) / 180; g.x1 = 0.5 - Math.cos(a) / 2; g.y1 = 0.5 - Math.sin(a) / 2; g.x2 = 0.5 + Math.cos(a) / 2; g.y2 = 0.5 + Math.sin(a) / 2; })} />}
           {p.type === "radial" && <Num label="Radio" value={Math.round(p.r * 100)} min={1} suffix="%" width={100} onChange={(v) => edit((g) => { if (g.type === "radial") g.r = v / 100; })} />}
+          {p.type === "conic" && (
+            <div className="flex flex-wrap gap-1.5">
+              <Num label="Ángulo" value={p.angle} suffix="°" width={100} onChange={(v) => edit((g) => { if (g.type === "conic") g.angle = v; })} />
+              <Num label="Centro X" value={Math.round(p.cx * 100)} suffix="%" width={100} onChange={(v) => edit((g) => { if (g.type === "conic") g.cx = v / 100; })} />
+              <Num label="Centro Y" value={Math.round(p.cy * 100)} suffix="%" width={100} onChange={(v) => edit((g) => { if (g.type === "conic") g.cy = v / 100; })} />
+            </div>
+          )}
           <p className="vs-muted text-[10px]">Con la herramienta Degradado (G) arrastra los puntos sobre el objeto.</p>
         </div>
-      ) : <p className="vs-muted text-[11px]">Elige Lineal o Radial para aplicar un degradado al {focus === "fill" ? "relleno" : "trazo"}.</p>}
+      ) : p.type === "free" ? (
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center gap-1">
+            {p.points.map((q, i) => (
+              <button key={i} className={`vs-swatch vs-swatch-global ${i === ptIdx ? "is-linked" : ""}`} style={{ background: q.color }} aria-label={`Punto de color ${i + 1}`} onClick={() => setPtIdx(i)} />
+            ))}
+            <IconBtn title="Añadir punto de color" onClick={() => { editFree((g) => { g.points.push({ x: 0.5, y: 0.5, color: fp?.color ?? "#ffffff" }); }); setPtIdx(p.points.length); }}><Plus size={12} /></IconBtn>
+          </div>
+          {fp && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <input type="color" className="vs-color" aria-label="Color del punto libre" value={fp.color} onChange={(e) => editFree((g) => { g.points[ptIdx].color = e.target.value; })} />
+              <Num label="X" value={Math.round(fp.x * 100)} suffix="%" width={80} onChange={(v) => editFree((g) => { g.points[ptIdx].x = v / 100; })} />
+              <Num label="Y" value={Math.round(fp.y * 100)} suffix="%" width={80} onChange={(v) => editFree((g) => { g.points[ptIdx].y = v / 100; })} />
+              <IconBtn title="Eliminar punto" disabled={p.points.length <= 2} onClick={() => { editFree((g) => { g.points.splice(ptIdx, 1); }); setPtIdx(0); }}><Trash2 size={12} /></IconBtn>
+            </div>
+          )}
+          <p className="vs-muted text-[10px]">Los colores se mezclan suavemente según la distancia a cada punto. Con la herramienta Degradado (G) arrastra los puntos sobre el objeto.</p>
+        </div>
+      ) : <p className="vs-muted text-[11px]">Elige un tipo para aplicar un degradado al {focus === "fill" ? "relleno" : "trazo"}.</p>}
+    </Section>
+  );
+}
+
+/* ---------------- Patrón ---------------- */
+const PATTERNS: [PatternKind, string][] = [["dots", "Puntos"], ["stripes", "Rayas"], ["grid", "Cuadrícula"], ["checker", "Damero"], ["waves", "Ondas"], ["symbol", "Símbolo"]];
+export function PatternPanel() {
+  const st = useActiveStyle();
+  const focus = useEd((s) => s.fillFocus);
+  const symbols = useEd((s) => s.doc.symbols) ?? [];
+  const p = st[focus];
+  const set = (kind: PatternKind) => {
+    const prev = p.type === "pattern" ? p : null;
+    if (kind === "symbol" && !symbols.length) return ed().notify("Crea primero un símbolo (F8) para usarlo como motivo.", "error");
+    setPaint(focus, { type: "pattern", kind, color: prev?.color ?? (paintColor(p) === "#000000" ? "#1b1b1b" : paintColor(p)), bg: prev?.bg, size: kind === "symbol" ? 50 : prev?.kind !== "symbol" && prev ? prev.size : 12, angle: prev?.angle ?? 0, ref: kind === "symbol" ? prev?.ref ?? symbols[0].id : undefined });
+  };
+  const edit = (fn: (g: Extract<Paint, { type: "pattern" }>) => void) => updateStyle((s) => { const g = s[focus]; if (g.type === "pattern") fn(g); }, "Editar patrón");
+  return (
+    <Section id="pattern" title="Patrón">
+      <div className="mb-2 flex flex-wrap gap-1">
+        {PATTERNS.map(([k, l]) => <button key={k} className={`vs-seg ${p.type === "pattern" && p.kind === k ? "is-active" : ""}`} onClick={() => set(k)}>{l}</button>)}
+        {p.type === "pattern" && <button className="vs-seg" onClick={() => setPaint(focus, { type: "solid", color: p.color })}>Quitar</button>}
+      </div>
+      {p.type === "pattern" ? (
+        <div className="space-y-1.5 text-[11px]">
+          {p.kind === "symbol" ? (
+            <select className="vs-select w-full" aria-label="Símbolo del patrón" value={p.ref} onChange={(e) => edit((g) => { g.ref = e.target.value; })}>
+              {symbols.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+            </select>
+          ) : (
+            <label className="flex items-center gap-2"><span className="vs-muted w-12">Motivo</span>
+              <input type="color" className="vs-color" aria-label="Color del motivo" value={p.color} onChange={(e) => edit((g) => { g.color = e.target.value; })} />
+            </label>
+          )}
+          <label className="flex items-center gap-2"><span className="vs-muted w-12">Fondo</span>
+            <input type="checkbox" checked={!!p.bg} aria-label="Fondo del patrón" onChange={(e) => edit((g) => { if (e.target.checked) g.bg = "#ffffff"; else delete g.bg; })} />
+            {p.bg && <input type="color" className="vs-color" aria-label="Color de fondo del patrón" value={p.bg} onChange={(e) => edit((g) => { g.bg = e.target.value; })} />}
+          </label>
+          <div className="flex flex-wrap gap-1.5">
+            <Num label={p.kind === "symbol" ? "Escala" : "Tamaño"} value={p.size} min={p.kind === "symbol" ? 1 : 0.5} suffix={p.kind === "symbol" ? "%" : "pt"} width={110} onChange={(v) => edit((g) => { g.size = v; })} />
+            <Num label="Ángulo" value={p.angle} suffix="°" width={100} onChange={(v) => edit((g) => { g.angle = v; })} />
+          </div>
+        </div>
+      ) : <p className="vs-muted text-[11px]">Rellena con un motivo que se repite. «Símbolo» usa uno de tus símbolos como motivo.</p>}
     </Section>
   );
 }
@@ -629,6 +710,7 @@ export function RightPanels({ className = "" }: { className?: string }) {
       <StrokePanel />
       <EffectsPanel />
       <GradientPanel />
+      <PatternPanel />
       <AlignPanel />
       <PathfinderPanel />
       <ArtboardsPanel />

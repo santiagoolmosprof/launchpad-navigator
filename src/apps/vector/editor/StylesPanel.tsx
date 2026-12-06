@@ -3,14 +3,10 @@ import { useState } from "react";
 import { deepClone } from "./geom";
 import { find, uid } from "./ops";
 import { NameEdit } from "./Panels";
+import { paintCss } from "./Toolbar";
 import { ed, useEd } from "./store";
 import type { Doc, Node, StyleDef } from "./types";
 import { IconBtn, Section } from "./ui";
-
-const paintCss = (p: StyleDef["style"]["fill"]) =>
-  p.type === "none" ? "transparent" : p.type === "solid" ? p.color
-    : p.type === "linear" ? `linear-gradient(90deg,${p.stops.map((s) => `${s.color} ${s.offset * 100}%`).join(",")})`
-    : `radial-gradient(${p.stops.map((s) => `${s.color} ${s.offset * 100}%`).join(",")})`;
 
 /** Copia la apariencia del primer objeto seleccionado. */
 function captureStyle(n: Node): Omit<StyleDef, "id" | "name"> | null {

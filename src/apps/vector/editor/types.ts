@@ -6,7 +6,18 @@ export type SolidPaint = { type: "solid"; color: string; ref?: string };
 export type GlobalColor = { id: string; name: string; color: string };
 export type LinearPaint = { type: "linear"; stops: Stop[]; x1: number; y1: number; x2: number; y2: number };
 export type RadialPaint = { type: "radial"; stops: Stop[]; cx: number; cy: number; r: number };
-export type Paint = { type: "none" } | SolidPaint | LinearPaint | RadialPaint;
+/** Degradado angular (cónico): centro en fracciones de la caja y ángulo inicial en grados. */
+export type ConicPaint = { type: "conic"; stops: Stop[]; cx: number; cy: number; angle: number };
+/** Degradado libre: puntos de color repartidos por la forma (fracciones de la caja), mezclados suavemente. */
+export type FreePt = { x: number; y: number; color: string };
+export type FreePaint = { type: "free"; points: FreePt[] };
+export type PatternKind = "dots" | "stripes" | "grid" | "checker" | "waves" | "symbol";
+/** Relleno de patrón: un motivo que se repite (`size` en pt; con símbolo, escala en %). */
+export type PatternPaint = { type: "pattern"; kind: PatternKind; color: string; bg?: string; size: number; angle: number; ref?: string };
+export type Paint = { type: "none" } | SolidPaint | LinearPaint | RadialPaint | ConicPaint | FreePaint | PatternPaint;
+/** Color representativo de una pintura (muestras, puntas de flecha, cuentagotas). */
+export const paintColor = (p: Paint): string =>
+  p.type === "solid" || p.type === "pattern" ? p.color : p.type === "none" ? "#000000" : p.type === "free" ? p.points[0]?.color ?? "#000000" : p.stops[0]?.color ?? "#000000";
 
 export type Cap = "butt" | "round" | "square";
 export type Join = "miter" | "round" | "bevel";
