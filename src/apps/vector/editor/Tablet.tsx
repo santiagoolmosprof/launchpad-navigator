@@ -28,7 +28,7 @@ export function useTabletMode(): [boolean, (v: boolean) => void] {
 
 /** Herramientas agrupadas por familias: un botón por grupo; tocar el activo despliega el resto. */
 const RAIL: Tool[][] = [
-  ["select"], ["direct"], ["pen"], ["pencil", "brush"], ["text"],
+  ["select"], ["direct"], ["pen"], ["pencil", "brush", "width"], ["text"],
   ["rect", "rrect", "ellipse", "line", "polygon", "star"], ["shapebuilder"], ["eraser", "scissors", "knife"],
   ["gradient", "eyedropper"], ["artboard"], ["hand", "zoom"],
 ];

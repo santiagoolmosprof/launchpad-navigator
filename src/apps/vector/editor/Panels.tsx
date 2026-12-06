@@ -18,6 +18,7 @@ import { isStyled } from "./types";
 import { Circle as CircleIcon, Component, Hexagon, Image as ImageIcon, Spline, Square, Star as StarIcon, Type as TypeIcon } from "lucide-react";
 import { SymbolsPanel } from "./SymbolsPanel";
 import { StylesPanel } from "./StylesPanel";
+import { PROFILES } from "./widthProfile";
 import { addGlobal, deleteGlobal, editGlobal, renameGlobal } from "./globals";
 
 const TYPE_ICONS = { rect: Square, ellipse: CircleIcon, polygon: Hexagon, star: StarIcon, path: Spline, text: TypeIcon, image: ImageIcon, symbol: Component } as const;
@@ -113,11 +114,18 @@ function TypeProps({ n }: { n: Node }) {
     );
   if (n.type === "path")
     return (
-      <div className="flex items-center gap-2 text-[11px]">
+      <div className="flex flex-wrap items-center gap-2 text-[11px]">
         <span className="vs-muted">{n.subs.reduce((a, s) => a + s.pts.length, 0)} nodos · {n.subs.length} subtrazado(s)</span>
         <select className="vs-select" value={n.fillRule} aria-label="Regla de relleno" onChange={(e) => upd((x) => { if (x.type === "path") x.fillRule = e.target.value as "nonzero"; })}>
           <option value="nonzero">No cero</option><option value="evenodd">Par-impar</option>
         </select>
+        {n.style.stroke.type !== "none" && (
+          <select className="vs-select" aria-label="Perfil de anchura" value={n.widths?.length ? PROFILES.find((pr) => JSON.stringify(pr.ws) === JSON.stringify(n.widths))?.id ?? "custom" : "uniform"}
+            onChange={(e) => upd((x) => { const pr = PROFILES.find((q) => q.id === e.target.value); if (x.type !== "path" || !pr) return; if (pr.ws) x.widths = pr.ws.map((q) => ({ ...q })); else delete x.widths; }, "Perfil de anchura")}>
+            {n.widths?.length && !PROFILES.some((pr) => JSON.stringify(pr.ws) === JSON.stringify(n.widths)) && <option value="custom">Perfil propio</option>}
+            {PROFILES.map((pr) => <option key={pr.id} value={pr.id}>{pr.label}</option>)}
+          </select>
+        )}
       </div>
     );
   if (n.type === "text") return <TextProps n={n} />;

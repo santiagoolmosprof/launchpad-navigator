@@ -8,6 +8,7 @@ import { computeBoolean, outlineStrokeSubs, type BoolOp } from "./paperOps";
 import { ed, useEd } from "./store";
 import type { Artboard, Doc, GroupNode, Mat, Node, Paint, PathNode, Style, SubPath } from "./types";
 import { isStyled } from "./types";
+import { profileOutline } from "./widthProfile";
 
 export let viewportEl: HTMLElement | null = null;
 export const setViewportEl = (el: HTMLElement | null) => (viewportEl = el);
@@ -662,7 +663,7 @@ export async function outlineStroke() {
     if (!isStyled(n) || n.type === "text") continue;
     const subs = nodeSubs(n);
     if (!subs) continue;
-    results.set(id, await outlineStrokeSubs(subs, n.style.strokeWidth, n.style.cap, n.style.join));
+    results.set(id, n.type === "path" && n.widths?.length ? profileOutline(n) : await outlineStrokeSubs(subs, n.style.strokeWidth, n.style.cap, n.style.join));
   }
   const dashed = ids.some((id) => { const n = find(doc, id)?.node; return n && isStyled(n) && n.style.dash.length; });
   const out: string[] = [];

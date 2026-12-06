@@ -45,7 +45,8 @@ export type RectNode = Base & { type: "rect"; w: number; h: number; rx: number; 
 export type EllipseNode = Base & { type: "ellipse"; w: number; h: number; style: Style };
 export type PolygonNode = Base & { type: "polygon"; w: number; h: number; sides: number; style: Style };
 export type StarNode = Base & { type: "star"; w: number; h: number; points: number; inner: number; style: Style };
-export type PathNode = Base & { type: "path"; subs: SubPath[]; fillRule: "nonzero" | "evenodd"; style: Style };
+/** `widths`: perfil de anchura del trazo (multiplicadores del grosor a lo largo del trazado). */
+export type PathNode = Base & { type: "path"; subs: SubPath[]; fillRule: "nonzero" | "evenodd"; style: Style; widths?: { t: number; w: number }[] };
 export type TextAlign = "left" | "center" | "right";
 export type TextNode = Base & {
   type: "text";
@@ -128,6 +129,7 @@ export type Tool =
   | "knife"
   | "shapebuilder"
   | "gradient"
+  | "width"
   | "artboard";
 
 export const isStyled = (n: Node): n is StyledNode => "style" in n;

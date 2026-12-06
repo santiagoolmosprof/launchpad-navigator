@@ -1,6 +1,6 @@
 import {
   ArrowLeftRight, Brush, Circle, Hand, Hexagon, Minus, MousePointer2, MousePointerClick, PenTool, Pencil, Pipette,
-  RectangleHorizontal, Square, Star, Type, ZoomIn, Blend, Frame, RotateCcw, Image as ImageIcon, Eraser, Scissors, Slice, SquaresUnite,
+  RectangleHorizontal, Square, Star, Type, ZoomIn, Blend, Frame, RotateCcw, Image as ImageIcon, Eraser, Scissors, Slice, SquaresUnite, Spline,
 } from "lucide-react";
 import { defaultFillStroke, setPaint, swapFillStroke, styledSelection } from "./actions";
 import { find } from "./ops";
@@ -22,6 +22,7 @@ export const TOOLS: { t: Tool; label: string; key: string; Icon: typeof Square }
   { t: "polygon", label: "Polígono", key: "Shift+L", Icon: Hexagon },
   { t: "star", label: "Estrella", key: "Shift+S", Icon: Star },
   { t: "shapebuilder", label: "Constructor de formas", key: "Shift+B", Icon: SquaresUnite },
+  { t: "width", label: "Anchura de trazo", key: "Shift+W", Icon: Spline },
   { t: "eraser", label: "Borrador", key: "Shift+E", Icon: Eraser },
   { t: "scissors", label: "Tijeras", key: "C", Icon: Scissors },
   { t: "knife", label: "Cuchillo", key: "Shift+C", Icon: Slice },

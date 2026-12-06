@@ -9,6 +9,7 @@ import { ap, apv, inv, localBounds, matStr, mul, nearestOnSubs, P, rot, sc, spli
 import { applyWorld, duplicate, find, isEffectivelyLocked, selectionBounds, topLevelOf, uid, walk, worldBounds, worldM, zSort } from "./ops";
 import { simplifyPoints } from "./paperOps";
 import { ArtNode, DocArt } from "./render";
+import { sampleSubs, widthAt, type Sample, type WidthPt } from "./widthProfile";
 import { ed, useEd } from "./store";
 import type { Artboard, Doc, Node, PathNode, Pt, Rect, Style } from "./types";
 import { isStyled } from "./types";
@@ -32,7 +33,8 @@ type Gesture =
   | { k: "ab-move"; id: string; start: XY; ab: Artboard }
   | { k: "zoom-drag"; start: XY }
   | { k: "sb"; picked: number[]; remove: boolean }
-  | { k: "textbox"; start: XY };
+  | { k: "textbox"; start: XY }
+  | { k: "width"; id: string; idx: number; ws: WidthPt[]; c: Sample; sw: number };
 
 type Cands = { xs: number[]; ys: number[] };
 
@@ -41,7 +43,7 @@ const pressureOf = (e: PointerEvent) => (e.pointerType === "pen" ? (e.pressure >
 
 const HANDLES = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
 const TOOL_CURSOR: Record<string, string> = {
-  hand: "grab", zoom: "zoom-in", pen: "crosshair", pencil: "crosshair", brush: "crosshair", text: "text",
+  hand: "grab", zoom: "zoom-in", width: "crosshair", pen: "crosshair", pencil: "crosshair", brush: "crosshair", text: "text",
   rect: "crosshair", rrect: "crosshair", ellipse: "crosshair", line: "crosshair", polygon: "crosshair", star: "crosshair",
   eyedropper: "copy", artboard: "crosshair", gradient: "crosshair", eraser: "cell", scissors: "crosshair", knife: "crosshair", shapebuilder: "crosshair",
 };
@@ -404,6 +406,30 @@ export function Canvas() {
         g.current = { k: "textbox", start: w };
         return;
       }
+      case "width": {
+        // Herramienta Anchura: arrastra sobre un trazado para ensancharlo o estrecharlo en ese punto.
+        const n = leaf ? find(doc, leaf)?.node : null;
+        if (!n || n.type !== "path" || n.style.stroke.type === "none" || isEffectivelyLocked(doc, n.id)) {
+          if (n && n.type !== "path") st.notify("La herramienta Anchura funciona con trazados: convierte la forma en trazado (Objeto › Convertir forma en trazado).", "error");
+          return;
+        }
+        st.select([n.id]);
+        const l = ap(inv(worldM(doc, n.id)), w.x, w.y);
+        let best: Sample | null = null, bd = Infinity;
+        for (const sm of sampleSubs(n.subs, 1)) for (const q of sm) { const dd = Math.hypot(q.x - l.x, q.y - l.y); if (dd < bd) { bd = dd; best = q; } }
+        if (!best) return;
+        // Sin perfil todavía: los extremos quedan con el grosor normal y solo cambia la zona arrastrada.
+        const ws = n.widths?.length ? [...n.widths].sort((a, b) => a.t - b.t) : [{ t: 0, w: 1 }, { t: 1, w: 1 }];
+        let idx = ws.findIndex((q) => Math.abs(q.t - best!.t) < 0.03);
+        if (AL(e)) {
+          if (idx >= 0) st.commit("Quitar punto de anchura", (d) => { const p = find(d as Doc, n.id)!.node as PathNode; p.widths = ws.filter((_, i) => i !== idx); if (!p.widths.length) delete p.widths; });
+          return;
+        }
+        if (idx < 0) { ws.push({ t: best.t, w: widthAt(ws, best.t) }); ws.sort((a, b) => a.t - b.t); idx = ws.findIndex((q) => q.t === best!.t); }
+        st.beginGesture();
+        g.current = { k: "width", id: n.id, idx, ws, c: best, sw: n.style.strokeWidth };
+        return;
+      }
       case "eyedropper": {
         if (!leaf) return;
         const src = find(doc, leaf)?.node;
@@ -599,6 +625,16 @@ export function Canvas() {
         if (i >= 0 && !gg.picked.includes(i)) { gg.picked.push(i); setSbPick({ picked: [...gg.picked], remove: gg.remove }); }
         return;
       }
+      case "width": {
+        const l = ap(inv(worldM(st.gestureStart!, gg.id)), w.x, w.y);
+        const dist = Math.abs((l.x - gg.c.x) * gg.c.nx + (l.y - gg.c.y) * gg.c.ny);
+        const val = Math.round(Math.min(20, (2 * dist) / (gg.sw || 1)) * 100) / 100;
+        st.updateGesture((d) => {
+          const p = find(d as Doc, gg.id)?.node;
+          if (p?.type === "path") p.widths = gg.ws.map((q, i) => (i === gg.idx ? { ...q, w: val } : q));
+        });
+        return;
+      }
       case "anchor": {
         const W = worldM(st.gestureStart!, gg.id);
         const dl = apv(inv(W), w.x - gg.start.x, w.y - gg.start.y);
@@ -712,6 +748,7 @@ export function Canvas() {
         return;
       case "scale": st.endGesture("Escalar"); return;
       case "rotate": st.endGesture("Rotar"); return;
+      case "width": st.endGesture("Anchura del trazo"); return;
       case "anchor": st.endGesture("Mover nodos"); return;
       case "handle": st.endGesture("Editar manejador"); return;
       case "grad": st.endGesture("Editar degradado"); return;
@@ -958,6 +995,7 @@ export function Canvas() {
         </g>
 
         {/* screen-space overlays */}
+        {tool === "width" && <WidthMarks doc={doc} ids={selection} S={S} />}
         <g>
           {ui.guides && doc.guides.map((q) => {
             const s = q.axis === "x" ? q.pos * z + view.panX : q.pos * z + view.panY;
@@ -1249,4 +1287,32 @@ function TextEditor({ id }: { id: string }) {
     />
     </>
   );
+}
+
+/** Puntos del perfil de anchura de los trazados seleccionados (herramienta Anchura). */
+function WidthMarks({ doc, ids, S }: { doc: Doc; ids: string[]; S: (p: XY) => XY }) {
+  const out: React.ReactNode[] = [];
+  for (const id of ids) {
+    const n = find(doc, id)?.node;
+    if (n?.type !== "path" || !n.widths?.length) continue;
+    const W = worldM(doc, id);
+    const ws = [...n.widths].sort((a, b) => a.t - b.t);
+    for (const sm of sampleSubs(n.subs, 2)) {
+      if (sm.length < 2) continue;
+      ws.forEach((q, i) => {
+        const c = sm.reduce((a, b) => (Math.abs(b.t - q.t) < Math.abs(a.t - q.t) ? b : a));
+        const r = (n.style.strokeWidth / 2) * q.w;
+        const [p0, p1, p2] = [c, { x: c.x + c.nx * r, y: c.y + c.ny * r }, { x: c.x - c.nx * r, y: c.y - c.ny * r }].map((p) => S(ap(W, p.x, p.y)));
+        out.push(
+          <g key={`${id}-${c.sub}-${i}`} pointerEvents="none">
+            <line x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} stroke="var(--selection)" strokeWidth={1} />
+            <circle cx={p0.x} cy={p0.y} r={3} fill="#fff" stroke="var(--selection)" />
+            <circle cx={p1.x} cy={p1.y} r={2.5} fill="var(--selection)" />
+            <circle cx={p2.x} cy={p2.y} r={2.5} fill="var(--selection)" />
+          </g>,
+        );
+      });
+    }
+  }
+  return <g>{out}</g>;
 }

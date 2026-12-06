@@ -1,6 +1,7 @@
 import type { ReactElement, SVGProps } from "react";
 import { fontStack, inv, localBounds, matStr, mul, nodeSubs, subsToD, textAnchorX, textLines } from "./geom";
 import { getSymbol } from "./symbols";
+import { profileOutline } from "./widthProfile";
 import type { Arrow, Doc, Mat, Node, Paint, Style, TextNode } from "./types";
 
 /** Lo que se ha dibujado antes que un objeto, con la matriz de su contenedor (para el efecto cristal). */
@@ -308,10 +309,17 @@ function ArtNodeBody({ node: n, ctx, locked }: { node: Node; ctx: RenderCtx; loc
     ctx.interactive && !isLocked && "style" in n && n.type !== "text" && n.style.stroke.type !== "none"
       ? primitive(n, { fill: "none", stroke: "transparent", strokeWidth: Math.max(n.style.strokeWidth, 8 / ctx.zoom), strokeDasharray: undefined, vectorEffect: undefined, opacity: undefined, markerStart: undefined, markerEnd: undefined }, { ...ctx, outline: false })
       : null;
+  // Trazo con perfil de anchura: el relleno sin trazo y, encima, la forma del trazo rellena con su color.
+  const profiled = n.type === "path" && n.widths?.length && n.style.stroke.type !== "none" && !ctx.outline;
   return (
     <g {...common}>
       {defs}
-      {primitive(n, {}, ctx)}
+      {profiled ? (
+        <>
+          {primitive(n, { stroke: "none", markerStart: undefined, markerEnd: undefined }, ctx)}
+          <path d={subsToD(profileOutline(n))} fill={paintRef(n.style.stroke, n.id, "stroke")} fillRule="nonzero" />
+        </>
+      ) : primitive(n, {}, ctx)}
       {hit}
     </g>
   );

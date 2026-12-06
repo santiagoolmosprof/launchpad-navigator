@@ -15,7 +15,7 @@ import { Toolbar } from "./Toolbar";
 import type { Tool } from "./types";
 
 const KEY_TOOLS: Record<string, Tool> = { v: "select", a: "direct", h: "hand", z: "zoom", m: "rect", l: "ellipse", p: "pen", b: "brush", n: "pencil", t: "text", i: "eyedropper", g: "gradient", c: "scissors", "\\": "line" };
-const SHIFT_TOOLS: Record<string, Tool> = { m: "rrect", l: "polygon", s: "star", o: "artboard", e: "eraser", c: "knife", b: "shapebuilder" };
+const SHIFT_TOOLS: Record<string, Tool> = { m: "rrect", l: "polygon", s: "star", o: "artboard", e: "eraser", c: "knife", b: "shapebuilder", w: "width" };
 
 export default function Editor() {
   const openRef = useRef<HTMLInputElement>(null);
