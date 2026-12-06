@@ -59,7 +59,7 @@ export default function Editor() {
 
   const f: FileCmds = {
     newDoc: () => ed().setUI({ dialog: "new" }),
-    open: () => void openWithPicker(openSvgAsDoc).then((done) => { if (!done) openRef.current?.click(); }),
+    open: () => void openWithPicker((file) => openFile(file)).then((done) => { if (!done) openRef.current?.click(); }),
     importSvg: () => svgRef.current?.click(),
     place: () => imgRef.current?.click(),
     save: () => void saveDoc(),
@@ -191,6 +191,39 @@ export default function Editor() {
     ed().notify(warnings.length ? `Abierto «${file.name}». ${warnings.join(" ")}` : `Abierto «${file.name}».`);
   };
 
+  /** Abre un PDF o .ai como documento nuevo: una mesa de trabajo por página. */
+  const openPdfAsDoc = async (file: File) => {
+    ed().notify(`Leyendo «${file.name}»…`);
+    const { pdfToSvgs } = await import("./pdfImport");
+    const { pages, total } = await pdfToSvgs(await file.arrayBuffer(), file.name);
+    const name = file.name.replace(/\.(pdf|ai)$/i, "");
+    const doc = blankDoc(name, pages[0]?.w ?? 595, pages[0]?.h ?? 842);
+    const warns = new Set<string>();
+    let x = 0;
+    for (const [i, pg] of pages.entries()) {
+      const { node, warnings } = await importSVG(pg.svg);
+      warnings.filter((w) => !/Recortes|tspan/.test(w)).forEach((w) => warns.add(w));
+      const ab = i === 0 ? doc.artboards[0] : { id: uid("ab"), name: `Página ${i + 1}`, x, y: 0, w: pg.w, h: pg.h };
+      if (i === 0) { ab.name = "Página 1"; ab.w = pg.w; ab.h = pg.h; } else doc.artboards.push(ab);
+      if (node) {
+        node.name = `Página ${i + 1}`;
+        node.m = [node.m[0], node.m[1], node.m[2], node.m[3], node.m[4] + ab.x, node.m[5] + ab.y];
+        doc.layers[0].children.push(node);
+      }
+      x += pg.w + 60;
+    }
+    ed().loadDoc(doc);
+    setTimeout(A.fitArtboard, 30);
+    const extra = total > pages.length ? ` Solo se han abierto las ${pages.length} primeras páginas de ${total}.` : "";
+    ed().notify(`Abierto «${file.name}» (${pages.length} ${pages.length === 1 ? "página" : "páginas"}). Los textos usan una fuente de la app y los recortes del PDF se omiten.${extra} ${[...warns].join(" ")}`.trim());
+  };
+  const openFile = async (file: File) => {
+    try {
+      if (/\.(pdf|ai)$/i.test(file.name) || file.type === "application/pdf") return await openPdfAsDoc(file);
+      return await openSvgAsDoc(file);
+    } catch (err) { ed().notify((err as Error).message || "No se pudo abrir el archivo.", "error"); }
+  };
+
   return (
     <div className={`vs-app ${tablet ? "is-tablet" : ""}`}>
       {tablet ? (
@@ -210,13 +243,10 @@ export default function Editor() {
       <Dialogs />
       {toast && <div role="status" className={`vs-toast ${toast.kind === "error" ? "is-error" : ""}`}>{toast.msg}</div>}
 
-      <input ref={openRef} type="file" accept=".json,application/json,.svg,image/svg+xml" hidden onChange={async (e) => {
+      <input ref={openRef} type="file" accept=".json,application/json,.svg,image/svg+xml,.pdf,application/pdf,.ai" hidden onChange={async (e) => {
         const file = e.target.files?.[0]; e.target.value = "";
         if (!file) return;
-        if (/\.svg$/i.test(file.name) || file.type === "image/svg+xml") {
-          try { await openSvgAsDoc(file); } catch (err) { ed().notify((err as Error).message || "No se pudo abrir el SVG.", "error"); }
-          return;
-        }
+        if (/\.(svg|pdf|ai)$/i.test(file.name) || file.type === "image/svg+xml" || file.type === "application/pdf") return void openFile(file);
         try { ed().loadDoc(validateDoc(JSON.parse(await readText(file)))); setTimeout(A.fitArtboard, 30); ed().notify(`Abierto «${file.name}».`); }
         catch (err) { ed().notify((err as Error).message || "No se pudo abrir el archivo.", "error"); }
       }} />

@@ -74,9 +74,9 @@ export async function saveDoc(as = false) {
 export async function openWithPicker(openSvg: (f: File) => Promise<void>): Promise<boolean> {
   if (!W().showOpenFilePicker) return false;
   try {
-    const [h] = await W().showOpenFilePicker!({ types: [{ description: "Vector o SVG", accept: { "application/json": [".json"], "image/svg+xml": [".svg"] } }] });
+    const [h] = await W().showOpenFilePicker!({ types: [{ description: "Vector, SVG, PDF o Illustrator", accept: { "application/json": [".json"], "image/svg+xml": [".svg"], "application/pdf": [".pdf", ".ai"] } }] });
     const file = await h.getFile();
-    if (/\.svg$/i.test(file.name)) { await openSvg(file); linkFile(null); return true; }
+    if (/\.(svg|pdf|ai)$/i.test(file.name)) { await openSvg(file); linkFile(null); return true; }
     const d = ensureDocId(validateDoc(JSON.parse(await file.text())));
     ed().loadDoc(d);
     linkFile(h);

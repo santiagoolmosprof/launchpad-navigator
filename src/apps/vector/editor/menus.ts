@@ -42,7 +42,7 @@ export function buildMenus(f: FileCmds, { ui, sel, past, fut, clip, iso }: MenuS
       title: "Archivo",
       items: [
         { label: "Nuevo…", sc: `Alt+${mod}N`, run: f.newDoc },
-        { label: "Abrir (.json / .svg)…", sc: `${mod}O`, run: f.open },
+        { label: "Abrir (.json, .svg, .pdf, .ai)…", sc: `${mod}O`, run: f.open },
         { label: "Documentos recientes…", run: f.recent },
         { label: "Cargar póster de ejemplo", run: f.loadSample },
         "-",
