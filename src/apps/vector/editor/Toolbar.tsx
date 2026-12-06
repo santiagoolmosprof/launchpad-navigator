@@ -4,6 +4,7 @@ import {
 } from "lucide-react";
 import { defaultFillStroke, setPaint, swapFillStroke, styledSelection } from "./actions";
 import { find } from "./ops";
+import { showCombo, useKeyMap } from "./keys";
 import { useEd } from "./store";
 import type { Paint, Tool } from "./types";
 import { isStyled } from "./types";
@@ -87,10 +88,11 @@ export function FillStrokeWidget() {
 export function Toolbar({ onPlaceImage }: { onPlaceImage: () => void }) {
   const tool = useEd((s) => s.tool);
   const setTool = useEd((s) => s.setTool);
+  const km = useKeyMap();
   return (
     <nav className="vs-toolbar" aria-label="Herramientas">
       {TOOLS.map(({ t, label, key, Icon }) => (
-        <button key={t} className={`vs-tool ${tool === t ? "is-active" : ""}`} title={`${label} (${key})`} aria-label={label} aria-pressed={tool === t} onClick={() => setTool(t)}>
+        <button key={t} className={`vs-tool ${tool === t ? "is-active" : ""}`} title={`${label} (${km[`tool:${t}`] ? showCombo(km[`tool:${t}`]) : key})`} aria-label={label} aria-pressed={tool === t} onClick={() => setTool(t)}>
           <Icon size={16} strokeWidth={1.6} />
         </button>
       ))}

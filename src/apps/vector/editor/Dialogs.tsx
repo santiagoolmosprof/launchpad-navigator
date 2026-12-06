@@ -9,6 +9,9 @@ import { blankDoc } from "./sample";
 import { ed, useEd } from "./store";
 import { Num } from "./ui";
 import { BlendDlg, RecolorDlg, RepeatDlg, TraceDlg } from "./CreativeDialogs";
+import { comboOf, menuCommands, resetKeys, setKey, showCombo, useKeyMap, type Command } from "./keys";
+import { currentMenus, type FileCmds } from "./menus";
+import { TOOLS } from "./Toolbar";
 
 const PRESETS: Record<string, [number, number]> = { A4: [595, 842], A3: [842, 1191], Carta: [612, 792], Cuadrado: [1080, 1080], "Pantalla 1920×1080": [1920, 1080] };
 
@@ -172,6 +175,73 @@ const SHORTCUTS: [string, string][] = [
   ["Enter / Esc", "Terminar trazado de pluma · salir de edición"], ["Tab", "Mostrar/ocultar paneles"], ["Rueda · Ctrl+rueda · pellizco", "Desplazar · zoom"],
 ];
 
+const NOOP_FILES = new Proxy({}, { get: () => () => {} }) as FileCmds;
+
+/** Lista de órdenes con su atajo; «Cambiar» espera la siguiente combinación de teclas. */
+function CustomKeys() {
+  const km = useKeyMap();
+  const [q, setQ] = useState("");
+  const [cap, setCap] = useState<string | null>(null);
+  const [msg, setMsg] = useState("");
+  const cmds: Command[] = [
+    ...TOOLS.map((t) => ({ id: `tool:${t.t}`, label: t.label, path: "Herramientas", sc: t.key })),
+    ...menuCommands(currentMenus(NOOP_FILES)),
+  ];
+  const label = (id: string) => cmds.find((c) => c.id === id)?.label ?? id;
+  const shown = cmds.filter((c) => !q || `${c.path} ${c.label}`.toLowerCase().includes(q.toLowerCase()));
+  const capture = (id: string) => (e: React.KeyboardEvent) => {
+    e.preventDefault(); e.stopPropagation();
+    if (e.key === "Escape") { setCap(null); return; }
+    if ((e.key === "Backspace" || e.key === "Delete") && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) { setKey(id, null); setCap(null); setMsg(`«${label(id)}» vuelve a su atajo de serie.`); return; }
+    const c = comboOf(e.nativeEvent);
+    if (!c) return;
+    const stolen = setKey(id, c);
+    setCap(null);
+    setMsg(`${showCombo(c)} → «${label(id)}»${stolen ? `. Se ha quitado de «${label(stolen)}».` : "."}`);
+  };
+  return (
+    <div className="space-y-2 text-[12px]">
+      <div className="flex gap-2">
+        <input className="vs-text-input flex-1" placeholder="Buscar orden…" aria-label="Buscar orden" value={q} onChange={(e) => setQ(e.target.value)} />
+        <button className="vs-btn" disabled={!Object.keys(km).length} onClick={() => { resetKeys(); setMsg("Atajos restablecidos."); }}>Restablecer todos</button>
+      </div>
+      <p className="vs-muted text-[11px]" aria-live="polite">{msg || "Pulsa «Cambiar» y luego la combinación. Esc cancela; Retroceso vuelve al atajo de serie. Los atajos propios se guardan en este navegador."}</p>
+      <ul className="max-h-[50vh] overflow-auto">
+        {shown.map((c) => {
+          const own = km[c.id];
+          return (
+            <li key={c.id} className="flex items-center gap-2 border-b border-border py-1">
+              <span className="min-w-0 flex-1 truncate"><span className="vs-muted text-[10px]">{c.path} › </span>{c.label}</span>
+              <span className={`font-mono text-[11px] ${own ? "vs-accent-text" : "vs-muted"}`}>{own ? showCombo(own) : c.sc ?? "—"}</span>
+              <button className="vs-btn text-[11px]" aria-label={`Cambiar atajo de ${c.label}`} autoFocus={cap === c.id} onClick={() => setCap(c.id)} onKeyDown={cap === c.id ? capture(c.id) : undefined} onBlur={() => cap === c.id && setCap(null)}>
+                {cap === c.id ? "Pulsa teclas…" : "Cambiar"}
+              </button>
+              {own && <button className="vs-btn text-[11px]" aria-label={`Restablecer atajo de ${c.label}`} onClick={() => { setKey(c.id, null); setMsg(`«${c.label}» vuelve a su atajo de serie.`); }}>↺</button>}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+function ShortcutsDlg() {
+  const [tab, setTab] = useState<"list" | "custom">("list");
+  return (
+    <div className="space-y-2">
+      <div className="flex gap-1" role="tablist">
+        <button role="tab" aria-selected={tab === "list"} className={`vs-seg ${tab === "list" ? "is-active" : ""}`} onClick={() => setTab("list")}>Resumen</button>
+        <button role="tab" aria-selected={tab === "custom"} className={`vs-seg ${tab === "custom" ? "is-active" : ""}`} onClick={() => setTab("custom")}>Personalizar</button>
+      </div>
+      {tab === "list" ? (
+        <dl className="grid max-h-[60vh] grid-cols-[auto_1fr] gap-x-4 gap-y-1 overflow-auto text-[12px]">
+          {SHORTCUTS.map(([k, v]) => <Fragment key={k}><dt className="font-mono text-[11px] vs-accent-text">{k}</dt><dd>{v}</dd></Fragment>)}
+        </dl>
+      ) : <CustomKeys />}
+    </div>
+  );
+}
+
 function About() {
   return (
     <div className="space-y-2 text-[12px] leading-relaxed">
@@ -200,11 +270,7 @@ export function Dialogs() {
         {d === "blend" && <BlendDlg close={close} />}
         {d === "recolor" && <RecolorDlg close={close} />}
         {d === "trace" && <TraceDlg close={close} />}
-        {d === "shortcuts" && (
-          <dl className="grid max-h-[60vh] grid-cols-[auto_1fr] gap-x-4 gap-y-1 overflow-auto text-[12px]">
-            {SHORTCUTS.map(([k, v]) => <Fragment key={k}><dt className="font-mono text-[11px] vs-accent-text">{k}</dt><dd>{v}</dd></Fragment>)}
-          </dl>
-        )}
+        {d === "shortcuts" && <ShortcutsDlg />}
       </DialogContent>
     </Dialog>
   );

@@ -11,6 +11,8 @@ import { blankDoc, sampleDoc } from "./sample";
 import { installClipboard } from "./clipboard";
 import { TabletShell, useTabletMode } from "./Tablet";
 import { ed, useEd } from "./store";
+import { comboOf, getKeyMap, menuCommands } from "./keys";
+import { currentMenus } from "./menus";
 import { Toolbar } from "./Toolbar";
 import type { Tool } from "./types";
 
@@ -87,6 +89,14 @@ export default function Editor() {
       const m = e.metaKey || e.ctrlKey;
       const k = e.key.toLowerCase();
       const run = (fn: () => void) => { e.preventDefault(); fn(); };
+      // Atajos propios primero: tienen prioridad sobre los de serie.
+      const combo = comboOf(e);
+      const custom = combo && Object.entries(getKeyMap()).find(([, k]) => k === combo)?.[0];
+      if (custom) {
+        if (custom.startsWith("tool:")) return run(() => st.setTool(custom.slice(5) as Tool));
+        const c = menuCommands(currentMenus(f)).find((x) => x.id === custom);
+        if (c?.entry?.run) return run(() => { if (c.entry!.disabled) st.notify(c.entry!.why ?? `«${c.label}» no está disponible ahora.`); else c.entry!.run!(); });
+      }
       if (m) {
         if (k === "z" && e.altKey) return run(A.zoomSelection);
         if (k === "z") return run(e.shiftKey ? st.redo : st.undo);

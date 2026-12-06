@@ -1,5 +1,6 @@
 import * as A from "./actions";
 import { menuCopy, menuCut, menuPaste } from "./clipboard";
+import { applyKeyMap, useKeyMap } from "./keys";
 import { ed, useEd, type UIState } from "./store";
 
 /** Órdenes de archivo que dependen de la interfaz (selectores de archivo, diálogos). */
@@ -179,6 +180,12 @@ export function buildMenus(f: FileCmds, { ui, sel, past, fut, clip, iso }: MenuS
   ];
 }
 
+/** Menús según el estado actual del editor, fuera de React (atajos personalizados). */
+export function currentMenus(f: FileCmds) {
+  const s = ed();
+  return buildMenus(f, { ui: s.ui, sel: s.selection.length, past: s.past.length, fut: s.future.length, clip: s.clipboard.length, iso: !!s.isolate });
+}
+
 /** Menús con el estado actual (selección, historial, opciones de vista). */
 export function useMenus(f: FileCmds) {
   const ui = useEd((s) => s.ui);
@@ -187,5 +194,6 @@ export function useMenus(f: FileCmds) {
   const fut = useEd((s) => s.future.length);
   const clip = useEd((s) => s.clipboard.length);
   const iso = useEd((s) => !!s.isolate);
-  return buildMenus(f, { ui, sel, past, fut, clip, iso });
+  const km = useKeyMap();
+  return applyKeyMap(buildMenus(f, { ui, sel, past, fut, clip, iso }), km);
 }
