@@ -10,6 +10,8 @@ import type { Doc, Node, Paint, Style, Tool } from "./types";
 export type HistEntry = { doc: Doc; label: string; sel: string[] };
 export type AnchorRef = { sub: number; idx: number };
 
+export type BrushTexture = "none" | "pencil" | "chalk" | "charcoal" | "dry";
+
 export type UIState = {
   rulers: boolean;
   grid: boolean;
@@ -38,7 +40,7 @@ type State = {
   tool: Tool;
   fillFocus: "fill" | "stroke";
   defaultStyle: Style;
-  toolParams: { sides: number; points: number; inner: number; radius: number; brushSize: number; smooth: number; eraserSize: number; brushMode: "variable" | "uniform"; brushTaper: number; stabilizer: number };
+  toolParams: { sides: number; points: number; inner: number; radius: number; brushSize: number; smooth: number; eraserSize: number; brushMode: "variable" | "uniform"; brushTaper: number; stabilizer: number; brushTexture: BrushTexture };
   view: { zoom: number; panX: number; panY: number };
   ui: UIState;
   saveState: "saved" | "saving" | "unsaved" | "error";
@@ -85,7 +87,7 @@ export const useEd = create<State & Actions>((set, get) => ({
   tool: "select",
   fillFocus: "fill",
   defaultStyle: { fill: solid("#f4b63f"), stroke: solid("#1b1b1b"), strokeWidth: 1, cap: "butt", join: "miter", dash: [] },
-  toolParams: { sides: 6, points: 5, inner: 0.5, radius: 16, brushSize: 6, smooth: 2.5, eraserSize: 24, brushMode: "variable", brushTaper: 0.5, stabilizer: 0 },
+  toolParams: { sides: 6, points: 5, inner: 0.5, radius: 16, brushSize: 6, smooth: 2.5, eraserSize: 24, brushMode: "variable", brushTaper: 0.5, stabilizer: 0, brushTexture: "none" },
   view: { zoom: 1, panX: 0, panY: 0 },
   ui: {
     rulers: true,

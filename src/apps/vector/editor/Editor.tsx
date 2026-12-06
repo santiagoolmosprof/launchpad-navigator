@@ -74,7 +74,7 @@ export default function Editor() {
         download(await exportPDF(d), `${safeName(d.name)}.pdf`);
         let fx = false;
         walk(ed().doc, (n) => { if (n.fx || (n.blend && n.blend !== "normal")) fx = true; });
-        ed().notify(`PDF exportado. Las fuentes web se sustituyen por fuentes estándar del PDF.${fx ? " Las sombras, desenfoques, ruido, cristal y modos de fusión no se incluyen en el PDF (usa PNG o SVG)." : ""}`);
+        ed().notify(`PDF exportado. Las fuentes web se sustituyen por fuentes estándar del PDF.${fx ? " Las sombras, desenfoques, ruido, cristal, texturas y modos de fusión no se incluyen en el PDF (usa PNG o SVG)." : ""}`);
       } catch (err) { ed().notify(`No se pudo crear el PDF: ${(err as Error).message}`, "error"); }
     },
     loadSample: () => { ed().loadDoc(sampleDoc()); setTimeout(A.fitArtboard, 30); },

@@ -48,7 +48,9 @@ export type Shadow = { x: number; y: number; blur: number; color: string; opacit
 export type Noise = { amount: number; size: number };
 /** Cristal: desenfoca (y opcionalmente distorsiona) lo que hay debajo dentro de la forma. */
 export type Glass = { blur: number; tint: number; distort: number };
-export type Effects = { shadow?: Shadow; blur?: number; noise?: Noise; glass?: Glass };
+/** Textura de pincel: bordes irregulares (rough, pt de desplazamiento), poros que dejan ver el fondo (grain, 0..1) y tamaño del grano (size, pt). */
+export type Texture = { rough: number; grain: number; size: number; seed?: number };
+export type Effects = { shadow?: Shadow; blur?: number; noise?: Noise; glass?: Glass; texture?: Texture };
 
 type Base = { id: string; name: string; visible: boolean; locked: boolean; m: Mat; opacity: number; blend?: Blend; fx?: Effects };
 

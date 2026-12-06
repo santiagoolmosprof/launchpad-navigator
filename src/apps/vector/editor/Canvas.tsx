@@ -868,11 +868,13 @@ export function Canvas() {
         if (tool === "brush" && tp.brushMode === "variable") {
           const ds = st.defaultStyle;
           const fill = ds.stroke.type === "none" ? (ds.fill.type === "none" ? { type: "solid" as const, color: "#1b1b1b" } : ds.fill) : ds.stroke;
-          const { brushOutline } = await import("./brushOps");
+          const [{ brushOutline }, { brushTexture }] = await Promise.all([import("./brushOps"), import("./brushTexture")]);
           const subs = await brushOutline(pts.map((q, i) => ({ ...q, p: gg.pr[i] ?? 1 })), tp.brushSize, tp.brushTaper, 0.5 / st.view.zoom);
           if (!subs.length) return;
+          const texture = brushTexture(tp.brushTexture, tp.brushSize);
           insertNode({
             id: uid("p"), type: "path", name: "Pincelada", visible: true, locked: false, opacity: 1, m: [1, 0, 0, 1, 0, 0], fillRule: "nonzero", subs,
+            ...(texture && { fx: { texture } }),
             style: { ...ds, fill, stroke: { type: "none" }, strokeWidth: 0, dash: [] },
           }, "Pincel");
           return;
@@ -887,6 +889,7 @@ export function Canvas() {
           {
             id: uid("p"), type: "path", name: brush ? "Pincelada" : "Trazo a mano", visible: true, locked: false, opacity: 1, m: [1, 0, 0, 1, 0, 0], fillRule: "nonzero",
             subs: [{ ...sub, closed: closeIt }],
+            ...(brush && tp.brushTexture !== "none" && { fx: { texture: (await import("./brushTexture")).brushTexture(tp.brushTexture, tp.brushSize)! } }),
             style: { ...ds, fill: { type: "none" }, stroke, strokeWidth: brush ? st.toolParams.brushSize : ds.strokeWidth || 1, cap: brush ? "round" : ds.cap, join: brush ? "round" : ds.join },
           },
           brush ? "Pincel" : "Lápiz",

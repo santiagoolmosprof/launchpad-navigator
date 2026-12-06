@@ -8,7 +8,8 @@ import { SuiteHomeLink } from "@/suite/SuiteHomeLink";
 import { toggleSmooth } from "./Canvas";
 import { splitSegment } from "./geom";
 import { find } from "./ops";
-import { ed, useEd } from "./store";
+import { BRUSH_TEXTURES } from "./brushTexture";
+import { ed, useEd, type BrushTexture } from "./store";
 import { TOOLS } from "./Toolbar";
 import type { Doc, PathNode } from "./types";
 import { Num } from "./ui";
@@ -72,6 +73,9 @@ export function ControlBar() {
     <span className="flex items-center gap-1 text-[11px]">
       {(["variable", "uniform"] as const).map((m) => <button key={m} className={`vs-seg ${tp.brushMode === m ? "is-active" : ""}`} title={m === "variable" ? "Forma rellena: el grosor sigue la presión del lápiz y se afina en los extremos" : "Trazo de grosor fijo, editable como trazo"} onClick={() => setTP({ brushMode: m })}>{m === "variable" ? "Variable" : "Uniforme"}</button>)}
     </span>
+    <select className="vs-select" aria-label="Textura del pincel" title="Textura del pincel" value={tp.brushTexture} onChange={(e) => setTP({ brushTexture: e.target.value as BrushTexture })}>
+      {BRUSH_TEXTURES.map((b) => <option key={b.id} value={b.id} title={b.tip}>{b.id === "none" ? "Sin textura" : b.label}</option>)}
+    </select>
     {tp.brushMode === "variable" && <Num label="Afinar" value={Math.round(tp.brushTaper * 100)} min={0} max={100} suffix="%" width={100} onChange={(v) => setTP({ brushTaper: v / 100 })} />}
   </>}<Num label="Estabilizador" title="Estabilizador: el trazo sigue al puntero con retraso para salir más limpio (0 = desactivado)" value={tp.stabilizer} min={0} max={10} precision={0} width={120} onChange={(v) => setTP({ stabilizer: Math.round(v) })} /><Num label="Suavizado" value={tp.smooth} min={0.2} max={20} step={0.5} width={110} onChange={(v) => setTP({ smooth: v })} /></>;
   else if (tool === "eraser") body = <><Num label="Tamaño" value={tp.eraserSize} min={1} max={500} width={100} onChange={(v) => setTP({ eraserSize: v })} /><span className="vs-muted">Borra de la selección o, sin selección, de todo lo que toques · [ ] cambia el tamaño</span></>;

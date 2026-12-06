@@ -217,11 +217,33 @@ export function ArtNode(props: { node: Node; ctx: RenderCtx; locked?: boolean })
   const noise = n.fx?.noise && n.fx.noise.amount > 0 ? n.fx.noise : undefined;
   const glass = n.fx?.glass && ctx.back && n.type !== "group" && n.type !== "symbol" ? n.fx.glass : undefined;
   const blend = n.blend && n.blend !== "normal" ? n.blend : undefined;
-  if (!sh && !blur && !noise && !glass && !blend) return inner;
+  const tex = n.fx?.texture && (n.fx.texture.rough > 0 || n.fx.texture.grain > 0) ? n.fx.texture : undefined;
+  if (!sh && !blur && !noise && !glass && !blend && !tex) return inner;
   const fid = `fx-${n.id}`;
-  const hasFilter = !!(sh || blur > 0 || noise);
+  const hasFilter = !!(sh || blur > 0 || noise || tex);
   let src = "SourceGraphic";
   const prims: ReactElement[] = [];
+  if (tex) {
+    // Bordes irregulares: el contorno se desplaza con ruido. Grano: un umbral sobre ruido fino abre poros.
+    const seed = tex.seed ?? 7;
+    const sz = Math.max(0.2, tex.size);
+    if (tex.rough > 0) {
+      prims.push(
+        <feTurbulence key="tr" type="fractalNoise" baseFrequency={0.35 / sz} numOctaves={2} seed={seed} result="trn" />,
+        <feDisplacementMap key="td" in={src} in2="trn" scale={tex.rough} xChannelSelector="R" yChannelSelector="G" result="trd" />,
+      );
+      src = "trd";
+    }
+    if (tex.grain > 0) {
+      const th = 0.3 + tex.grain * 0.4;
+      prims.push(
+        <feTurbulence key="tg" type="fractalNoise" baseFrequency={0.9 / sz} numOctaves={3} seed={seed + 1} result="tgn" />,
+        <feColorMatrix key="tm" in="tgn" type="matrix" values={`0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  7 0 0 0 ${(0.5 - 7 * th).toFixed(3)}`} result="tga" />,
+        <feComposite key="tc" in={src} in2="tga" operator="in" result="tgc" />,
+      );
+      src = "tgc";
+    }
+  }
   if (blur > 0) { prims.push(<feGaussianBlur key="b" in={src} stdDeviation={blur} result="b" />); src = "b"; }
   if (noise) {
     prims.push(

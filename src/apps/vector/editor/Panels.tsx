@@ -365,6 +365,7 @@ export function EffectsPanel() {
   const sh = n.fx?.shadow;
   const nz = n.fx?.noise;
   const gl = n.fx?.glass;
+  const tx = n.fx?.texture;
   const setFx = (label: string, fn: (fx: NonNullable<Node["fx"]>) => void) =>
     updateNodes((x) => { x.fx = { ...(x.fx ?? {}) }; fn(x.fx); if (!x.fx.shadow && !x.fx.blur && !x.fx.noise && !x.fx.glass) delete x.fx; }, label);
   const setSh = (p: Partial<Shadow>) => setFx("Sombra", (fx) => { fx.shadow = { ...(fx.shadow ?? DEFAULT_SHADOW), ...p }; });
@@ -398,6 +399,18 @@ export function EffectsPanel() {
           <div className="grid grid-cols-2 gap-1.5 pl-5">
             <Num label="Cantidad" value={Math.round(nz.amount * 100)} min={0} max={100} suffix="%" width={84} onChange={(v) => setFx("Ruido", (fx) => { fx.noise = { ...nz, amount: v / 100 }; })} />
             <Num label="Grano" value={nz.size} min={0.2} max={20} step={0.1} suffix="pt" width={84} onChange={(v) => setFx("Ruido", (fx) => { fx.noise = { ...nz, size: v }; })} />
+          </div>
+        )}
+        <label className="flex items-center gap-2" title="Bordes irregulares y grano, como tiza, carboncillo o pincel seco">
+          <input type="checkbox" checked={!!tx} onChange={(e) => setFx(e.target.checked ? "Añadir textura" : "Quitar textura", (fx) => { if (e.target.checked) fx.texture = { rough: 4, grain: 0.4, size: 1, seed: Math.floor(Math.random() * 1000) }; else delete fx.texture; })} />
+          Textura
+        </label>
+        {tx && (
+          <div className="grid grid-cols-2 gap-1.5 pl-5">
+            <Num label="Bordes" title="Irregularidad de los bordes" value={tx.rough} min={0} max={100} step={0.5} suffix="pt" width={84} onChange={(v) => setFx("Textura", (fx) => { fx.texture = { ...tx, rough: v }; })} />
+            <Num label="Poros" title="Cantidad de poros que dejan ver el fondo" value={Math.round(tx.grain * 100)} min={0} max={100} suffix="%" width={84} onChange={(v) => setFx("Textura", (fx) => { fx.texture = { ...tx, grain: v / 100 }; })} />
+            <Num label="Tamaño" title="Tamaño del grano" value={tx.size} min={0.2} max={40} step={0.1} suffix="pt" width={84} onChange={(v) => setFx("Textura", (fx) => { fx.texture = { ...tx, size: v }; })} />
+            <button className="vs-btn text-[11px]" title="Otra variación aleatoria de la misma textura" onClick={() => setFx("Textura", (fx) => { fx.texture = { ...tx, seed: Math.floor(Math.random() * 1000) }; })}>Variar</button>
           </div>
         )}
         {n.type !== "group" && n.type !== "symbol" && (
