@@ -153,6 +153,7 @@ export function buildMenus(f: FileCmds, { ui, sel, past, fut, clip, iso }: MenuS
         { label: "Tamaño real (100 %)", sc: `${mod}1`, run: () => A.zoomTo(1) },
         "-",
         { label: "Contornos", sc: `${mod}Y`, run: tg("outline"), checked: ui.outline },
+        { label: "Prueba de impresión CMYK", sc: `Shift+${mod}Y`, run: tg("proof"), checked: ui.proof },
         { label: "Cuadrícula de transparencia", sc: `Shift+${mod}D`, run: tg("checker"), checked: ui.checker },
         { label: "Reglas", sc: `${mod}R`, run: tg("rulers"), checked: ui.rulers },
         { label: "Cuadrícula", sc: `${mod}'`, run: tg("grid"), checked: ui.grid },

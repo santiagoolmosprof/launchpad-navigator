@@ -1,3 +1,4 @@
+import { proofDoc } from "./cmyk";
 import { deepClone } from "./geom";
 import { AL, SH } from "./touch";
 import { produce } from "immer";
@@ -993,22 +994,24 @@ export function Canvas() {
               </g>
             );
           })}
+          <g data-proof={ui.proof || undefined}>
           {iso ? (
             <>
               {/* Aislado: el resto del documento se ve atenuado y no responde; el grupo se dibuja encima. */}
               <g data-art-base pointerEvents="none" opacity={0.3}>
                 <style>{`[data-art-base] [data-node-id="${iso.id}"]{visibility:hidden}`}</style>
-                <DocArt doc={doc} ctx={{ outline: ui.outline, interactive: false, zoom: z }} />
+                <DocArt doc={ui.proof ? proofDoc(doc) : doc} ctx={{ outline: ui.outline, interactive: false, zoom: z }} />
               </g>
               <g data-art transform={matStr(find(doc, iso.id)!.parentM)}>
-                <ArtNode node={{ ...iso, visible: true }} ctx={{ outline: ui.outline, interactive: true, zoom: z }} />
+                <ArtNode node={{ ...(ui.proof ? proofDoc(iso) : iso), visible: true }} ctx={{ outline: ui.outline, interactive: true, zoom: z }} />
               </g>
             </>
           ) : (
             <g data-art>
-              <DocArt doc={doc} ctx={{ outline: ui.outline, interactive: true, zoom: z }} />
+              <DocArt doc={ui.proof ? proofDoc(doc) : doc} ctx={{ outline: ui.outline, interactive: true, zoom: z }} />
             </g>
           )}
+          </g>
           {sb && sb.regions.map((r, i) => {
             const on = sbPick ? sbPick.picked.includes(i) : i === sbHover;
             return (

@@ -127,7 +127,7 @@ export default function Editor() {
         if (k === "r") return run(() => st.setUI({ rulers: !st.ui.rulers }));
         if (k === "'") return run(() => st.setUI(e.shiftKey ? { snapGrid: !st.ui.snapGrid } : { grid: !st.ui.grid }));
         if (k === ";") return run(() => st.setUI({ guides: !st.ui.guides }));
-        if (k === "y") return run(() => st.setUI({ outline: !st.ui.outline }));
+        if (k === "y") return run(() => e.shiftKey ? st.setUI({ proof: !st.ui.proof }) : st.setUI({ outline: !st.ui.outline }));
         if (k === "u") return run(() => st.setUI({ snapObjects: !st.ui.snapObjects }));
         return;
       }

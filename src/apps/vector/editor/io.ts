@@ -2,7 +2,7 @@ import { get as idbGet, set as idbSet } from "idb-keyval";
 import { createElement } from "react";
 import { deepClone, I, mul, P } from "./geom";
 import { parsePathData } from "./paperOps";
-import { find, selectionBounds, uid, zSort } from "./ops";
+import { find, selectionBounds, uid, walk, zSort } from "./ops";
 import { DocArt } from "./render";
 import { fontFaceCss } from "./fonts";
 import { style } from "./sample";
@@ -348,7 +348,7 @@ export async function importSVG(text: string): Promise<{ node: Node | null; warn
   }
 }
 
-export type PdfOpts = { bleed?: number; marks?: boolean };
+export type PdfOpts = { bleed?: number; marks?: boolean; cmyk?: boolean };
 const MARK_LEN = 14, MARK_GAP = 4;
 
 /**
@@ -388,6 +388,13 @@ export async function exportPDF(doc: Doc, opts: PdfOpts = {}) {
         pdf.setTextColor(0, 0, 0);
         pdf.text(`${doc.name} · ${ab.name} · ${Math.round(ab.w)}×${Math.round(ab.h)} pt${bleed ? ` · sangrado ${(bleed / 72 * 25.4).toFixed(1)} mm` : ""}`, off, Math.max(6, slug - 6));
       }
+    }
+    if (opts.cmyk) {
+      const { pdfToCmyk } = await import("./cmyk");
+      const known: { color: string; cmyk: [number, number, number, number] }[] = [];
+      walk(doc, (n) => { if ("style" in n) for (const pt of [n.style.fill, n.style.stroke]) if (pt.type === "solid" && pt.cmyk) known.push({ color: pt.color, cmyk: pt.cmyk }); });
+      const { bytes } = pdfToCmyk(new Uint8Array(pdf!.output("arraybuffer")), known);
+      return new Blob([bytes as BlobPart], { type: "application/pdf" });
     }
     return pdf!.output("blob");
   } finally {

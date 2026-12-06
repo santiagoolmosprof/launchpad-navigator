@@ -17,6 +17,8 @@ export type UIState = {
   snapGrid: boolean;
   snapObjects: boolean;
   outline: boolean;
+  /** Prueba de impresión: el lienzo simula los colores en CMYK. */
+  proof: boolean;
   checker: boolean;
   gridSize: number;
   rightPanel: boolean;
@@ -92,6 +94,7 @@ export const useEd = create<State & Actions>((set, get) => ({
     snapGrid: false,
     snapObjects: true,
     outline: false,
+    proof: false,
     checker: false,
     gridSize: 20,
     rightPanel: true,

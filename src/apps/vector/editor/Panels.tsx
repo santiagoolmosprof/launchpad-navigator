@@ -1,3 +1,4 @@
+import { cmykToRgb, outOfGamut, printable, rgbToCmyk } from "./cmyk";
 import {
   AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical,
   ChevronDown, ChevronRight, Copy, Eye, EyeOff, Lock, Plus, Trash2, Unlock, FlipHorizontal2, FlipVertical2,
@@ -287,6 +288,10 @@ export function ColorPanel() {
   const p = st[focus];
   const color = paintColor(p);
   const [r, g, b] = hexToRgb(color);
+  const [cmykMode, setCmykModeS] = useState(() => localStorage.getItem("vector:colormode") === "cmyk");
+  const setCmykMode = (v: boolean) => { setCmykModeS(v); try { localStorage.setItem("vector:colormode", v ? "cmyk" : "rgb"); } catch { /* */ } };
+  const cm = p.type === "solid" && p.cmyk ? p.cmyk : rgbToCmyk(r / 255, g / 255, b / 255);
+  const proofHex = rgbToHex(...(printable(r / 255, g / 255, b / 255).map((v) => Math.round(v * 255)) as [number, number, number]));
   const apply = (c: string) => {
     if (p.type !== "solid" && p.type !== "none") return; // degradados y patrones: en su panel
     setPaint(focus, { type: "solid", color: c });
@@ -306,9 +311,26 @@ export function ColorPanel() {
         <div className="flex flex-wrap items-center gap-1.5">
           <input type="color" className="vs-color" aria-label="Selector de color" value={color} onChange={(e) => apply(e.target.value)} />
           <HexInput value={color} onChange={apply} />
-          <Num label="R" value={r} min={0} max={255} precision={0} width={52} onChange={(v) => apply(rgbToHex(v, g, b))} />
-          <Num label="G" value={g} min={0} max={255} precision={0} width={52} onChange={(v) => apply(rgbToHex(r, v, b))} />
-          <Num label="B" value={b} min={0} max={255} precision={0} width={52} onChange={(v) => apply(rgbToHex(r, g, v))} />
+          <button className="vs-seg text-[10px]" title="Cambiar entre valores RGB y CMYK" aria-label={`Modo de color: ${cmykMode ? "CMYK" : "RGB"}`} onClick={() => setCmykMode(!cmykMode)}>{cmykMode ? "CMYK" : "RGB"}</button>
+          {cmykMode ? (["C", "M", "Y", "K"] as const).map((l, i) => (
+            <Num key={l} label={l} value={Math.round(cm[i] * 100)} min={0} max={100} precision={0} width={52} suffix="%" title={["Cian", "Magenta", "Amarillo", "Negro"][i]}
+              onChange={(v) => {
+                if (p.type !== "solid" && p.type !== "none") return;
+                const q = [...cm] as [number, number, number, number]; q[i] = Math.max(0, Math.min(1, v / 100));
+                const [rr, gg, bb] = cmykToRgb(...q);
+                setPaint(focus, { type: "solid", color: rgbToHex(Math.round(rr * 255), Math.round(gg * 255), Math.round(bb * 255)), cmyk: q });
+              }} />
+          )) : <>
+            <Num label="R" value={r} min={0} max={255} precision={0} width={52} onChange={(v) => apply(rgbToHex(v, g, b))} />
+            <Num label="G" value={g} min={0} max={255} precision={0} width={52} onChange={(v) => apply(rgbToHex(r, v, b))} />
+            <Num label="B" value={b} min={0} max={255} precision={0} width={52} onChange={(v) => apply(rgbToHex(r, g, v))} />
+          </>}
+          {p.type === "solid" && !p.cmyk && outOfGamut(r / 255, g / 255, b / 255) && (
+            <span className="vs-gamut flex items-center gap-1 text-[10px]" role="note" title="Este color es más vivo de lo que se puede imprimir en CMYK. Pulsa para usar el color imprimible más cercano.">
+              ⚠ Fuera de gama CMYK
+              <button className="vs-swatch" style={{ background: proofHex }} aria-label="Usar color imprimible" title={`Usar ${proofHex}`} onClick={() => apply(proofHex)} />
+            </span>
+          )}
         </div>
       )}
       <div className="mt-2 grid grid-cols-8 gap-1">

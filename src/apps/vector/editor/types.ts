@@ -2,7 +2,8 @@ export type Mat = [number, number, number, number, number, number];
 
 export type Stop = { offset: number; color: string; opacity: number };
 /** `ref`: color global enlazado (al editarlo cambian todos los objetos que lo usan). */
-export type SolidPaint = { type: "solid"; color: string; ref?: string };
+/** cmyk: valores definidos por el usuario en CMYK (0..1), que el PDF en CMYK escribe tal cual. */
+export type SolidPaint = { type: "solid"; color: string; ref?: string; cmyk?: [number, number, number, number] };
 export type GlobalColor = { id: string; name: string; color: string };
 export type LinearPaint = { type: "linear"; stops: Stop[]; x1: number; y1: number; x2: number; y2: number };
 export type RadialPaint = { type: "radial"; stops: Stop[]; cx: number; cy: number; r: number };

@@ -80,6 +80,7 @@ function ExportDlg({ close }: { close: () => void }) {
   const [fmt, setFmt] = useState<ExportFmt>("png");
   const [bleedMm, setBleedMm] = useState(0);
   const [marks, setMarks] = useState(false);
+  const [cmyk, setCmyk] = useState(false);
   const [scale, setScale] = useState(2);
   const [quality, setQuality] = useState(90);
   const [transparent, setTransparent] = useState(true);
@@ -105,7 +106,10 @@ function ExportDlg({ close }: { close: () => void }) {
       if (fmt === "pdf") {
         // Un solo PDF con una página por destino.
         const pdfDoc = what === "sel" ? ts[0].d : { ...doc, artboards: ts.map((t) => t.ab) };
-        download(await exportPDF(pdfDoc, { bleed: (bleedMm / 25.4) * 72, marks }), `${what === "sel" ? ts[0].name : safeName(doc.name)}${marks || bleedMm ? "-imprenta" : ""}.pdf`);
+        download(await exportPDF(pdfDoc, { bleed: (bleedMm / 25.4) * 72, marks, cmyk }), `${what === "sel" ? ts[0].name : safeName(doc.name)}${marks || bleedMm || cmyk ? "-imprenta" : ""}.pdf`);
+        let img = false;
+        walk(pdfDoc, (n) => { if (n.type === "image") img = true; });
+        if (cmyk && img) { ed().notify("PDF exportado en CMYK. Las imágenes incrustadas siguen en RGB: la imprenta las convertirá.", "info"); close(); return; }
       } else {
         for (const [i, t] of ts.entries()) {
           if (i) await new Promise((r) => setTimeout(r, 350)); // el navegador limita las descargas seguidas
@@ -150,7 +154,8 @@ function ExportDlg({ close }: { close: () => void }) {
             <Num label="Sangrado" value={bleedMm} min={0} max={20} step={0.5} suffix="mm" width={130} onChange={setBleedMm} />
             <label className="vs-check"><input type="checkbox" checked={marks} onChange={(e) => setMarks(e.target.checked)} /> Marcas de corte</label>
           </div>
-          <p className="vs-muted text-[10px]">Para imprenta: 3 mm de sangrado y marcas de corte (deja que el fondo pase del borde). Color en RGB; los efectos no se incluyen.</p>
+          <label className="vs-check"><input type="checkbox" checked={cmyk} onChange={(e) => setCmyk(e.target.checked)} /> Colores en CMYK</label>
+          <p className="vs-muted text-[10px]">Para imprenta: 3 mm de sangrado y marcas de corte (deja que el fondo pase del borde). {cmyk ? "CMYK con conversión directa, sin perfil ICC: pide a la imprenta su perfil si necesitas color exacto. Las imágenes siguen en RGB." : "Color en RGB."} Los efectos no se incluyen.</p>
         </div>
       )}
       {fmt !== "pdf" && fmt !== "jpeg" && <label className="vs-check"><input type="checkbox" checked={transparent} onChange={(e) => setTransparent(e.target.checked)} /> Fondo transparente</label>}
@@ -247,7 +252,7 @@ function About() {
     <div className="space-y-2 text-[12px] leading-relaxed">
       <p><b>Formatos admitidos</b>: documento nativo <code>.json</code> (capas, grupos, máscaras, estilos, degradados, curvas, imágenes incrustadas, mesas y guías); apertura e importación de SVG; exportación SVG, PNG y PDF vectorial (una página por mesa de trabajo).</p>
       <p><b>Importación SVG</b>: rect, circle, ellipse, line, polyline, polygon, path (incluidos arcos), text simple, g e imágenes incrustadas. Se eliminan scripts, manejadores de eventos y enlaces externos. Se omiten use/symbol, filtros, máscaras, patrones y recortes del archivo original (se avisa).</p>
-      <p><b>Límites reales</b>: abre PDF y .ai guardados con compatibilidad PDF (una mesa por página, hasta 30; textos con una fuente de la app y sin los recortes del PDF); no lee EPS. En el PDF, las fuentes web se sustituyen por fuentes estándar. Color solo RGB (sin CMYK ni tintas planas). Contornear trazo convierte los trazos discontinuos como continuos; crear contornos de texto usa fuentes libres incluidas y sustituye Georgia, Verdana y fuentes desconocidas por equivalentes. Incluye borrador, tijeras, cuchillo y constructor de formas (solo sobre formas y trazados, no sobre texto ni imágenes). Símbolos: crea con F8, coloca copias desde su panel y redefínelos para actualizar todas. Efectos (sombra, desenfoque, ruido, cristal y modos de fusión): se ven en pantalla, PNG y SVG, pero el PDF los omite. El pincel «Variable» crea formas rellenas que siguen la presión del Apple Pencil. No hay pinceles con textura. Doble clic en un grupo lo aísla para editarlo (Esc para salir). PNG máximo 8192 px por lado.</p>
+      <p><b>Límites reales</b>: abre PDF y .ai guardados con compatibilidad PDF (una mesa por página, hasta 30; textos con una fuente de la app y sin los recortes del PDF); no lee EPS. En el PDF, las fuentes web se sustituyen por fuentes estándar. Color: valores CMYK en el panel de color, aviso de fuera de gama, prueba de impresión (Ver) y PDF en CMYK, todo con un modelo aproximado de imprenta estándar sin perfiles ICC; las imágenes del PDF siguen en RGB y no hay tintas planas. Contornear trazo convierte los trazos discontinuos como continuos; crear contornos de texto usa fuentes libres incluidas y sustituye Georgia, Verdana y fuentes desconocidas por equivalentes. Incluye borrador, tijeras, cuchillo y constructor de formas (solo sobre formas y trazados, no sobre texto ni imágenes). Símbolos: crea con F8, coloca copias desde su panel y redefínelos para actualizar todas. Efectos (sombra, desenfoque, ruido, cristal y modos de fusión): se ven en pantalla, PNG y SVG, pero el PDF los omite. El pincel «Variable» crea formas rellenas que siguen la presión del Apple Pencil. No hay pinceles con textura. Doble clic en un grupo lo aísla para editarlo (Esc para salir). PNG máximo 8192 px por lado.</p>
       <p><b>Tableta</b>: en iPad se usa una interfaz táctil con botones grandes, menús en hojas y teclas Shift/Alt en pantalla. Se puede cambiar entre tableta y escritorio desde la barra superior.</p>
       <p><b>Guardado</b>: autoguardado en este navegador (IndexedDB). Nada se sube a servidores.</p>
     </div>
