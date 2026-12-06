@@ -4,6 +4,7 @@ import { deepClone, I, mul, P } from "./geom";
 import { parsePathData } from "./paperOps";
 import { find, selectionBounds, uid, zSort } from "./ops";
 import { DocArt } from "./render";
+import { fontFaceCss } from "./fonts";
 import { style } from "./sample";
 import type { Artboard, Doc, Mat, Node, Paint, Stop, Style } from "./types";
 
@@ -30,6 +31,7 @@ export async function exportSVGString(doc: Doc, ab: Artboard, background: string
       height: ab.h,
       viewBox: `${ab.x} ${ab.y} ${ab.w} ${ab.h}`,
     },
+    fontFaceCss(doc) ? createElement("style", null, fontFaceCss(doc)) : null,
     background ? createElement("rect", { x: ab.x, y: ab.y, width: ab.w, height: ab.h, fill: background }) : null,
     createElement(DocArt, { doc, ctx: { outline: false, interactive: false, zoom: 1 } }),
   );

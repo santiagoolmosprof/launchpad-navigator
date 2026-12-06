@@ -1,4 +1,5 @@
 import { syncSymbols } from "./symbols";
+import { syncFonts } from "./fonts";
 import { produce, type Draft } from "immer";
 import { create } from "zustand";
 import { find, uid } from "./ops";
@@ -45,6 +46,8 @@ type State = {
   editingText: string | null;
   /** Modo aislamiento: id del grupo que se edita a solas (el resto se atenúa y no se puede tocar). */
   isolate: string | null;
+  /** Aumenta cuando termina de cargar una fuente propia (para recomponer el texto). */
+  fontTick: number;
   toast: { msg: string; kind: "info" | "error"; t: number } | null;
   cursor: { x: number; y: number };
 };
@@ -101,6 +104,7 @@ export const useEd = create<State & Actions>((set, get) => ({
   clipboard: [],
   editingText: null,
   isolate: null,
+  fontTick: 0,
   toast: null,
   cursor: { x: 0, y: 0 },
 
@@ -205,3 +209,6 @@ export const ed = () => useEd.getState();
 // Las instancias de símbolos se resuelven con el registro: se actualiza en cada cambio de documento.
 syncSymbols(useEd.getState().doc.symbols);
 useEd.subscribe((s) => syncSymbols(s.doc.symbols));
+// Fuentes propias del documento: se registran en el navegador.
+useEd.subscribe((s, p) => { if (s.doc.fonts !== p.doc.fonts) syncFonts(s.doc.fonts); });
+queueMicrotask(() => syncFonts(useEd.getState().doc.fonts));

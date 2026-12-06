@@ -14,7 +14,11 @@ function captureStyle(n: Node): Omit<StyleDef, "id" | "name"> | null {
   const def: Omit<StyleDef, "id" | "name"> = { style: deepClone(n.style), opacity: n.opacity };
   if (n.blend) def.blend = n.blend;
   if (n.fx) def.fx = deepClone(n.fx);
-  if (n.type === "text") def.text = { font: n.font, size: n.size, weight: n.weight, italic: n.italic, lineHeight: n.lineHeight, tracking: n.tracking };
+  if (n.type === "text") {
+    const t: Record<string, unknown> = { font: n.font, size: n.size, weight: n.weight, italic: n.italic, lineHeight: n.lineHeight, tracking: n.tracking };
+    for (const k of ["decoration", "caps", "oldstyle", "noLigatures", "paraSpace", "indent", "align"] as const) if (n[k] !== undefined) t[k] = n[k];
+    def.text = t as StyleDef["text"];
+  }
   return def;
 }
 
@@ -25,7 +29,10 @@ function applyTo(n: Node, s: StyleDef) {
   n.opacity = s.opacity;
   if (s.blend) n.blend = s.blend; else delete n.blend;
   if (s.fx) n.fx = deepClone(s.fx); else delete n.fx;
-  if (n.type === "text" && s.text) Object.assign(n, s.text);
+  if (n.type === "text" && s.text) {
+    for (const k of ["decoration", "caps", "oldstyle", "noLigatures", "paraSpace", "indent"] as const) delete n[k];
+    Object.assign(n, s.text);
+  }
 }
 
 function saveStyle() {

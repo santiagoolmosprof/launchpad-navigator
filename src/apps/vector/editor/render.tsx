@@ -1,5 +1,5 @@
 import type { ReactElement, SVGProps } from "react";
-import { fontStack, inv, localBounds, matStr, mul, nodeSubs, subsToD, textAnchorX, textLines } from "./geom";
+import { fontStack, inv, localBounds, matStr, mul, nodeSubs, subsToD, textLayout, textLines } from "./geom";
 import { getSymbol } from "./symbols";
 import { profileOutline } from "./widthProfile";
 import { conicImage, freeImage } from "./paintRaster";
@@ -168,9 +168,9 @@ function textEl(n: TextNode, props: SVGProps<SVGTextElement>) {
     >
       {n.onPath ? (
         <textPath href={`#tp-${n.id}`} startOffset={`${n.onPath.offset}%`}>{textLines(n)[0]}</textPath>
-      ) : textLines(n).map((l, i) => (
-        <tspan key={i} x={textAnchorX(n)} y={n.size * 0.8 + i * n.size * n.lineHeight}>
-          {l || " "}
+      ) : textLayout(n).map((l, i) => (
+        <tspan key={i} x={l.x} y={l.y}>
+          {l.text || " "}
         </tspan>
       ))}
     </text>

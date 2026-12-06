@@ -77,6 +77,12 @@ export type TextNode = Base & {
   oldstyle?: boolean;
   /** Ligaduras desactivadas (OpenType liga). */
   noLigatures?: boolean;
+  /** Párrafo: espacio extra tras cada párrafo (pt) y sangría de la primera línea (pt). */
+  paraSpace?: number;
+  indent?: number;
+  /** Columnas (solo en cajas de texto) y separación entre ellas. */
+  columns?: number;
+  gutter?: number;
   /** Caja de texto: anchura en la que se ajustan las líneas (texto de área). */
   box?: number;
   /** Texto en trazado: el texto sigue estos subtrazados (coordenadas locales); `offset` en %. */
@@ -98,7 +104,7 @@ export type Artboard = { id: string; name: string; x: number; y: number; w: numb
 export type Guide = { id: string; axis: "x" | "y"; pos: number };
 
 /** Estilo guardado: apariencia reutilizable (relleno, trazo, opacidad, efectos y, si viene de un texto, tipografía). */
-export type TextStyle = Pick<TextNode, "font" | "size" | "weight" | "italic" | "lineHeight" | "tracking">;
+export type TextStyle = Pick<TextNode, "font" | "size" | "weight" | "italic" | "lineHeight" | "tracking"> & Partial<Pick<TextNode, "decoration" | "caps" | "oldstyle" | "noLigatures" | "paraSpace" | "indent" | "align">>;
 export type StyleDef = { id: string; name: string; style: Style; opacity: number; blend?: Blend; fx?: Effects; text?: TextStyle };
 
 export type Doc = {
@@ -115,7 +121,10 @@ export type Doc = {
   symbols?: SymbolDef[];
   styles?: StyleDef[];
   globals?: GlobalColor[];
+  /** Fuentes cargadas por el usuario, incrustadas en el documento (data URL). */
+  fonts?: CustomFont[];
 };
+export type CustomFont = { family: string; data: string; file: string };
 
 export type Rect = { x: number; y: number; w: number; h: number };
 

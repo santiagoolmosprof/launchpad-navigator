@@ -1,5 +1,7 @@
 import type { Font, PathCommand } from "opentype.js";
-import { textAnchorX, textLines } from "./geom";
+import { textLayout } from "./geom";
+import { customFontBuffer } from "./fonts";
+import { ed } from "./store";
 import type { Pt, SubPath, TextNode } from "./types";
 
 /**
@@ -101,6 +103,9 @@ export type TextOutline = { subs: SubPath[]; notes: string[] };
  */
 export async function textToSubs(n: TextNode): Promise<TextOutline> {
   const notes: string[] = [];
+  const own = customFontBuffer(ed().doc, n.font);
+  if (own) return layoutWith(n, (await import("opentype.js")).parse(own), undefined, notes);
+  if (ed().doc.fonts?.some((f) => f.family === n.font)) notes.push(`«${n.font}» está en formato woff2, que no se puede contornear: se ha usado Arimo.`);
   const fam = FAMILY[n.font] ?? ["arimo", "Arimo", true];
   const file = pickFile(fam[0], n.weight, n.italic);
   if (!file) throw new Error("No hay fuentes disponibles para contornear el texto.");
@@ -109,14 +114,17 @@ export async function textToSubs(n: TextNode): Promise<TextOutline> {
   const font = await loadFont(file.key);
   // Tamaño óptico automático, como font-optical-sizing: auto del navegador.
   const variation = file.variable ? { opsz: Math.min(144, Math.max(9, n.size)), wght: n.weight } : undefined;
+  return layoutWith(n, font, variation, notes);
+}
+
+function layoutWith(n: TextNode, font: Font, variation: Record<string, number> | undefined, notes: string[]): TextOutline {
   const opts = { kerning: true, letterSpacing: n.tracking / 1000, ...(variation && { variation }) };
   const subs: SubPath[] = [];
   let missing = false;
-  textLines(n).forEach((line, i) => {
+  textLayout(n).forEach(({ text: line, x: ax, y }) => {
     if (!line) return;
     const w = font.getAdvanceWidth(line, n.size, opts);
-    const x = textAnchorX(n) + (n.align === "center" ? -w / 2 : n.align === "right" ? -w : 0);
-    const y = n.size * 0.8 + i * n.size * n.lineHeight;
+    const x = ax + (n.align === "center" ? -w / 2 : n.align === "right" ? -w : 0);
     for (const g of font.stringToGlyphs(line)) if (g.index === 0) missing = true;
     subs.push(...commandsToSubs(font.getPath(line, x, y, n.size, opts).commands));
     if (n.decoration) {

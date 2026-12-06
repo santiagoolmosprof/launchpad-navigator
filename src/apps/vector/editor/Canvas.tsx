@@ -71,6 +71,7 @@ function collectCands(doc: Doc, exclude: Set<string>): Cands {
 export function Canvas() {
   const doc = useEd((s) => s.doc);
   const isolateId = useEd((s) => s.isolate);
+  useEd((s) => s.fontTick); // recompone el texto al cargar una fuente propia
   const iso = isolateId ? isoGroup(doc) : null;
   const selection = useEd((s) => s.selection);
   const anchorSel = useEd((s) => s.anchorSel);

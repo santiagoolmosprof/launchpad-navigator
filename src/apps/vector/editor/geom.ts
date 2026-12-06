@@ -225,45 +225,78 @@ export function measureText(t: TextNode, line: string) {
 export const fontStack = (font: string) =>
   /\s/.test(font) && !font.includes(",") ? `"${font}", sans-serif` : `${font}, sans-serif`;
 
-/** Líneas que se dibujan: en una caja se ajustan a su anchura; en un trazado, una sola línea. */
-export function textLines(t: TextNode) {
-  const paras = (t.caps === "all" ? t.text.toUpperCase() : t.text).split("\n");
-  if (t.onPath) return [paras.join(" ")];
-  if (!t.box || t.box <= 0) return paras;
+function wrapPara(t: TextNode, para: string, width: number, firstWidth: number): string[] {
   const out: string[] = [];
-  for (const para of paras) {
-    let line = "";
-    for (const tok of para.split(/(\s+)/)) {
-      if (!tok) continue;
-      const test = line + tok;
-      if (line.trim() && measureText(t, test.trimEnd()) > t.box) {
-        out.push(line.trimEnd());
-        line = tok.trimStart();
-      } else line = test;
-      // Palabras más largas que la caja: se parten por caracteres.
-      while (measureText(t, line.trimEnd()) > t.box && line.trim().length > 1) {
-        let k = line.length - 1;
-        while (k > 1 && measureText(t, line.slice(0, k)) > t.box) k--;
-        out.push(line.slice(0, k));
-        line = line.slice(k).trimStart();
-      }
+  let line = "";
+  const lim = () => (out.length ? width : firstWidth);
+  for (const tok of para.split(/(\s+)/)) {
+    if (!tok) continue;
+    const test = line + tok;
+    if (line.trim() && measureText(t, test.trimEnd()) > lim()) {
+      out.push(line.trimEnd());
+      line = tok.trimStart();
+    } else line = test;
+    // Palabras más largas que la caja: se parten por caracteres.
+    while (measureText(t, line.trimEnd()) > lim() && line.trim().length > 1) {
+      let k = line.length - 1;
+      while (k > 1 && measureText(t, line.slice(0, k)) > lim()) k--;
+      out.push(line.slice(0, k));
+      line = line.slice(k).trimStart();
     }
-    out.push(line.trimEnd());
   }
+  out.push(line.trimEnd());
   return out;
 }
-/** Posición x del ancla del texto: el origen, o el borde/centro de la caja. */
+
+export type TextLine = { text: string; x: number; y: number };
+
+/**
+ * Composición del texto: líneas con su punto de anclaje (x según la alineación) y su línea base.
+ * Aplica ajuste a la caja, sangría de primera línea, espacio entre párrafos y columnas equilibradas.
+ */
+export function textLayout(t: TextNode): TextLine[] {
+  const src = t.caps === "all" ? t.text.toUpperCase() : t.text;
+  const paras = src.split("\n");
+  if (t.onPath) return [{ text: paras.join(" "), x: 0, y: t.size * 0.8 }];
+  const lh = t.size * t.lineHeight;
+  const indent = t.indent ?? 0;
+  const ps = t.paraSpace ?? 0;
+  const cols = t.box && t.box > 0 ? Math.max(1, Math.round(t.columns ?? 1)) : 1;
+  const gutter = t.gutter ?? 12;
+  const cw = t.box && t.box > 0 ? Math.max(5, (t.box - gutter * (cols - 1)) / cols) : 0;
+  const items: { text: string; first: boolean; paraEnd: boolean }[] = [];
+  for (const para of paras) {
+    const ls = cw ? wrapPara(t, para, cw, Math.max(5, cw - Math.max(0, indent))) : [para];
+    ls.forEach((text, i) => items.push({ text, first: i === 0, paraEnd: i === ls.length - 1 }));
+  }
+  const perCol = Math.ceil(items.length / cols);
+  const out: TextLine[] = [];
+  let y = 0, col = 0, inCol = 0;
+  items.forEach((it, i) => {
+    if (cols > 1 && inCol >= perCol) { col++; inCol = 0; y = 0; }
+    const colX = cw ? col * (cw + gutter) : 0;
+    const ind = it.first && t.align === "left" ? indent : 0;
+    const x = !cw ? (t.align === "left" ? ind : 0) : colX + (t.align === "left" ? ind : t.align === "center" ? cw / 2 : cw);
+    out.push({ text: it.text, x, y: t.size * 0.8 + y });
+    y += lh + (it.paraEnd && i < items.length - 1 ? ps : 0);
+    inCol++;
+  });
+  return out;
+}
+
+/** Texto de cada línea (compatibilidad). */
+export const textLines = (t: TextNode) => textLayout(t).map((l) => l.text);
+
 export const textAnchorX = (t: TextNode) => (!t.box ? 0 : t.align === "left" ? 0 : t.align === "center" ? t.box / 2 : t.box);
 export function textBounds(t: TextNode): Rect {
   if (t.onPath) {
     const b = subsBounds(t.onPath.subs) ?? { x: 0, y: 0, w: 1, h: 1 };
     return { x: b.x - t.size * 0.5, y: b.y - t.size, w: b.w + t.size, h: b.h + t.size * 1.5 };
   }
-  const lines = textLines(t);
-  if (t.box) return { x: 0, y: 0, w: t.box, h: t.size * (1 + (lines.length - 1) * t.lineHeight) };
-  const widths = lines.map((l) => measureText(t, l));
-  const w = Math.max(1, ...widths);
-  const h = t.size * (1 + (lines.length - 1) * t.lineHeight);
+  const lines = textLayout(t);
+  const h = Math.max(...lines.map((l) => l.y - t.size * 0.8)) + t.size;
+  if (t.box) return { x: 0, y: 0, w: t.box, h };
+  const w = Math.max(1, ...lines.map((l) => measureText(t, l.text) + l.x));
   const x = t.align === "left" ? 0 : t.align === "center" ? -w / 2 : -w;
   return { x, y: 0, w, h };
 }

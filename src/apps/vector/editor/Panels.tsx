@@ -3,7 +3,7 @@ import {
   ChevronDown, ChevronRight, Copy, Eye, EyeOff, Lock, Plus, Trash2, Unlock, FlipHorizontal2, FlipVertical2,
   AlignHorizontalSpaceAround, AlignVerticalSpaceAround, AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, Layers as LayersIcon, Combine, SquareMinus, SquaresIntersect, SquaresExclude,
 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   addArtboard, addLayer, align, booleanSel, deleteArtboard, distribute, distributeSpacing, duplicateArtboard, flip, setBounds,
   setPaint, styledSelection, updateNodes, updateStyle, rotateSel, releaseTextPath,
@@ -19,6 +19,7 @@ import { Circle as CircleIcon, Component, Hexagon, Image as ImageIcon, Spline, S
 import { SymbolsPanel } from "./SymbolsPanel";
 import { StylesPanel } from "./StylesPanel";
 import { PROFILES } from "./widthProfile";
+import { addFontFile } from "./fonts";
 import { addGlobal, deleteGlobal, editGlobal, renameGlobal } from "./globals";
 
 const TYPE_ICONS = { rect: Square, ellipse: CircleIcon, polygon: Hexagon, star: StarIcon, path: Spline, text: TypeIcon, image: ImageIcon, symbol: Component } as const;
@@ -153,13 +154,18 @@ function TypeProps({ n }: { n: Node }) {
 
 function TextProps({ n }: { n: TextNode }) {
   const upd = (p: Partial<TextNode>) => updateNodes((x) => { if (x.type === "text") Object.assign(x, p); }, "Editar texto", [n.id]);
+  const own = (useEd((s) => s.doc.fonts) ?? []).map((f) => f.family);
+  const fontRef = useRef<HTMLInputElement>(null);
   return (
     <div className="space-y-1.5">
       <textarea className="vs-text-input w-full" rows={2} aria-label="Contenido del texto" value={n.text} onChange={(e) => upd({ text: e.target.value })} />
       <div className="flex gap-1.5">
-        <select className="vs-select flex-1" aria-label="Familia" value={n.font} onChange={(e) => upd({ font: e.target.value })}>
-          {[...new Set([n.font, ...FONTS])].map((f) => <option key={f} value={f}>{f}</option>)}
+        <select className="vs-select flex-1" aria-label="Familia" value={n.font} onChange={(e) => { if (e.target.value === "__load__") fontRef.current?.click(); else upd({ font: e.target.value }); }}>
+          {own.length > 0 && <optgroup label="Del documento">{own.map((f) => <option key={f} value={f}>{f}</option>)}</optgroup>}
+          <optgroup label="Incluidas">{[...new Set([n.font, ...FONTS])].filter((f) => !own.includes(f)).map((f) => <option key={f} value={f}>{f}</option>)}</optgroup>
+          <option value="__load__">Cargar fuente…</option>
         </select>
+        <input ref={fontRef} type="file" hidden accept=".ttf,.otf,.woff,.woff2" aria-label="Archivo de fuente" onChange={(e) => { const f = e.target.files?.[0]; if (f) void addFontFile(f); e.target.value = ""; }} />
         <select className="vs-select" aria-label="Peso" value={n.weight} onChange={(e) => upd({ weight: +e.target.value })}>
           {[300, 400, 500, 600, 700, 800].map((w) => <option key={w} value={w}>{w}</option>)}
         </select>
@@ -192,6 +198,14 @@ function TextProps({ n }: { n: TextNode }) {
         <div className="flex items-center gap-1.5">
           <label className="vs-check"><input type="checkbox" checked={!!n.box} onChange={(e) => upd({ box: e.target.checked ? Math.max(40, Math.round(localBounds(n)?.w ?? 200)) : undefined })} /> Caja de texto</label>
           {!!n.box && <Num label="Ancho" value={n.box} min={5} width={110} suffix="pt" onChange={(v) => upd({ box: v })} title="Las líneas se ajustan a esta anchura" />}
+        </div>
+      )}
+      {!n.onPath && (
+        <div className="grid grid-cols-2 gap-1.5">
+          <Num label="Esp. párr." title="Espacio después de cada párrafo" value={n.paraSpace ?? 0} min={0} suffix="pt" width={100} onChange={(v) => upd({ paraSpace: v || undefined })} />
+          <Num label="Sangría" title="Sangría de la primera línea de cada párrafo" value={n.indent ?? 0} suffix="pt" width={100} onChange={(v) => upd({ indent: v || undefined })} />
+          {!!n.box && <Num label="Columnas" value={n.columns ?? 1} min={1} max={12} precision={0} width={100} onChange={(v) => upd({ columns: Math.round(v) > 1 ? Math.round(v) : undefined })} />}
+          {!!n.box && (n.columns ?? 1) > 1 && <Num label="Separación" title="Separación entre columnas" value={n.gutter ?? 12} min={0} suffix="pt" width={100} onChange={(v) => upd({ gutter: v })} />}
         </div>
       )}
       <p className="vs-muted text-[10px]">Doble clic sobre el texto para editar en el lienzo. Arrastra con la herramienta Texto para crear una caja con ajuste de línea.</p>
