@@ -139,16 +139,17 @@ export const TrackChanges = Extension.create<TrackOptions, Storage>({
     };
   },
   addProseMirrorPlugins() {
-    const ext = this;
+    const storage = this.storage;
+    const options = this.options;
     return [new Plugin({
       key: trackKey,
       appendTransaction(trs, oldState, newState) {
-        if (!ext.storage.enabled) return null;
+        if (!storage.enabled) return null;
         const ins = newState.schema.marks.insertion!;
         const del = newState.schema.marks.deletion!;
         const ops = collectOps(trs, oldState, ins);
         if (!ops.length) return null;
-        const author = ext.options.author();
+        const author = options.author();
         const date = new Date().toISOString();
         const tr = newState.tr;
         let cursor: number | null = null;
