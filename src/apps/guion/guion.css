@@ -12,8 +12,8 @@
 .gs-title-input:focus, .gs-author-input:focus { background: var(--brand-soft); }
 
 .gs-sheet {
-  --line: 16px; --pad-l: 144px; --pad-r: 96px; --pad-t: 96px; --pad-b: 80px;
-  position: relative; width: 816px; padding: var(--pad-t) var(--pad-r) 0 var(--pad-l);
+  --line: 16px; --pad-l: 144px; --pad-r: 96px; --pad-t: 96px; --pad-b: 80px; --sheet-w: 816px;
+  position: relative; width: var(--sheet-w); padding: var(--pad-t) var(--pad-r) 0 var(--pad-l);
   background: var(--paper); color: var(--paper-ink); border: 1px solid var(--border); border-bottom: 0;
   box-shadow: 0 1px 3px oklch(0 0 0 / 0.06);
   font-family: var(--font-script); font-size: 16px; line-height: var(--line);
@@ -50,16 +50,17 @@
 .gs-scene-num::before, .gs-scene-num::after { content: attr(data-n); position: absolute; top: 0; font-weight: 700; }
 .gs-scene-num::before { right: calc(100% + 0.6in); }
 .gs-scene-num::after { left: calc(60ch + 0.35in); }
-.gs-el.is-changed::after { content: "*"; position: absolute; left: calc(60ch - var(--ind) + 0.7in); top: 0; font-weight: 700; color: var(--brand); }
+.gs-el.is-changed::after { content: "*"; position: absolute; left: calc(60ch - var(--ind) + 0.7in); top: 0; font-weight: 700; color: var(--rev-color, var(--brand)); }
 
 /* Saltos de página: final de la hoja (relleno + margen inferior), hueco y principio de la siguiente. */
-.gs-break { display: block; margin-left: calc(-1 * var(--pad-l)); width: 816px; user-select: none; pointer-events: none; font-weight: 400; font-style: normal; text-transform: none; text-align: left; }
+.gs-break { display: block; margin-left: calc(-1 * var(--pad-l)); width: var(--sheet-w); user-select: none; pointer-events: none; font-weight: 400; font-style: normal; text-transform: none; text-align: left; }
 .gs-break.is-inline { margin-left: calc(-1 * var(--pad-l) - var(--ind)); }
 .gs-break > span { display: block; }
 .gs-more, .gs-contd { padding-left: calc(var(--pad-l) + 22ch); height: var(--line); text-transform: uppercase; }
 .gs-gap { height: 26px; margin: 0 -1px; background: var(--stage); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); box-shadow: inset 0 6px 6px -6px oklch(0 0 0 / 0.12); }
 .gs-page-start { position: relative; height: var(--pad-t); }
 .gs-pnum { position: absolute; right: var(--pad-r); top: 48px; }
+.gs-page-rev { position: absolute; right: calc(var(--pad-r) + 7ch); top: 48px; font-size: 13px; color: var(--rev-color, var(--brand)); }
 .gs-sheet > .ProseMirror > .gs-break:last-child .gs-page-end { border-bottom: 1px solid var(--border); margin: 0 -1px; }
 
 .gs-editor p.is-editor-empty:first-child::before, .gs-editor .is-empty::before { content: attr(data-placeholder); position: absolute; color: oklch(0.7 0.01 260); pointer-events: none; height: 0; }
@@ -149,3 +150,21 @@
   .gs-cover, .gs-suggest { display: none !important; }
   .gs-sheet { border: 0; box-shadow: none; }
 }
+
+/* A4: 210 × 297 mm. Misma columna de texto (60 caracteres) y 59 líneas por página. */
+.gs-pages.paper-a4 { width: 794px; }
+.gs-sheet.paper-a4 { --sheet-w: 794px; --pad-r: 74px; --pad-b: 82px; }
+
+/* Multicámara (comedia de situación): diálogo a doble espacio, acción en mayúsculas y encabezados subrayados. */
+.format-multicam .gs-dialogue { line-height: calc(2 * var(--line)); }
+.format-multicam .gs-action { text-transform: uppercase; }
+.format-multicam .gs-sceneHeading { text-decoration: underline; text-underline-offset: 3px; }
+
+/* Diálogo simultáneo: dos columnas en las mismas filas. */
+.gs-dual-l.gs-character { margin-left: 9ch; width: 20ch; }
+.gs-dual-l.gs-parenthetical { margin-left: 4ch; width: 20ch; }
+.gs-dual-l.gs-dialogue { margin-left: 1ch; width: 27ch; }
+.gs-dual-r.gs-character { margin-left: 40ch; width: 20ch; }
+.gs-dual-r.gs-parenthetical { margin-left: 35ch; width: 20ch; }
+.gs-dual-r.gs-dialogue { margin-left: 32ch; width: 27ch; }
+.gs-dual-r.gs-character::before { content: "▸▸ a la vez"; position: absolute; right: calc(100% + 6px); top: 0; font-family: var(--app-sans); font-size: 9px; letter-spacing: 0.04em; text-transform: none; color: var(--brand); white-space: nowrap; }

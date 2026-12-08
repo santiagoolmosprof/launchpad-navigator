@@ -5,7 +5,7 @@ import { Fragment, Slice } from "@tiptap/pm/model";
 import type { EditorView } from "@tiptap/pm/view";
 import { readClip, stripClipMarker, writeClip } from "@/suite/clipboard";
 import { htmlToScriptBlocks, scriptBlocksToHtml, scriptBlocksToText, SCRIPT_TYPES, type ScriptLike } from "@/suite/bridges/script-html";
-import { paginateBlocks, paginateDocument, revisionChangedIds, sceneNumberMap } from "../lib/paginate";
+import { layoutOf, paginateBlocks, paginateDocument, revisionChangedIds, sceneNumberMap } from "../lib/paginate";
 import { patchDoc, updateDoc } from "../lib/store";
 import type { BlockType, ScreenplayDocument, ScriptBlock } from "../lib/types";
 import { cleanCharacterName, parseHeading, uid } from "../lib/utils";
@@ -74,11 +74,13 @@ type Suggest = { items: string[]; index: number; from: number; to: number; x: nu
 function syncBlocks(editor: Editor, doc: ScreenplayDocument): ScriptBlock[] {
   const prev = new Map(doc.blocks.map((b) => [b.id, b]));
   const rev = doc.activeRevisionId;
-  return readBlocks(editor.state.doc).map(({ id, type, text }) => {
+  return readBlocks(editor.state.doc).map(({ id, type, text, dual }) => {
     const t = UPPER.has(type) ? text.toUpperCase() : text;
     const old = prev.get(id);
-    if (old && old.type === type && old.text === t) return old;
-    return { ...(old ?? {}), id, type, text: t, changed: true, revision: rev };
+    if (old && old.type === type && old.text === t && !!old.dual === dual) return old;
+    const { dual: _d, ...rest } = old ?? ({} as Partial<ScriptBlock>);
+    void _d;
+    return { ...rest, id, type, text: t, ...(dual ? { dual: true } : {}), changed: true, revision: rev };
   });
 }
 
@@ -92,7 +94,14 @@ export function ScriptEditor({ doc, zoom, sceneNumbers, onEditor, onPages }: { d
   suggestRef.current = suggest;
 
   const opts = useMemo<PaginationOptions>(() => ({
-    paginate: (blocks) => (doc.pagesLocked ? paginateDocument({ ...doc, blocks }) : paginateBlocks(blocks)),
+    paginate: (blocks) => (doc.pagesLocked ? paginateDocument({ ...doc, blocks }) : paginateBlocks(blocks, layoutOf(doc))),
+    lines: layoutOf(doc).lines,
+    revision: (() => {
+      const r = doc.revisions.find((x) => x.id === doc.activeRevisionId);
+      if (!r || r.id === doc.revisions[0]?.id) return null;
+      return { name: r.name, date: new Date(r.date).toLocaleDateString("es-ES", { day: "2-digit", month: "2-digit", year: "2-digit" }) };
+    })(),
+    double: layoutOf(doc).double,
     sceneNumbers: sceneNumberMap(doc),
     changed: revisionChangedIds(doc),
     showSceneNumbers: sceneNumbers,
@@ -166,7 +175,7 @@ export function ScriptEditor({ doc, zoom, sceneNumbers, onEditor, onPages }: { d
     if (!switched) {
       // Si el texto coincide (solo cambiaron datos extra) no hace falta tocar el editor.
       const cur = readBlocks(editor.state.doc);
-      if (cur.length === doc.blocks.length && cur.every((b, i) => b.id === doc.blocks[i].id && b.type === doc.blocks[i].type && (UPPER.has(b.type) ? b.text.toUpperCase() : b.text) === doc.blocks[i].text)) { pushed.current = doc.blocks; return; }
+      if (cur.length === doc.blocks.length && cur.every((b, i) => b.id === doc.blocks[i].id && b.type === doc.blocks[i].type && b.dual === !!doc.blocks[i].dual && (UPPER.has(b.type) ? b.text.toUpperCase() : b.text) === doc.blocks[i].text)) { pushed.current = doc.blocks; return; }
     }
     clearTimeout(timer.current); timer.current = undefined;
     const sel = editor.state.selection.from;
@@ -242,9 +251,9 @@ export function ScriptEditor({ doc, zoom, sceneNumbers, onEditor, onPages }: { d
   });
 
   return (
-    <div className="gs-pages" style={{ zoom: zoom / 100 } as React.CSSProperties}>
+    <div className={`gs-pages paper-${doc.paper ?? "letter"}`} style={{ zoom: zoom / 100 } as React.CSSProperties}>
       <TitleBlock doc={doc} />
-      <div className={`gs-sheet format-${doc.format}`}><EditorContent editor={editor} /></div>
+      <div className={`gs-sheet format-${doc.format} paper-${doc.paper ?? "letter"}`} style={{ "--rev-color": revColor(doc) } as React.CSSProperties}><EditorContent editor={editor} /></div>
       {suggest && editor && (
         <ul className="gs-suggest" style={{ left: suggest.x, top: suggest.y + 4 }} role="listbox">
           {suggest.items.map((it, i) => (
@@ -255,6 +264,12 @@ export function ScriptEditor({ doc, zoom, sceneNumbers, onEditor, onPages }: { d
       )}
     </div>
   );
+}
+
+/** Color de las marcas de revisión: el de la revisión en curso (la blanca usa el color de la app). */
+function revColor(doc: ScreenplayDocument) {
+  const r = doc.revisions.find((x) => x.id === doc.activeRevisionId);
+  return !r || r.id === doc.revisions[0]?.id ? "var(--brand)" : `color-mix(in oklab, ${r.color} 80%, black)`;
 }
 
 /** Título y autor editables sobre la primera página (forman la portada del PDF). */

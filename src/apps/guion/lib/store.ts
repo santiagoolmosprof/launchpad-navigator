@@ -123,11 +123,30 @@ export function blankDocument(title = "Guion sin título", format: ScreenplayDoc
   };
 }
 
+/** Plantillas de televisión: drama de una hora (teaser y cuatro actos) y comedia multicámara (dos actos). */
+export function tvDocument(kind: "hour" | "multicam"): ScreenplayDocument {
+  const multicam = kind === "multicam";
+  const doc = blankDocument(multicam ? "Episodio sin título" : "Episodio sin título", multicam ? "multicam" : "film");
+  const b = (type: ScriptBlock["type"], text: string): ScriptBlock => ({ id: uid("b"), type, text });
+  const acts = multicam ? ["ACTO UNO", "ACTO DOS"] : ["TEASER", "ACTO UNO", "ACTO DOS", "ACTO TRES", "ACTO CUATRO"];
+  const blocks: ScriptBlock[] = [];
+  acts.forEach((act, i) => {
+    if (i > 0) blocks.push(b("pageBreak", ""));
+    blocks.push(b("section", act), b("sceneHeading", multicam ? `ESCENA ${String.fromCharCode(65 + i)}` : "INT. "), b("action", ""));
+    blocks.push(b("transition", i === acts.length - 1 ? "FIN DEL EPISODIO" : `FIN DEL ${act}`));
+  });
+  doc.blocks = blocks;
+  doc.revisions[0].baseline = structuredClone(blocks);
+  return doc;
+}
+
 export async function createDoc(kind?: string) {
   flush();
   const doc = kind === "sample" ? { ...createSampleDocument(), id: uid("guion") }
     : kind === "theatre" ? blankDocument("Obra sin título", "theatre")
     : kind === "audio" ? blankDocument("Pieza de audio sin título", "audio")
+    : kind === "tv-hour" ? tvDocument("hour")
+    : kind === "multicam" ? tvDocument("multicam")
     : blankDocument();
   await put(doc);
   localStorage.setItem("guion:active", doc.id);

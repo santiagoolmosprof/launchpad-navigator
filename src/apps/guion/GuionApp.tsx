@@ -6,7 +6,8 @@ import { toast, Toaster } from "sonner";
 import { ActionButton, AppFrame, AppHeader, ModeSwitch, StatusBar, ToolButton, ToolGroup, Toolbar, ZoomControl } from "@/suite/shell/AppShell";
 import { Library } from "@/suite/shell/Library";
 import { mod, type MenuDef } from "@/suite/shell/menu";
-import { KEY_ELEMENTS, setElement } from "./editor/schema";
+import { KEY_ELEMENTS, setElement, toggleDual } from "./editor/schema";
+import { FindReplace, type FindScope } from "@/suite/shell/FindReplace";
 import { exportFDX, exportFountain, exportScreenplayPDF, importScript } from "./lib/io";
 import { addImportedDoc, createDoc, createSnapshot, deleteDoc, duplicateDoc, elementLabel, flush, loadLibrary, openDoc, patchDoc, recordActivity, renameDoc, SCRIPT_ELEMENTS, useGuion, useScenes } from "./lib/store";
 import type { BlockType, ScreenplayDocument } from "./lib/types";
@@ -27,6 +28,8 @@ const SUBVIEWS: Record<Mode, { id: string; label: string }[]> = {
 };
 const TEMPLATES = [
   { id: "film", name: "Largometraje o corto", description: "Formato cinematográfico estándar con encabezados, acción y diálogo.", tag: "Cine" },
+  { id: "tv-hour", name: "Serie de una hora", description: "Drama de televisión con teaser y cuatro actos.", tag: "TV" },
+  { id: "multicam", name: "Comedia multicámara", description: "Sitcom en dos actos: diálogo a doble espacio y acción en mayúsculas.", tag: "TV" },
   { id: "theatre", name: "Obra de teatro", description: "Actos y escenas con acotaciones y diálogo.", tag: "Teatro" },
   { id: "audio", name: "Audio o pódcast", description: "Elementos de sonido y música para ficción sonora.", tag: "Audio" },
   { id: "sample", name: "Ejemplo: La última luz", description: "Un guion completo con tarjetas, planos y plan de rodaje para explorar.", tag: "Ejemplo" },
@@ -48,6 +51,7 @@ export default function GuionApp() {
   const [editor, setEditor] = useState<Editor | null>(null);
   const [pages, setPages] = useState(1);
   const [naming, setNaming] = useState(false);
+  const [find, setFind] = useState(false);
   const [, force] = useState(0);
   const importRef = useRef<HTMLInputElement>(null);
 
@@ -72,6 +76,14 @@ export default function GuionApp() {
     return () => { flush(); window.removeEventListener("pagehide", flush); document.removeEventListener("visibilitychange", hide); };
   }, []);
   useEffect(() => { if (loaded && !doc) setLibrary(true); }, [loaded, doc]);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const k = e.key.toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (k === "f" || k === "h")) { e.preventDefault(); setUIState((u) => ({ ...u, mode: "write", sub: { ...u.sub, write: "script" } })); setFind(true); }
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, []);
   // La barra de herramientas refleja el elemento del cursor.
   useEffect(() => {
     if (!editor) return;
@@ -120,7 +132,9 @@ export default function GuionApp() {
 
   const currentEl = (editor?.state.selection.$from.parent.attrs.el as BlockType | undefined) ?? "action";
   const setEl = (el: BlockType) => { if (editor) { setElement(editor.state, editor.view.dispatch, el); editor.commands.focus(); } };
-  const menus = useMenus({ doc, editor, ui, setWrite, go, newDoc, importDoc: () => importRef.current?.click(), openLibrary: () => setLibrary(true), saveVersion: () => setNaming(true), setEl, currentEl, sendToFolio: () => void sendToFolio() });
+  const dual = () => { if (!editor) return; const msg = toggleDual(editor.state, editor.view.dispatch); if (msg) toast.info(msg); editor.commands.focus(); };
+  const openFind = () => { go("write", "script"); setFind(true); };
+  const menus = useMenus({ doc, editor, ui, setWrite, go, newDoc, dual, openFind, importDoc: () => importRef.current?.click(), openLibrary: () => setLibrary(true), saveVersion: () => setNaming(true), setEl, currentEl, sendToFolio: () => void sendToFolio() });
 
   const items = useMemo(() => index.map((e) => ({ id: e.id, title: e.title, updatedAt: e.updatedAt, preview: e.preview, meta: e.meta })), [index]);
 
@@ -184,6 +198,7 @@ export default function GuionApp() {
         </Toolbar>
 
         {ui.mode === "write" && sub === "script" && <WriteView ui={ui.write} setUI={setWrite} editor={editor} setEditor={setEditor} onPages={onPages} />}
+        {find && ui.mode === "write" && sub === "script" && <FindReplace editor={editor} onClose={() => { setFind(false); editor?.commands.focus(); }} scopes={findScopes(editor)} />}
         {ui.mode === "write" && sub === "av" && <AVView />}
         {ui.mode === "plan" && sub === "board" && <BoardView onOpenScene={openScene} />}
         {ui.mode === "plan" && sub === "outline" && <OutlineView onOpenScene={openScene} />}
@@ -222,8 +237,32 @@ function GuionStatus({ doc, pages, el, zoom, setZoom }: { doc: ScreenplayDocumen
 type MenuArgs = {
   doc: ScreenplayDocument | null; editor: Editor | null; ui: ReturnType<typeof loadUI>; setWrite: (p: Partial<WriteUI>) => void;
   go: (m: Mode, sub?: string) => void; newDoc: (k?: string) => void; importDoc: () => void; openLibrary: () => void; saveVersion: () => void;
-  setEl: (el: BlockType) => void; currentEl: BlockType; sendToFolio: () => void;
+  setEl: (el: BlockType) => void; currentEl: BlockType; sendToFolio: () => void; dual: () => void; openFind: () => void;
 };
+
+/** Ámbitos del buscador: por tipo de elemento y por personaje (sus diálogos). */
+function findScopes(editor: Editor | null): FindScope[] {
+  const el = (types: string[]) => (n: { attrs: Record<string, unknown> }) => types.includes(String(n.attrs.el));
+  const scopes: FindScope[] = [
+    { id: "dialogue", label: "Solo diálogos", test: el(["dialogue", "parenthetical"]) },
+    { id: "action", label: "Solo acción", test: el(["action"]) },
+    { id: "sceneHeading", label: "Solo encabezados", test: el(["sceneHeading"]) },
+    { id: "character", label: "Solo nombres de personaje", test: el(["character"]) },
+  ];
+  if (!editor) return scopes;
+  // Diálogos de un personaje concreto: se precalcula a qué intervención pertenece cada párrafo.
+  const owner = new Map<unknown, string>();
+  const names = new Set<string>();
+  let who = "";
+  editor.state.doc.forEach((n) => {
+    const t = String(n.attrs.el);
+    if (t === "character") { who = n.textContent.replace(/\(.*?\)/g, "").replace(/\^$/, "").trim().toUpperCase(); if (who) names.add(who); }
+    else if (t !== "dialogue" && t !== "parenthetical") who = "";
+    else if (who) owner.set(n.attrs.id, who);
+  });
+  for (const name of [...names].sort()) scopes.push({ id: `who:${name}`, label: `Diálogos de ${name}`, test: (n) => owner.get(n.attrs.id) === name });
+  return scopes;
+}
 
 function useMenus(a: MenuArgs): MenuDef[] {
   const d = a.doc;
@@ -240,6 +279,7 @@ function useMenus(a: MenuArgs): MenuDef[] {
         { label: "PDF", run: () => d && void exportScreenplayPDF(d) },
         { label: "PDF sin portada", run: () => d && void exportScreenplayPDF(d, { titlePage: false }) },
         { label: "PDF de páginas cambiadas", run: () => d && void exportScreenplayPDF(d, { changedOnly: true }) },
+        { label: "PDF con páginas revisadas en color", run: () => d && void exportScreenplayPDF(d, { tint: true }) },
         "-",
         { label: "Fountain (.fountain)", run: () => d && exportFountain(d) },
         { label: "Final Draft (.fdx)", run: () => d && exportFDX(d) },
@@ -254,9 +294,20 @@ function useMenus(a: MenuArgs): MenuDef[] {
       { label: "Rehacer", sc: `${mod}Shift+Z`, run: () => a.editor?.chain().focus().redo().run(), disabled: !a.editor?.can().redo() },
       "-",
       { label: "Seleccionar todo", sc: `${mod}A`, run: () => a.editor?.chain().focus().selectAll().run() },
+      { label: "Buscar y reemplazar…", sc: `${mod}F`, run: a.openFind, disabled: !d },
       { label: "Renombrar personaje…", run: () => a.go("plan", "characters") },
     ] },
-    { title: "Elemento", items: SCRIPT_ELEMENTS.map((e) => ({ label: e.label, checked: a.currentEl === e.type, sc: e.key ? `${mod}Alt+${KEY_ELEMENTS.indexOf(e.type) + 1}` : undefined, run: () => { a.go("write", "script"); setTimeout(() => a.setEl(e.type)); }, disabled: !a.editor })) },
+    { title: "Elemento", items: [
+      ...SCRIPT_ELEMENTS.map((e) => ({ label: e.label, checked: a.currentEl === e.type, sc: e.key ? `${mod}Alt+${KEY_ELEMENTS.indexOf(e.type) + 1}` : undefined, run: () => { a.go("write", "script"); setTimeout(() => a.setEl(e.type)); }, disabled: !a.editor })),
+      "-",
+      { label: "Diálogo simultáneo", sc: `${mod}Shift+D`, run: a.dual, disabled: !a.editor },
+    ] },
+    { title: "Formato", items: [
+      ...([["film", "Cine (estándar)"], ["multicam", "Comedia multicámara"], ["theatre", "Teatro"], ["audio", "Audio o pódcast"]] as const).map(([f, label]) => ({ label, checked: d?.format === f, run: () => patchDoc({ format: f }), disabled: !d })),
+      "-",
+      { label: "Papel carta (EE. UU.)", checked: (d?.paper ?? "letter") === "letter", run: () => patchDoc({ paper: "letter" }), disabled: !d },
+      { label: "Papel A4", checked: d?.paper === "a4", run: () => patchDoc({ paper: "a4" }), disabled: !d },
+    ] },
     { title: "Ver", items: [
       { label: "Escribir", checked: a.ui.mode === "write", run: () => a.go("write") },
       { label: "Planificar", checked: a.ui.mode === "plan", run: () => a.go("plan") },

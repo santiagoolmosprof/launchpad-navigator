@@ -9,7 +9,7 @@ import { Library } from "@/suite/shell/Library";
 import { mod, type MenuDef } from "@/suite/shell/menu";
 import { FolioToolbar } from "./components/FolioToolbar";
 import { extractHeadings } from "./components/OutlineSidebar";
-import { FindReplaceBar } from "./components/FindReplaceBar";
+import { FindReplace } from "@/suite/shell/FindReplace";
 import { createFolioExtensions } from "./lib/editor-extensions";
 import { readClip } from "@/suite/clipboard";
 import { scriptBlocksToHtml, type ScriptLike } from "@/suite/bridges/script-html";
@@ -251,7 +251,7 @@ export default function FolioApp() {
             )}
           </main>
         </div>
-        {find && <FindReplaceBar editor={editor} onClose={() => setFind(false)} />}
+        {find && <FindReplace editor={editor} onClose={() => setFind(false)} />}
         {!focus && (
           <StatusBar right={<ZoomControl value={zoom} onChange={setZoom} max={180} />}>
             <strong>{words} {words === 1 ? "palabra" : "palabras"}</strong>

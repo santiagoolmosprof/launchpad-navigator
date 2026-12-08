@@ -4,7 +4,7 @@ import type {
   ScreenplayDocument,
   ScriptBlock,
 } from "./types";
-import { paginateBlocks, paginateDocument, sceneNumberMap, wrapBlock } from './paginate';
+import { layoutOf, lineBlockIds, paginateBlocks, paginateDocument, sceneNumberMap, wrapBlock, type Layout } from './paginate';
 
 export const CARD_COLORS: Record<string, string> = {
   ochre: "#d5a54a",
@@ -72,9 +72,9 @@ export function blockLines(block: ScriptBlock) {
   return wrapBlock(block).length;
 }
 
-export function blockPageMap(blocks: ScriptBlock[]) {
+export function blockPageMap(blocks: ScriptBlock[], layout?: Layout) {
   const pages = new Map<string, number>();
-  paginateBlocks(blocks).forEach((page, index) => page.lines.forEach(line => { if (!pages.has(line.blockId)) pages.set(line.blockId, index + 1); }));
+  paginateBlocks(blocks, layout).forEach((page, index) => page.lines.forEach(line => lineBlockIds(line).forEach(id => { if (!pages.has(id)) pages.set(id, index + 1); })));
   return pages;
 }
 
@@ -92,10 +92,11 @@ export function lockedSceneNumber(index: number, originalCount: number) {
 }
 
 export function deriveScenes(doc: ScreenplayDocument): Scene[] {
-  const pages = blockPageMap(doc.blocks);
+  const layout = layoutOf(doc);
+  const pages = blockPageMap(doc.blocks, layout);
   const numbers = sceneNumberMap(doc);
   const labels = new Map<string, string>();
-  paginateDocument(doc).forEach(page => page.lines.forEach(line => { if (!labels.has(line.blockId)) labels.set(line.blockId, page.label); }));
+  paginateDocument(doc).forEach(page => page.lines.forEach(line => lineBlockIds(line).forEach(id => { if (!labels.has(id)) labels.set(id, page.label); })));
   const headings = doc.blocks.filter((b) => b.type === "sceneHeading");
   let currentAct = "ACTO I";
 
@@ -106,7 +107,7 @@ export function deriveScenes(doc: ScreenplayDocument): Scene[] {
     if (heading.act) currentAct = heading.act;
     const page = pages.get(heading.id) ?? 1;
     const lines = blocks.reduce((sum, block) => sum + blockLines(block) + (['sceneHeading', 'action', 'character', 'transition'].includes(block.type) ? 1 : 0), 0);
-    const eighths = Math.max(1, Math.ceil((lines / 55) * 8));
+    const eighths = Math.max(1, Math.ceil((lines / layout.lines) * 8));
     const characters = Array.from(
       new Set(
         blocks

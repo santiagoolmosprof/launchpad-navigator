@@ -1,4 +1,4 @@
-import { PAGE_LINES, paginateDocument, sceneNumberMap } from "./paginate";
+import { DUAL_INDENT, layoutOf, paginateDocument, revisionChangedIds, sceneNumberMap, type PageLine } from "./paginate";
 import { blankDocument } from "./store";
 import type { BlockType, ScreenplayDocument, ScriptBlock } from "./types";
 import { downloadText, uid } from "./utils";
@@ -7,54 +7,86 @@ const slug = (t: string) => (t || "guion").toLowerCase().normalize("NFD").replac
 const UPPER = new Set<BlockType>(["sceneHeading", "character", "transition", "shot"]);
 
 /**
- * PDF del guion con la misma paginación que el editor: Letter, Courier 12 pt, 55 líneas por
- * página, números de página, de escena, (MORE)/(CONT'D) y asteriscos de revisión.
+ * PDF del guion con la misma paginación que el editor: Letter o A4, Courier 12 pt, números de
+ * página y de escena, (MORE)/(CONT'D), diálogo simultáneo en dos columnas y marcas de revisión.
+ * Las páginas revisadas llevan en la cabecera el nombre y la fecha de la revisión y, si se pide,
+ * se tiñen con su color (como el papel de color de las revisiones de rodaje).
  */
-export async function exportScreenplayPDF(doc: ScreenplayDocument, { changedOnly = false, titlePage = true } = {}) {
-  const { jsPDF } = await import("jspdf");
-  const pdf = new jsPDF({ unit: "pt", format: "letter" });
+export async function exportScreenplayPDF(doc: ScreenplayDocument, { changedOnly = false, titlePage = true, tint = false } = {}) {
+  const { jsPDF, GState } = await import("jspdf");
+  const a4 = doc.paper === "a4";
+  const pdf = new jsPDF({ unit: "pt", format: a4 ? "a4" : "letter" });
   const IN = 72;
   const LINE = 12;
+  const W = pdf.internal.pageSize.getWidth();
+  const H = pdf.internal.pageSize.getHeight();
+  const RIGHT = 7.5 * IN;
+  const layout = layoutOf(doc);
+  const multicam = doc.format === "multicam";
   const pages = paginateDocument(doc);
   const scenes = sceneNumberMap(doc);
   const byId = new Map(doc.blocks.map((b) => [b.id, b]));
-  const changed = new Set(doc.blocks.filter((b) => b.changed).map((b) => b.id));
+  const changed = revisionChangedIds(doc);
+  const rev = doc.revisions.find((r) => r.id === doc.activeRevisionId);
+  const isFirstRound = !rev || rev.id === doc.revisions[0]?.id;
+  const revDate = rev ? new Date(rev.date).toLocaleDateString("es-ES", { day: "2-digit", month: "2-digit", year: "2-digit" }) : "";
   let first = true;
   const newPage = () => { if (!first) pdf.addPage(); first = false; pdf.setFont("courier", "normal"); pdf.setFontSize(12); pdf.setTextColor(0); };
 
   if (titlePage && !changedOnly && doc.title.trim()) {
     newPage();
     pdf.setFont("courier", "bold");
-    pdf.text(doc.title.toUpperCase(), 4.25 * IN, 3.6 * IN, { align: "center" });
+    pdf.text(doc.title.toUpperCase(), W / 2, 3.6 * IN, { align: "center" });
     pdf.setFont("courier", "normal");
-    if (doc.author.trim()) { pdf.text("Escrito por", 4.25 * IN, 4.1 * IN, { align: "center" }); pdf.text(doc.author, 4.25 * IN, 4.4 * IN, { align: "center" }); }
-    const rev = doc.revisions.find((r) => r.id === doc.activeRevisionId);
+    if (doc.author.trim()) { pdf.text("Escrito por", W / 2, 4.1 * IN, { align: "center" }); pdf.text(doc.author, W / 2, 4.4 * IN, { align: "center" }); }
     pdf.setFontSize(10);
-    pdf.text(`${rev ? `Revisión ${rev.name} · ` : ""}${new Date().toLocaleDateString("es-ES")}`, 1.5 * IN, 10 * IN);
+    pdf.text(`${rev && !isFirstRound ? `Revisión ${rev.name} (${revDate}) · ` : ""}${new Date().toLocaleDateString("es-ES")}`, 1.5 * IN, H - 1 * IN);
   }
+
+  const draw = (l: PageLine, y: number) => {
+    if (!l.text) return;
+    const b = byId.get(l.blockId);
+    const upper = UPPER.has(l.type) || (multicam && l.type === "action");
+    const text = upper ? l.text.toUpperCase() : l.text;
+    pdf.setFont("courier", l.type === "sceneHeading" ? "bold" : l.type === "lyrics" || l.type === "sound" || l.type === "music" ? "italic" : "normal");
+    if (l.col) {
+      const ind = DUAL_INDENT[l.col][l.type] ?? 0;
+      pdf.text(text, 1.5 * IN + ind * 7.2, y);
+    } else if (l.type === "transition") pdf.text(text, RIGHT, y, { align: "right" });
+    else if (l.type === "centered") pdf.text(text, 4.5 * IN, y, { align: "center" });
+    else {
+      const x = l.type === "character" ? 3.7 : l.type === "parenthetical" ? 3.1 : l.type === "dialogue" ? 2.5 : 1.5;
+      pdf.text(text, x * IN, y);
+      if (multicam && l.type === "sceneHeading") pdf.line(x * IN, y + 2, x * IN + pdf.getTextWidth(text), y + 2);
+    }
+    pdf.setFont("courier", "normal");
+    if (l.type === "sceneHeading" && l.first) {
+      const n = scenes.get(l.blockId);
+      if (n) { pdf.text(n, 1.4 * IN - pdf.getTextWidth(n) - 6, y); pdf.text(n, RIGHT + 0.1 * IN, y); }
+    }
+    if (b && changed.has(b.id) && l.first) pdf.text("*", RIGHT + 0.45 * IN, y);
+  };
 
   pages.forEach((page, pi) => {
     if (changedOnly && !page.changed) return;
     newPage();
-    if (pi > 0 || changedOnly) pdf.text(`${page.label}.`, 7.5 * IN, 0.5 * IN + 9, { align: "right" });
-    page.lines.slice(0, PAGE_LINES + 1).forEach((l, i) => {
-      if (!l.text) return;
+    const revised = page.changed && rev && !isFirstRound;
+    if (revised && tint) {
+      pdf.setFillColor(rev.color);
+      pdf.setGState(new GState({ opacity: 0.35 }));
+      pdf.rect(0, 0, W, H, "F");
+      pdf.setGState(new GState({ opacity: 1 }));
+    }
+    if (revised) {
+      pdf.setFontSize(10);
+      pdf.text(`Rev. ${rev.name} (${revDate})`, RIGHT - 0.6 * IN, 0.5 * IN + 9, { align: "right" });
+      pdf.setFontSize(12);
+    }
+    if (pi > 0 || changedOnly) pdf.text(`${page.label}.`, RIGHT, 0.5 * IN + 9, { align: "right" });
+    page.lines.slice(0, layout.lines + 1).forEach((l, i) => {
       const y = 1 * IN + i * LINE + 9;
-      const b = byId.get(l.blockId);
-      const text = UPPER.has(l.type) ? l.text.toUpperCase() : l.text;
-      pdf.setFont("courier", l.type === "sceneHeading" ? "bold" : l.type === "lyrics" || l.type === "sound" || l.type === "music" ? "italic" : "normal");
-      if (l.type === "transition") pdf.text(text, 7.5 * IN, y, { align: "right" });
-      else if (l.type === "centered") pdf.text(text, 4.5 * IN, y, { align: "center" });
-      else {
-        const x = l.type === "character" ? 3.7 : l.type === "parenthetical" ? 3.1 : l.type === "dialogue" ? 2.5 : 1.5;
-        pdf.text(text, x * IN, y);
-      }
-      pdf.setFont("courier", "normal");
-      if (l.type === "sceneHeading" && l.first) {
-        const n = scenes.get(l.blockId);
-        if (n) { pdf.text(n, 1.4 * IN - pdf.getTextWidth(n) - 6, y); pdf.text(n, 7.6 * IN, y); }
-      }
-      if (b && changed.has(b.id) && l.first) pdf.text("*", 7.95 * IN, y);
+      draw(l, y);
+      if (l.right) draw(l.right, y);
     });
   });
   if (first) newPage();
@@ -73,7 +105,7 @@ export function toFountain(doc: ScreenplayDocument) {
     const t = b.text;
     switch (b.type) {
       case "sceneHeading": out.push(/^(INT|EXT|EST|I\/E)[.\s]/i.test(t) ? t.toUpperCase() : `.${t.toUpperCase()}`); break;
-      case "character": out.push(/[a-záéíóúñ]/.test(t) ? `@${t}` : t.toUpperCase()); break;
+      case "character": out.push((/[a-záéíóúñ]/.test(t) ? `@${t}` : t.toUpperCase()) + (b.dual ? " ^" : "")); break;
       case "transition": out.push(/ (A|TO):$/i.test(t) ? t.toUpperCase() : `> ${t.toUpperCase()}`); break;
       case "centered": out.push(`> ${t} <`); break;
       case "section": out.push(`# ${t}`); break;
@@ -129,6 +161,8 @@ export function parseFountain(src: string): { title: string; author: string; blo
     if (/^!/.test(line)) { push("action", line.slice(1)); continue; }
     if (prevBlank && nextLine && (/^@/.test(line) || (/^[A-ZÁÉÍÓÚÑ0-9 .'-]+(\s*\(.*\))?\s*\^?$/.test(line) && /[A-ZÁÉÍÓÚÑ]/.test(line)))) {
       push("character", line.replace(/^@/, "").replace(/\s*\^$/, ""));
+      // «NOMBRE ^»: diálogo simultáneo con la intervención anterior.
+      if (/\^$/.test(line) && blocks.slice(0, -1).some((b) => b.type === "character")) blocks[blocks.length - 1].dual = true;
       inDialogue = true;
       continue;
     }
@@ -144,14 +178,37 @@ export function parseFountain(src: string): { title: string; author: string; blo
 const FDX_TYPES: [BlockType, string][] = [["sceneHeading", "Scene Heading"], ["action", "Action"], ["character", "Character"], ["parenthetical", "Parenthetical"], ["dialogue", "Dialogue"], ["transition", "Transition"], ["shot", "Shot"], ["centered", "General"], ["lyrics", "Lyrics"], ["section", "New Act"], ["note", "General"], ["sound", "Action"], ["music", "Action"], ["synopsis", "General"]];
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-export function exportFDX(doc: ScreenplayDocument) {
+
+export function toFDX(doc: ScreenplayDocument) {
   const map = new Map(FDX_TYPES);
-  const paras = doc.blocks.filter((b) => b.type !== "pageBreak").map((b) => {
+  const para = (b: ScriptBlock, pad = "    ") => {
     const align = b.type === "centered" ? ' Alignment="Center"' : "";
-    return `    <Paragraph Type="${map.get(b.type) ?? "Action"}"${align}>\n      <Text>${esc(b.text)}</Text>\n    </Paragraph>`;
-  }).join("\n");
-  const xml = `<?xml version="1.0" encoding="UTF-8" standalone="no" ?>\n<FinalDraft DocumentType="Script" Template="No" Version="5">\n  <Content>\n${paras}\n  </Content>\n  <TitlePage>\n    <Content>\n      <Paragraph Alignment="Center"><Text>${esc(doc.title)}</Text></Paragraph>\n      <Paragraph Alignment="Center"><Text>${esc(doc.author)}</Text></Paragraph>\n    </Content>\n  </TitlePage>\n</FinalDraft>\n`;
-  downloadText(`${slug(doc.title)}.fdx`, xml, "application/xml;charset=utf-8");
+    return `${pad}<Paragraph Type="${map.get(b.type) ?? "Action"}"${align}>\n${pad}  <Text>${esc(b.text)}</Text>\n${pad}</Paragraph>`;
+  };
+  const blocks = doc.blocks.filter((b) => b.type !== "pageBreak");
+  const out: string[] = [];
+  for (let i = 0; i < blocks.length; i++) {
+    const b = blocks[i];
+    // Diálogo simultáneo: las dos intervenciones van juntas dentro de <DualDialogue>.
+    const end = (from: number) => { let k = from + 1; while (k < blocks.length && (blocks[k].type === "dialogue" || blocks[k].type === "parenthetical")) k++; return k; };
+    if (b.type === "character") {
+      const e1 = end(i);
+      if (blocks[e1]?.type === "character" && blocks[e1].dual) {
+        const e2 = end(e1);
+        const inner = blocks.slice(i, e2).map((x) => para(x, "        ")).join("\n");
+        out.push(`    <Paragraph>\n      <DualDialogue>\n${inner}\n      </DualDialogue>\n    </Paragraph>`);
+        i = e2 - 1;
+        continue;
+      }
+    }
+    out.push(para(b));
+  }
+  const paras = out.join("\n");
+  return `<?xml version="1.0" encoding="UTF-8" standalone="no" ?>\n<FinalDraft DocumentType="Script" Template="No" Version="5">\n  <Content>\n${paras}\n  </Content>\n  <TitlePage>\n    <Content>\n      <Paragraph Alignment="Center"><Text>${esc(doc.title)}</Text></Paragraph>\n      <Paragraph Alignment="Center"><Text>${esc(doc.author)}</Text></Paragraph>\n    </Content>\n  </TitlePage>\n</FinalDraft>\n`;
+}
+
+export function exportFDX(doc: ScreenplayDocument) {
+  downloadText(`${slug(doc.title)}.fdx`, toFDX(doc), "application/xml;charset=utf-8");
 }
 
 export function parseFDX(xml: string): { title: string; author: string; blocks: ScriptBlock[] } {
@@ -160,11 +217,22 @@ export function parseFDX(xml: string): { title: string; author: string; blocks: 
   const rev = new Map<string, BlockType>(FDX_TYPES.filter(([t]) => !["note", "sound", "music", "synopsis", "centered"].includes(t)).map(([t, f]) => [f, t]));
   rev.set("General", "action");
   const content = dom.querySelector("FinalDraft > Content");
-  const blocks: ScriptBlock[] = Array.from(content?.querySelectorAll(":scope > Paragraph") ?? []).map((p) => {
-    const text = Array.from(p.querySelectorAll("Text")).map((t) => t.textContent ?? "").join("");
+  const read = (p: Element): ScriptBlock => {
+    const text = Array.from(p.querySelectorAll(":scope > Text")).map((t) => t.textContent ?? "").join("");
     const type = rev.get(p.getAttribute("Type") ?? "") ?? (p.getAttribute("Alignment") === "Center" ? "centered" : "action");
     return { id: uid("b"), type, text };
-  });
+  };
+  const blocks: ScriptBlock[] = [];
+  for (const p of Array.from(content?.querySelectorAll(":scope > Paragraph") ?? [])) {
+    const dd = p.querySelector(":scope > DualDialogue");
+    if (!dd) { blocks.push(read(p)); continue; }
+    let chars = 0;
+    for (const q of Array.from(dd.querySelectorAll(":scope > Paragraph"))) {
+      const b = read(q);
+      if (b.type === "character" && ++chars === 2) b.dual = true;
+      blocks.push(b);
+    }
+  }
   const tp = Array.from(dom.querySelectorAll("TitlePage Paragraph")).map((p) => p.textContent?.trim() ?? "").filter(Boolean);
   return { title: tp[0] ?? "", author: tp[1] ?? "", blocks };
 }

@@ -183,3 +183,14 @@
   .st-app { height: auto; display: block; overflow: visible; }
   .no-print { display: none !important; }
 }
+
+/* Buscar y reemplazar (común) */
+.st-find { position: fixed; right: 16px; top: 112px; z-index: 30; width: 330px; padding: 10px 12px 12px; background: var(--card); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 12px 32px oklch(0 0 0 / 0.14); display: flex; flex-direction: column; gap: 8px; font-size: 12px; }
+.st-find-head { display: flex; align-items: center; justify-content: space-between; font-weight: 600; }
+.st-find-row { display: flex; align-items: center; gap: 4px; }
+.st-find-row .st-input { flex: 1; height: 28px; min-width: 0; }
+.st-find-count { width: 44px; text-align: center; font-family: var(--font-mono, monospace); font-size: 11px; color: var(--muted-foreground); }
+.st-find-opts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; color: var(--muted-foreground); }
+.st-find-opts label { display: inline-flex; align-items: center; gap: 4px; }
+.st-find-opts .st-select { height: 26px; margin-left: auto; }
+.st-find-actions { display: flex; justify-content: flex-end; gap: 6px; }

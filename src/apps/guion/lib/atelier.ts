@@ -21,6 +21,7 @@ function cleanBlocks(v: unknown): ScriptBlock[] {
     id: typeof b.id === "string" && b.id ? b.id.slice(0, 80) : uid("b"),
     type: (SCRIPT_TYPES.has(String(b.type)) ? b.type : "action") as BlockType,
     text: str(b.text),
+    dual: b.dual === true && b.type === "character" ? true : undefined,
   }));
 }
 
@@ -44,11 +45,12 @@ export function guionFromAtelier(f: AtelierFile): ScreenplayDocument {
   const base = blankDocument(f.title);
   const storyboards: ScreenplayDocument["storyboards"] = {};
   if (isObj(p.storyboards)) for (const [k, s] of Object.entries(p.storyboards)) if (isObj(s)) storyboards[k] = { shotId: str(s.shotId), caption: str(s.caption), image: safeImage(s.image) };
-  const format = ["film", "theatre", "audio"].includes(String(p.format)) ? (p.format as ScreenplayDocument["format"]) : "film";
+  const format = ["film", "theatre", "audio", "multicam"].includes(String(p.format)) ? (p.format as ScreenplayDocument["format"]) : "film";
   return {
     ...base,
     ...(p as Partial<ScreenplayDocument>),
     id: f.id, title: f.title || base.title, author: str(p.author, 300), format,
+    paper: p.paper === "a4" ? "a4" : "letter",
     createdAt: f.createdAt, updatedAt: f.updatedAt, version: 1,
     blocks,
     characters: cleanProfiles(p.characters),

@@ -5,7 +5,7 @@ import { Placeholder, UndoRedo } from "@tiptap/extensions";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import { PAGE_LINES, type ScriptPage } from "../lib/paginate";
+import { DUAL_INDENT, lineBlockIds, speechEnd, speechRows, type ScriptPage } from "../lib/paginate";
 import type { BlockType, ScriptBlock } from "../lib/types";
 import { uid } from "../lib/utils";
 
@@ -40,6 +40,8 @@ export const ScriptBlockNode = Node.create({
     return {
       id: { default: null, parseHTML: (el) => el.getAttribute("data-id"), renderHTML: (a) => (a.id ? { "data-id": a.id } : {}) },
       el: { default: "action", parseHTML: (el) => el.getAttribute("data-el") ?? "action", renderHTML: (a) => ({ "data-el": a.el, class: `gs-el gs-${a.el}` }) },
+      // Personaje que habla a la vez que el anterior (diálogo simultáneo).
+      dual: { default: false, keepOnSplit: false, parseHTML: (el) => el.getAttribute("data-dual") === "1", renderHTML: (a) => (a.dual ? { "data-dual": "1" } : {}) },
     };
   },
   parseHTML: () => [{ tag: "p[data-el]" }, { tag: "p" }],
@@ -52,15 +54,15 @@ export function blocksToContent(blocks: ScriptBlock[]) {
   return {
     type: "doc",
     content: (blocks.length ? blocks : [{ id: uid("b"), type: "action" as BlockType, text: "" }]).map((b) => ({
-      type: "scriptBlock", attrs: { id: b.id, el: b.type }, content: b.text ? [{ type: "text", text: b.text }] : [],
+      type: "scriptBlock", attrs: { id: b.id, el: b.type, dual: !!b.dual }, content: b.text ? [{ type: "text", text: b.text }] : [],
     })),
   };
 }
 
-export type PMBlock = { id: string; type: BlockType; text: string; pos: number; size: number };
+export type PMBlock = { id: string; type: BlockType; text: string; dual: boolean; pos: number; size: number };
 export function readBlocks(doc: PMNode): PMBlock[] {
   const out: PMBlock[] = [];
-  doc.forEach((n, pos) => out.push({ id: n.attrs.id as string, type: n.attrs.el as BlockType, text: n.textContent, pos, size: n.nodeSize }));
+  doc.forEach((n, pos) => out.push({ id: n.attrs.id as string, type: n.attrs.el as BlockType, text: n.textContent, dual: !!n.attrs.dual, pos, size: n.nodeSize }));
   return out;
 }
 
@@ -93,6 +95,7 @@ export const ScriptKeys = Extension.create({
   name: "scriptKeys",
   addKeyboardShortcuts() {
     const shortcuts: Record<string, () => boolean> = {
+      "Mod-Shift-d": () => { toggleDual(this.editor.state, this.editor.view.dispatch); return true; },
       Enter: () => {
         const { state, view } = this.editor;
         const { $from } = state.selection;
@@ -159,20 +162,27 @@ export type PaginationOptions = {
   changed: Set<string>;
   showSceneNumbers: boolean;
   showPages: boolean;
+  /** Líneas por página (55 en Letter, 59 en A4) y diálogo a doble espacio (multicámara). */
+  lines: number;
+  double: boolean;
+  /** Revisión en curso (a partir de la segunda): sus páginas cambiadas llevan su nombre. */
+  revision?: { name: string; date: string } | null;
 };
 export const paginationKey = new PluginKey<{ deco: DecorationSet; pages: ScriptPage[] }>("guion-pagination");
 const HIDDEN = new Set<BlockType>(["section", "synopsis", "note", "pageBreak"]);
 
 function el(tag: string, cls: string, text?: string) { const e = document.createElement(tag); e.className = cls; if (text) e.textContent = text; return e; }
 
-function breakWidget(endFill: number, label: string | null, more: boolean, contd: string | null, inline: boolean) {
+function breakWidget(endFill: number, label: string | null, more: boolean, contd: string | null, inline: boolean, rev: string | null = null) {
   const root = el(inline ? "span" : "div", `gs-break${inline ? " is-inline" : ""}`);
   root.contentEditable = "false";
   if (more) root.appendChild(el("span", "gs-more", "(MORE)"));
   const end = el("span", "gs-page-end"); end.style.height = `calc(${endFill} * var(--line) + var(--pad-b))`; root.appendChild(end);
   if (label !== null) {
     root.appendChild(el("span", "gs-gap"));
-    const start = el("span", "gs-page-start"); start.appendChild(el("span", "gs-pnum", `${label}.`)); root.appendChild(start);
+    const start = el("span", "gs-page-start");
+    if (rev) start.appendChild(el("span", "gs-page-rev", rev));
+    start.appendChild(el("span", "gs-pnum", `${label}.`)); root.appendChild(start);
     if (contd) root.appendChild(el("span", "gs-contd", contd));
   }
   return root;
@@ -183,8 +193,29 @@ function buildDecorations(doc: PMNode, opts: PaginationOptions) {
   const pos = new Map(blocks.map((b) => [b.id, b]));
   const indexOf = new Map(blocks.map((b, i) => [b.id, i]));
   const decos: Decoration[] = [];
-  const pages = opts.showPages ? opts.paginate(blocks.map(({ id, type, text }) => ({ id, type, text }))) : [];
+  const PAGE_LINES = opts.lines;
+  const pages = opts.showPages ? opts.paginate(blocks.map(({ id, type, text, dual }) => ({ id, type, text, ...(dual ? { dual } : {}) }))) : [];
+  // Diálogo simultáneo: la columna izquierda se estrecha y la derecha sube a su altura.
+  const dualCls = new Map<string, string>();
+  const dualStyle = new Map<string, string>();
+  blocks.forEach((b, i) => {
+    if (b.type !== "character" || !b.dual || i === 0) return;
+    let li = i - 1;
+    while (li > 0 && blocks[li].type !== "character") { if (!["parenthetical", "dialogue", "section", "synopsis", "note"].includes(blocks[li].type)) return; li--; }
+    if (blocks[li]?.type !== "character" || speechEnd(blocks, li) !== i) return;
+    const end = speechEnd(blocks, i);
+    const L = speechRows(blocks, li, i, opts.double);
+    const R = speechRows(blocks, i, end, opts.double);
+    for (let k = li; k < i; k++) dualCls.set(blocks[k].id, `gs-dual gs-dual-l`);
+    for (let k = i; k < end; k++) dualCls.set(blocks[k].id, `gs-dual gs-dual-r`);
+    const firstR = blocks.slice(i, end).find((b) => !HIDDEN.has(b.type));
+    const lastR = blocks.slice(i, end).filter((b) => !HIDDEN.has(b.type)).at(-1);
+    if (firstR) dualStyle.set(firstR.id, `margin-top: calc(${-L} * var(--line));`);
+    if (lastR) dualStyle.set(lastR.id, `${dualStyle.get(lastR.id) ?? ""} margin-bottom: calc(${Math.max(0, L - R)} * var(--line));`);
+  });
   const topIds = new Set<string>();
+  const revLabel = opts.revision ? `Rev. ${opts.revision.name} (${opts.revision.date})` : null;
+  const pageRev = (p: ScriptPage) => (revLabel && p.lines.some((l) => lineBlockIds(l).some((id) => opts.changed.has(id))) ? revLabel : null);
   pages.forEach((page, i) => {
     if (i === 0) return;
     const prev = pages[i - 1];
@@ -201,10 +232,10 @@ function buildDecorations(doc: PMNode, opts: PaginationOptions) {
       // El salto va antes del bloque y de los bloques ocultos (acto, nota…) que lo preceden.
       let k = indexOf.get(b.id)!;
       while (k > 0 && HIDDEN.has(blocks[k - 1].type) && blocks[k - 1].type !== "pageBreak") k--;
-      decos.push(Decoration.widget(blocks[k].pos, () => breakWidget(fill, page.label, more, contdLine, false), { side: -1, key: `pb-${i}-${fill}-${page.label}-${more}-${contdLine}` }));
+      decos.push(Decoration.widget(blocks[k].pos, () => breakWidget(fill, page.label, more, contdLine, false, pageRev(page)), { side: -1, key: `pb-${i}-${fill}-${page.label}-${more}-${contdLine}-${pageRev(page)}` }));
     } else {
       const at = b.pos + 1 + (firstReal.start ?? 0);
-      decos.push(Decoration.widget(at, () => breakWidget(fill, page.label, more, contdLine, true), { side: -1, key: `pbi-${i}-${fill}-${page.label}-${more}-${contdLine}` }));
+      decos.push(Decoration.widget(at, () => breakWidget(fill, page.label, more, contdLine, true, pageRev(page)), { side: -1, key: `pbi-${i}-${fill}-${page.label}-${more}-${contdLine}-${pageRev(page)}` }));
     }
   });
   if (pages.length) {
@@ -216,7 +247,11 @@ function buildDecorations(doc: PMNode, opts: PaginationOptions) {
     if (topIds.has(b.id) || b === blocks[0]) cls.push("gs-top");
     if (opts.changed.has(b.id)) cls.push("is-changed");
     if (HIDDEN.has(b.type)) cls.push("gs-margin");
-    if (cls.length) decos.push(Decoration.node(b.pos, b.pos + b.size, { class: cls.join(" ") }));
+    const dual = dualCls.get(b.id);
+    if (dual) cls.push(dual);
+    const style = dualStyle.get(b.id);
+    const ind = dual ? DUAL_INDENT[dual.endsWith("l") ? "l" : "r"][b.type] : undefined;
+    if (cls.length || style) decos.push(Decoration.node(b.pos, b.pos + b.size, { class: cls.join(" "), ...(style || ind !== undefined ? { style: `${style ?? ""}${ind !== undefined ? ` --ind: ${ind}ch;` : ""}` } : {}) }));
     if (b.type === "sceneHeading" && opts.showSceneNumbers) {
       const n = opts.sceneNumbers.get(b.id);
       if (n) decos.push(Decoration.widget(b.pos + 1, () => { const s = el("span", "gs-scene-num"); s.contentEditable = "false"; s.dataset.n = n; return s; }, { side: -1, key: `sn-${b.id}-${n}`, ignoreSelection: true }));
@@ -228,7 +263,7 @@ function buildDecorations(doc: PMNode, opts: PaginationOptions) {
 export const Pagination = Extension.create<{ options: PaginationOptions }, { options: PaginationOptions }>({
   name: "guionPagination",
   addOptions() {
-    return { options: { paginate: () => [], sceneNumbers: new Map(), changed: new Set(), showSceneNumbers: true, showPages: true } };
+    return { options: { paginate: () => [], sceneNumbers: new Map(), changed: new Set(), showSceneNumbers: true, showPages: true, lines: 55, double: false } };
   },
   addStorage() {
     return { options: this.options.options };
@@ -255,4 +290,24 @@ export function scriptExtensions() {
     ScriptDocument, Text, ScriptBlockNode, UndoRedo.configure({ depth: 400 }), ScriptKeys, Pagination,
     Placeholder.configure({ placeholder: ({ node }) => PLACEHOLDERS[node.attrs.el as BlockType] ?? "", showOnlyCurrent: true }),
   ];
+}
+
+/**
+ * Diálogo simultáneo: marca (o desmarca) el personaje de la intervención donde está el cursor para que se
+ * imprima a la derecha de la intervención anterior. Devuelve un mensaje si no se puede.
+ */
+export function toggleDual(state: EditorState, dispatch: (tr: Transaction) => void): string | null {
+  const blocks = readBlocks(state.doc);
+  const pos = state.selection.$from.before(1);
+  let i = blocks.findIndex((b) => b.pos === pos);
+  while (i > 0 && (blocks[i].type === "dialogue" || blocks[i].type === "parenthetical")) i--;
+  const ch = blocks[i];
+  if (!ch || ch.type !== "character") return "Coloca el cursor en una intervención (personaje o diálogo).";
+  if (!ch.dual) {
+    let j = i - 1;
+    while (j >= 0 && (blocks[j].type === "dialogue" || blocks[j].type === "parenthetical")) j--;
+    if (j < 0 || j === i - 1 || blocks[j].type !== "character") return "El diálogo simultáneo necesita otra intervención justo antes.";
+  }
+  dispatch(state.tr.setNodeAttribute(ch.pos, "dual", !ch.dual));
+  return null;
 }

@@ -1,4 +1,5 @@
-export type ScriptFormat = "film" | "theatre" | "audio";
+export type ScriptFormat = "film" | "theatre" | "audio" | "multicam";
+export type PaperSize = "letter" | "a4";
 
 export type BlockType =
   | "sceneHeading"
@@ -25,6 +26,8 @@ export interface ScriptBlock {
   synopsis?: string;
   color?: string;
   omitted?: boolean;
+  /** Personaje que habla a la vez que el anterior (diálogo simultáneo, columna derecha). */
+  dual?: boolean;
   changed?: boolean;
   revision?: string;
 }
@@ -130,6 +133,8 @@ export interface ScreenplayDocument {
   title: string;
   author: string;
   format: ScriptFormat;
+  /** Tamaño de papel (Letter por defecto). */
+  paper?: PaperSize;
   blocks: ScriptBlock[];
   ideas: IdeaCard[];
   characters: Record<string, Profile>;
