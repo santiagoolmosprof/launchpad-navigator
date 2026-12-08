@@ -1,0 +1,170 @@
+export type ScriptFormat = "film" | "theatre" | "audio";
+
+export type BlockType =
+  | "sceneHeading"
+  | "action"
+  | "character"
+  | "parenthetical"
+  | "dialogue"
+  | "transition"
+  | "shot"
+  | "centered"
+  | "lyrics"
+  | "section"
+  | "synopsis"
+  | "note"
+  | "pageBreak"
+  | "sound"
+  | "music";
+
+export interface ScriptBlock {
+  id: string;
+  type: BlockType;
+  text: string;
+  act?: string;
+  synopsis?: string;
+  color?: string;
+  omitted?: boolean;
+  changed?: boolean;
+  revision?: string;
+}
+
+export interface IdeaCard {
+  id: string;
+  title: string;
+  synopsis: string;
+  color: string;
+  act: string;
+}
+
+export interface Profile {
+  bio: string;
+  notes: string;
+  image?: string;
+  voice?: string;
+}
+
+export interface RevisionRound {
+  id: string;
+  name: string;
+  color: string;
+  date: string;
+  baseline: ScriptBlock[];
+  originalPageCount: number;
+}
+
+export interface VersionSnapshot {
+  id: string;
+  name: string;
+  date: string;
+  blocks: ScriptBlock[];
+}
+
+export type BreakdownCategory =
+  | "Reparto"
+  | "Figuración"
+  | "Atrezo"
+  | "Vestuario"
+  | "Maquillaje y peluquería"
+  | "Vehículos"
+  | "Animales"
+  | "Efectos especiales"
+  | "VFX"
+  | "Sonido"
+  | "Música"
+  | "Localización"
+  | "Notas";
+
+export interface BreakdownTag {
+  id: string;
+  blockId: string;
+  text: string;
+  category: BreakdownCategory;
+}
+
+export interface Shot {
+  id: string;
+  sceneId: string;
+  number: string;
+  size: string;
+  angle: string;
+  movement: string;
+  lens: string;
+  description: string;
+  duration: number;
+}
+
+export interface StoryboardPanel {
+  shotId: string;
+  image?: string;
+  caption: string;
+}
+
+export interface ShootingDay {
+  id: string;
+  name: string;
+  date: string;
+  callTime: string;
+  location: string;
+  notes: string;
+  sceneIds: string[];
+}
+
+export interface AVRow {
+  id: string;
+  video: string;
+  audio: string;
+  duration: number;
+}
+
+export interface ActivityDay {
+  date: string;
+  pages: number;
+}
+
+export interface ScreenplayDocument {
+  id: string;
+  createdAt: string;
+  updatedAt: string;
+  version: number;
+  title: string;
+  author: string;
+  format: ScriptFormat;
+  blocks: ScriptBlock[];
+  ideas: IdeaCard[];
+  characters: Record<string, Profile>;
+  locations: Record<string, Profile>;
+  revisions: RevisionRound[];
+  activeRevisionId: string;
+  pagesLocked: boolean;
+  sceneNumbersLocked: boolean;
+  lockedPageBaseline?: ScriptBlock[];
+  lockedSceneBaseline?: ScriptBlock[];
+  history: VersionSnapshot[];
+  breakdown: BreakdownTag[];
+  shots: Shot[];
+  storyboards: Record<string, StoryboardPanel>;
+  days: ShootingDay[];
+  avRows: AVRow[];
+  dailyGoal: number;
+  activity: ActivityDay[];
+}
+
+export interface Scene {
+  id: string;
+  heading: ScriptBlock;
+  blocks: ScriptBlock[];
+  index: number;
+  number: string;
+  act: string;
+  synopsis: string;
+  color: string;
+  page: number;
+  pageLabel: string;
+  duration: string;
+  eighths: number;
+  intExt: "INT" | "EXT" | "INT/EXT";
+  dayNight: string;
+  location: string;
+  characters: string[];
+}

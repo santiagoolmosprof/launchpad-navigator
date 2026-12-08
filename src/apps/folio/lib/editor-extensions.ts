@@ -1,3 +1,5 @@
+import type { EditorState, Transaction } from "@tiptap/pm/state";
+import type { Node as PMNode } from "@tiptap/pm/model";
 import { Extension } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import Underline from "@tiptap/extension-underline";
@@ -98,10 +100,10 @@ export const Indent = Extension.create({
   addCommands() {
     const updateIndent =
       (delta: number) =>
-      ({ tr, state, dispatch }: { tr: any; state: any; dispatch: any }) => {
+      ({ tr, state, dispatch }: { tr: Transaction; state: EditorState; dispatch?: (tr: Transaction) => void }) => {
         const { selection } = state;
         let changed = false;
-        state.doc.nodesBetween(selection.from, selection.to, (node: any, pos: number) => {
+        state.doc.nodesBetween(selection.from, selection.to, (node: PMNode, pos: number) => {
           if (this.options.types.includes(node.type.name)) {
             const current = Number(node.attrs["indent"] ?? 0);
             const next = Math.min(this.options.max, Math.max(this.options.min, current + delta));
