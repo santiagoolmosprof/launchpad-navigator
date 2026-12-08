@@ -1,6 +1,9 @@
-import { ArrowUpRight } from "lucide-react";
-import { Link } from "react-router-dom";
-import { SUITE_APPS, type SuiteApp } from "./apps";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowUpRight, FolderOpen, Search } from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
+import { getApp, SUITE_APPS, type SuiteApp } from "./apps";
+import { readAtelierFile, type AtelierKind } from "./storage/atelier";
+import { listEntries, onRegistryChange, openPath, putInbox, type SuiteEntry } from "./storage/registry";
 import { useAppTheme } from "./useAppTheme";
 
 function AppIcon({ app }: { app: SuiteApp }) {
@@ -44,6 +47,98 @@ function AppTile({ app }: { app: SuiteApp }) {
   );
 }
 
+const when = (t: string) => {
+  const d = new Date(t);
+  const diff = (Date.now() - d.getTime()) / 1000;
+  if (diff < 60) return "hace un momento";
+  if (diff < 3600) return `hace ${Math.round(diff / 60)} min`;
+  if (diff < 86400) return `hace ${Math.round(diff / 3600)} h`;
+  return d.toLocaleDateString("es", { day: "numeric", month: "short" });
+};
+
+/** Documentos de todas las apps (registro común), con búsqueda y filtro por app. */
+function RecentFiles() {
+  const [entries, setEntries] = useState<SuiteEntry[]>([]);
+  const [query, setQuery] = useState("");
+  const [kind, setKind] = useState<AtelierKind | "all">("all");
+  const [error, setError] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    const load = () => void listEntries().then(setEntries).catch(() => setEntries([]));
+    load();
+    return onRegistryChange(load);
+  }, []);
+
+  const kinds = useMemo(() => [...new Set(entries.map((e) => e.kind))], [entries]);
+  const list = useMemo(() => {
+    const q = query.trim().toLocaleLowerCase("es");
+    return entries
+      .filter((e) => kind === "all" || e.kind === kind)
+      .filter((e) => !q || e.title.toLocaleLowerCase("es").includes(q) || (e.preview ?? "").toLocaleLowerCase("es").includes(q))
+      .slice(0, q ? 60 : 12);
+  }, [entries, query, kind]);
+
+  const openFile = async (file: File) => {
+    try {
+      const f = await readAtelierFile(file);
+      await putInbox(f);
+      navigate(`/${f.kind}?inbox`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo abrir el archivo.");
+    }
+  };
+
+  return (
+    <section aria-labelledby="recent-title" className="mb-14">
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <h2 id="recent-title" className="mr-auto text-lg font-medium">Recientes</h2>
+        <label className="flex h-9 items-center gap-2 rounded-lg border border-border bg-card px-3 text-sm">
+          <Search className="size-4 text-muted-foreground" aria-hidden />
+          <input className="w-44 bg-transparent outline-none" placeholder="Buscar en todo…" aria-label="Buscar en todos los documentos" value={query} onChange={(e) => setQuery(e.target.value)} />
+        </label>
+        {kinds.length > 1 && (
+          <select className="h-9 rounded-lg border border-border bg-card px-2 text-sm" aria-label="Filtrar por app" value={kind} onChange={(e) => setKind(e.target.value as AtelierKind | "all")}>
+            <option value="all">Todas las apps</option>
+            {kinds.map((k) => <option key={k} value={k}>{getApp(k).name}</option>)}
+          </select>
+        )}
+        <input ref={fileRef} type="file" accept=".atelier" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void openFile(f); e.target.value = ""; }} />
+        <button type="button" className="flex h-9 items-center gap-2 rounded-lg border border-border bg-card px-3 text-sm hover:border-foreground/25" onClick={() => fileRef.current?.click()}>
+          <FolderOpen className="size-4" aria-hidden /> Abrir archivo .atelier
+        </button>
+      </div>
+      {error && <p role="alert" className="mb-3 text-sm text-destructive">{error}</p>}
+      {list.length === 0 ? (
+        <p className="rounded-xl border border-dashed border-border p-6 text-sm text-muted-foreground">
+          {entries.length ? "Ningún documento coincide con la búsqueda." : "Los documentos que crees en cualquier app aparecerán aquí."}
+        </p>
+      ) : (
+        <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {list.map((e) => {
+            const app = getApp(e.kind);
+            const Icon = app.icon;
+            return (
+              <li key={`${e.kind}:${e.id}`}>
+                <Link to={openPath(e.kind, e.id)} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3 transition-colors hover:border-foreground/25" aria-label={`Abrir ${e.title || "Sin título"} en ${app.name}`}>
+                  {e.thumb
+                    ? <img src={e.thumb} alt="" className="size-12 shrink-0 rounded-md border border-border bg-white object-contain" />
+                    : <span aria-hidden className="grid size-12 shrink-0 place-items-center rounded-md" style={{ background: app.color }}><Icon className="size-5 text-white" strokeWidth={1.75} /></span>}
+                  <span className="min-w-0">
+                    <span className="block truncate font-medium">{e.title || "Sin título"}</span>
+                    <span className="block truncate text-xs text-muted-foreground">{app.name} · {e.meta ? `${e.meta} · ` : ""}{when(e.updatedAt)}</span>
+                  </span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 export default function Launcher() {
   useAppTheme("home", "Atelier — Suite creativa");
   const ready = SUITE_APPS.filter((a) => a.path);
@@ -56,7 +151,11 @@ export default function Launcher() {
       </header>
 
       <main className="mx-auto max-w-5xl px-6 pb-16">
-        <h1 className="pt-16 pb-12 text-3xl font-medium tracking-tight">Aplicaciones</h1>
+        <h1 className="pt-16 pb-12 text-3xl font-medium tracking-tight">Inicio</h1>
+
+        <RecentFiles />
+
+        <h2 className="mb-4 text-lg font-medium">Aplicaciones</h2>
 
         <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
           {ready.map((a) => (

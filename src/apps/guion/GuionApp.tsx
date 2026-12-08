@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Editor } from "@tiptap/react";
+import { useNavigate } from "react-router-dom";
 import { Clapperboard, Download, Hash, ListTree, PanelRight, PenLine, Redo2, Undo2, Workflow } from "lucide-react";
 import { toast, Toaster } from "sonner";
 import { ActionButton, AppFrame, AppHeader, ModeSwitch, StatusBar, ToolButton, ToolGroup, Toolbar, ZoomControl } from "@/suite/shell/AppShell";
@@ -10,6 +11,9 @@ import { exportFDX, exportFountain, exportScreenplayPDF, importScript } from "./
 import { addImportedDoc, createDoc, createSnapshot, deleteDoc, duplicateDoc, elementLabel, flush, loadLibrary, openDoc, patchDoc, recordActivity, renameDoc, SCRIPT_ELEMENTS, useGuion, useScenes } from "./lib/store";
 import type { BlockType, ScreenplayDocument } from "./lib/types";
 import { PromptDialog } from "./ui";
+import { exportScriptDocx, guionFromAtelier, guionToAtelier, guionToFolioAtelier } from "./lib/atelier";
+import { downloadAtelier, isAtelierName, readAtelierFile } from "@/suite/storage/atelier";
+import { putInbox, takeDocParam, takeInbox } from "@/suite/storage/registry";
 import { BoardView, OutlineView, ProfilesView, StatsView } from "./views/PlanViews";
 import { AVView, BreakdownView, ReportsView, ScheduleView, ShotsView, StoryboardView } from "./views/ProduceViews";
 import { jumpToBlock, WriteView, type WriteUI } from "./views/WriteView";
@@ -47,7 +51,20 @@ export default function GuionApp() {
   const [, force] = useState(0);
   const importRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => { void loadLibrary(); }, []);
+  const navigate = useNavigate();
+  const booted = useRef(false);
+  // Carga inicial: `?doc=` del menú principal y la bandeja (archivos enviados desde otra app).
+  useEffect(() => {
+    if (booted.current) return;
+    booted.current = true;
+    void (async () => {
+      await loadLibrary(takeDocParam());
+      const inbox = await takeInbox("guion");
+      if (!inbox) return;
+      try { const d = guionFromAtelier(inbox); await addImportedDoc(d); toast.success(`Abierto «${d.title}»`); }
+      catch (e) { toast.error(e instanceof Error ? e.message : "No se pudo abrir el archivo"); }
+    })();
+  }, []);
   useEffect(() => { localStorage.setItem("guion:ui", JSON.stringify(ui)); }, [ui]);
   useEffect(() => {
     const hide = () => { if (document.visibilityState === "hidden") flush(); };
@@ -81,16 +98,31 @@ export default function GuionApp() {
   const editorRef = useRef(editor); editorRef.current = editor;
 
   const doImport = async (file: File) => {
-    try { const d = await importScript(file); await addImportedDoc(d); setLibrary(false); go("write", "script"); toast.success(`Importado «${d.title}»`); }
-    catch (e) { toast.error(e instanceof Error ? e.message : "No se pudo importar el archivo"); }
+    try {
+      if (isAtelierName(file.name)) {
+        const f = await readAtelierFile(file);
+        if (f.kind === "vector") { await putInbox(f); navigate("/vector?inbox"); return; }
+        const d = guionFromAtelier(f);
+        await addImportedDoc(d); setLibrary(false); go("write", "script");
+        toast.success(f.kind === "folio" ? `Documento convertido en guion: «${d.title}»` : `Abierto «${d.title}»`);
+        return;
+      }
+      const d = await importScript(file); await addImportedDoc(d); setLibrary(false); go("write", "script"); toast.success(`Importado «${d.title}»`);
+    } catch (e) { toast.error(e instanceof Error ? e.message : "No se pudo importar el archivo"); }
+  };
+  const sendToFolio = async () => {
+    if (!doc) return;
+    flush();
+    await putInbox(guionToFolioAtelier(doc));
+    navigate("/folio?inbox");
   };
   const newDoc = async (kind?: string) => { await createDoc(kind); setLibrary(false); go("write", "script"); };
 
   const currentEl = (editor?.state.selection.$from.parent.attrs.el as BlockType | undefined) ?? "action";
   const setEl = (el: BlockType) => { if (editor) { setElement(editor.state, editor.view.dispatch, el); editor.commands.focus(); } };
-  const menus = useMenus({ doc, editor, ui, setWrite, go, newDoc, importDoc: () => importRef.current?.click(), openLibrary: () => setLibrary(true), saveVersion: () => setNaming(true), setEl, currentEl });
+  const menus = useMenus({ doc, editor, ui, setWrite, go, newDoc, importDoc: () => importRef.current?.click(), openLibrary: () => setLibrary(true), saveVersion: () => setNaming(true), setEl, currentEl, sendToFolio: () => void sendToFolio() });
 
-  const items = useMemo(() => index.map((e) => ({ id: e.id, title: e.title, updatedAt: e.updatedAt, preview: e.preview })), [index]);
+  const items = useMemo(() => index.map((e) => ({ id: e.id, title: e.title, updatedAt: e.updatedAt, preview: e.preview, meta: e.meta })), [index]);
 
   if (!loaded) return <AppFrame app="guion"><div className="grid flex-1 place-items-center st-muted">Abriendo tus guiones…</div></AppFrame>;
 
@@ -99,7 +131,7 @@ export default function GuionApp() {
   return (
     <AppFrame app="guion" title={showLibrary ? "Guiones" : doc?.title}>
       <Toaster position="bottom-center" richColors closeButton />
-      <input ref={importRef} type="file" accept=".fountain,.spmd,.fdx,.txt" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void doImport(f); e.target.value = ""; }} />
+      <input ref={importRef} type="file" accept=".atelier,.fountain,.spmd,.fdx,.txt" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void doImport(f); e.target.value = ""; }} />
       <AppHeader
         app="guion"
         onAppClick={() => doc && setLibrary(!library)}
@@ -123,7 +155,7 @@ export default function GuionApp() {
 
       {showLibrary ? (
         <Library app="guion" heading="Guiones" newLabel="Nuevo guion" items={items} templates={TEMPLATES} thumb="script"
-          accept=".fountain,.spmd,.fdx,.txt" onImport={(f) => void doImport(f)}
+          accept=".atelier,.fountain,.spmd,.fdx,.txt" onImport={(f) => void doImport(f)}
           onOpen={(id) => { void openDoc(id).then(() => { setLibrary(false); go("write", "script"); }); }}
           onCreate={(t) => void newDoc(t)} onDuplicate={(id) => void duplicateDoc(id)} onRename={(id, t) => void renameDoc(id, t)} onDelete={(id) => void deleteDoc(id)} />
       ) : <>
@@ -190,7 +222,7 @@ function GuionStatus({ doc, pages, el, zoom, setZoom }: { doc: ScreenplayDocumen
 type MenuArgs = {
   doc: ScreenplayDocument | null; editor: Editor | null; ui: ReturnType<typeof loadUI>; setWrite: (p: Partial<WriteUI>) => void;
   go: (m: Mode, sub?: string) => void; newDoc: (k?: string) => void; importDoc: () => void; openLibrary: () => void; saveVersion: () => void;
-  setEl: (el: BlockType) => void; currentEl: BlockType;
+  setEl: (el: BlockType) => void; currentEl: BlockType; sendToFolio: () => void;
 };
 
 function useMenus(a: MenuArgs): MenuDef[] {
@@ -202,7 +234,7 @@ function useMenus(a: MenuArgs): MenuDef[] {
       { sub: "Nuevo desde plantilla", items: TEMPLATES.map((t) => ({ label: t.name, run: () => a.newDoc(t.id) })) },
       { label: "Mis guiones…", run: a.openLibrary },
       "-",
-      { label: "Importar Fountain, Final Draft o texto…", run: a.importDoc },
+      { label: "Abrir o importar (Atelier, Fountain, Final Draft, texto)…", run: a.importDoc },
       { label: "Guardar versión…", run: a.saveVersion },
       { sub: "Exportar", items: [
         { label: "PDF", run: () => d && void exportScreenplayPDF(d) },
@@ -211,7 +243,11 @@ function useMenus(a: MenuArgs): MenuDef[] {
         "-",
         { label: "Fountain (.fountain)", run: () => d && exportFountain(d) },
         { label: "Final Draft (.fdx)", run: () => d && exportFDX(d) },
+        { label: "Word (.docx)", run: () => d && void exportScriptDocx(d) },
+        "-",
+        { label: "Documento de Atelier (.atelier)", run: () => d && downloadAtelier(guionToAtelier(d)) },
       ] },
+      { label: "Enviar a Folio", run: a.sendToFolio, disabled: !d },
     ] },
     { title: "Edición", items: [
       { label: "Deshacer", sc: `${mod}Z`, run: () => a.editor?.chain().focus().undo().run(), disabled: !a.editor?.can().undo() },

@@ -11,6 +11,7 @@ export type FileCmds = {
   place: () => void;
   save: () => void;
   saveAs: () => void;
+  exportAtelier: () => void;
   recent: () => void;
   exportDlg: () => void;
   exportSvgQuick: () => void;
@@ -48,6 +49,7 @@ export function buildMenus(f: FileCmds, { ui, sel, past, fut, clip, iso }: MenuS
         { label: "Guardar como…", sc: `Shift+${mod}S`, run: f.saveAs },
         { label: "Exportar…", sc: `Alt+${mod}E`, run: f.exportDlg },
         { label: "Exportar SVG rápido", run: f.exportSvgQuick },
+        { label: "Exportar documento de Atelier (.atelier)", run: f.exportAtelier },
         { label: "Exportar PDF (todas las mesas)", run: f.exportPdf },
       ],
     },

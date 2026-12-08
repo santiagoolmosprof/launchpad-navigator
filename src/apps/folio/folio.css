@@ -18,6 +18,21 @@
 .folio-editor h2 { font-size: 1.4em; font-weight: 600; line-height: 1.3; margin: 1.1em 0 0.35em; }
 .folio-editor h3 { font-size: 1.15em; font-weight: 600; line-height: 1.35; margin: 0.9em 0 0.3em; }
 .folio-editor p { margin: 0 0 0.65em; }
+/* Elementos de guion (enviados desde Guion o pegados): formato estándar sobre márgenes de 1". */
+.folio-editor p.folio-script { font-family: "Courier Prime", "Courier New", Courier, monospace; font-size: 12pt; line-height: 1.15; margin: 0; }
+.folio-editor p.folio-script-sceneHeading, .folio-editor p.folio-script-action, .folio-editor p.folio-script-character,
+.folio-editor p.folio-script-transition, .folio-editor p.folio-script-shot, .folio-editor p.folio-script-centered,
+.folio-editor p.folio-script-sound, .folio-editor p.folio-script-music { margin-top: 1.15em; }
+.folio-editor p.folio-script-sceneHeading { margin-left: 0.5in; text-transform: uppercase; font-weight: 700; }
+.folio-editor p.folio-script-action, .folio-editor p.folio-script-music { margin-left: 0.5in; }
+.folio-editor p.folio-script-shot, .folio-editor p.folio-script-sound { margin-left: 0.5in; text-transform: uppercase; }
+.folio-editor p.folio-script-character { margin-left: 2.7in; text-transform: uppercase; }
+.folio-editor p.folio-script-parenthetical { margin-left: 2.1in; margin-right: 2in; }
+.folio-editor p.folio-script-dialogue, .folio-editor p.folio-script-lyrics { margin-left: 1.5in; margin-right: 1.5in; }
+.folio-editor p.folio-script-lyrics, .folio-editor p.folio-script-music { font-style: italic; }
+.folio-editor p.folio-script-transition { text-align: right; text-transform: uppercase; }
+.folio-editor p.folio-script-centered { text-align: center; }
+.folio-editor p.folio-script-note, .folio-editor p.folio-script-synopsis { margin-left: 0.5in; color: #6b6b6b; }
 .folio-editor ul { list-style: disc; padding-left: 1.6em; margin: 0.4em 0 0.75em; }
 .folio-editor ol { list-style: decimal; padding-left: 1.6em; margin: 0.4em 0 0.75em; }
 .folio-editor li { margin: 0.2em 0; }

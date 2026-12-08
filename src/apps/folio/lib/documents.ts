@@ -1,3 +1,6 @@
+import { get as idbGet, set as idbSet } from "idb-keyval";
+import { newId } from "@/suite/storage/atelier";
+import { docStore } from "@/suite/storage/registry";
 export type PageSize = "a4" | "letter";
 export type PageOrientation = "portrait" | "landscape";
 export type MarginPreset = "normal" | "narrow" | "wide";
@@ -156,14 +159,15 @@ export const DOCUMENT_TEMPLATES: DocumentTemplate[] = [
   },
 ];
 
-const STORAGE_DOCS_KEY = "folio.documents.v1";
-const STORAGE_ACTIVE_KEY = "folio.activeDocId.v1";
+const LEGACY_DOCS_KEY = "folio.documents.v1";
+const ACTIVE_KEY = "folio.activeDocId.v1";
+const MIGRATED_KEY = "atelier:folio:migrated";
+
+/** Documentos de Folio en el almacén común de la suite (IndexedDB). */
+export const folioStore = docStore<FolioDocument>("folio");
 
 export function generateDocId(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return crypto.randomUUID();
-  }
-  return `doc_${Date.now()}_${Math.floor(Math.random() * 1e6)}`;
+  return newId("folio");
 }
 
 export function createDocumentFromTemplate(template?: DocumentTemplate): FolioDocument {
@@ -178,31 +182,48 @@ export function createDocumentFromTemplate(template?: DocumentTemplate): FolioDo
   };
 }
 
-export function loadDocumentsFromStorage(): { docs: FolioDocument[]; activeId: string | null } {
-  if (typeof window === "undefined") {
-    return { docs: [], activeId: null };
+/** Entrada del registro común (biblioteca, recientes y búsqueda de la suite). */
+export function folioEntry(doc: FolioDocument) {
+  const words = stripHtmlToText(doc.content);
+  return {
+    title: doc.title,
+    createdAt: doc.createdAt,
+    updatedAt: doc.updatedAt,
+    preview: words.slice(0, 300),
+    meta: PAGE_DIMENSIONS_PX[doc.pageSettings.size].label.split(" ")[0],
+  };
+}
+
+/** Lee los documentos que versiones anteriores guardaban en localStorage. Lanza si están dañados. */
+export function readLegacyDocuments(): FolioDocument[] {
+  if (typeof window === "undefined") return [];
+  const raw = window.localStorage.getItem(LEGACY_DOCS_KEY);
+  if (!raw) return [];
+  let parsed: unknown;
+  try { parsed = JSON.parse(raw); } catch { parsed = null; }
+  if (!Array.isArray(parsed) || !parsed.every(isStoredDocument)) {
+    throw new Error("Los documentos guardados por una versión anterior no se pudieron leer. No se han sobrescrito. Exporta una copia de seguridad antes de borrar el almacenamiento del navegador.");
   }
-  try {
-    const raw = window.localStorage.getItem(STORAGE_DOCS_KEY);
-    const savedActive = window.localStorage.getItem(STORAGE_ACTIVE_KEY);
-    if (!raw) {
-      const initial = createDocumentFromTemplate(DOCUMENT_TEMPLATES[0]);
-      saveDocumentsToStorage([initial], initial.id);
-      return { docs: [initial], activeId: initial.id };
-    }
-    const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed) || !parsed.every(isStoredDocument)) {
-      throw new Error("Los documentos locales no se pudieron leer. No se han sobrescrito. Exporta una copia de seguridad antes de borrar el almacenamiento del navegador.");
-    }
-    const docs = parsed as FolioDocument[];
-    const activeExists = savedActive && docs.some((d) => d.id === savedActive);
-    return {
-      docs,
-      activeId: activeExists ? savedActive : (docs[0]?.id ?? null),
-    };
-  } catch (error) {
-    throw error instanceof Error ? error : new Error("No se pudo acceder al almacenamiento local.");
+  return parsed as FolioDocument[];
+}
+
+/**
+ * Carga los documentos. La primera vez pasa al almacén común los de localStorage (sin
+ * borrarlos) o crea la propuesta de ejemplo.
+ */
+export async function loadFolioDocuments(): Promise<{ docs: FolioDocument[]; activeId: string | null }> {
+  if (!(await idbGet(MIGRATED_KEY))) {
+    const legacy = readLegacyDocuments();
+    const existing = await folioStore.list();
+    const docs = legacy.length ? legacy : existing.length ? [] : [createDocumentFromTemplate(DOCUMENT_TEMPLATES[0])];
+    for (const d of docs) if (!(await folioStore.exists(d.id))) await folioStore.put(d, folioEntry(d));
+    await idbSet(MIGRATED_KEY, new Date().toISOString());
   }
+  const entries = await folioStore.list();
+  const docs = (await Promise.all(entries.map((e) => folioStore.get(e.id)))).filter(isStoredDocument);
+  const savedActive = typeof window !== "undefined" ? window.localStorage.getItem(ACTIVE_KEY) : null;
+  const activeExists = savedActive && docs.some((d) => d.id === savedActive);
+  return { docs, activeId: activeExists ? savedActive : (docs[0]?.id ?? null) };
 }
 
 function isStoredDocument(value: unknown): value is FolioDocument {
@@ -211,24 +232,34 @@ function isStoredDocument(value: unknown): value is FolioDocument {
   const settings = d["pageSettings"] as Record<string, unknown> | undefined;
   return typeof d["id"] === "string" && typeof d["title"] === "string" && typeof d["content"] === "string" && typeof d["createdAt"] === "string" && typeof d["updatedAt"] === "string" && !!settings && ["a4", "letter"].includes(String(settings["size"])) && ["portrait", "landscape"].includes(String(settings["orientation"])) && ["normal", "narrow", "wide"].includes(String(settings["margins"]));
 }
+export const isFolioDocument = isStoredDocument;
 
-export function saveDocumentsToStorage(
+/**
+ * Guarda solo lo que cambió desde el último guardado (`saved`) y borra lo eliminado.
+ * Devuelve el nuevo mapa de lo guardado.
+ */
+export async function saveFolioDocuments(
   docs: FolioDocument[],
   activeId: string | null,
-): { ok: true } | { ok: false; error: string } {
-  if (typeof window === "undefined") return { ok: true };
+  saved: Map<string, FolioDocument>,
+): Promise<{ ok: true; saved: Map<string, FolioDocument> } | { ok: false; error: string; saved: Map<string, FolioDocument> }> {
+  const next = new Map(saved);
   try {
-    window.localStorage.setItem(STORAGE_DOCS_KEY, JSON.stringify(docs));
-    if (activeId) {
-      window.localStorage.setItem(STORAGE_ACTIVE_KEY, activeId);
-    } else {
-      window.localStorage.removeItem(STORAGE_ACTIVE_KEY);
+    for (const d of docs) {
+      if (saved.get(d.id) === d) continue;
+      await folioStore.put(d, folioEntry(d));
+      next.set(d.id, d);
     }
-    return { ok: true };
+    for (const id of saved.keys()) {
+      if (!docs.some((d) => d.id === id)) { await folioStore.remove(id); next.delete(id); }
+    }
+    if (typeof window !== "undefined") {
+      if (activeId) window.localStorage.setItem(ACTIVE_KEY, activeId);
+      else window.localStorage.removeItem(ACTIVE_KEY);
+    }
+    return { ok: true, saved: next };
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "No se pudo guardar en el almacenamiento local.";
-    return { ok: false, error: message };
+    return { ok: false, error: err instanceof Error ? err.message : "No se pudo guardar en este dispositivo.", saved: next };
   }
 }
 

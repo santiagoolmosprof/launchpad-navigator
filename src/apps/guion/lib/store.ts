@@ -1,19 +1,24 @@
 import { useMemo } from "react";
 import { create } from "zustand";
-import { del, get, set } from "idb-keyval";
+import { get, set } from "idb-keyval";
+import { docStore, type SuiteEntry } from "@/suite/storage/registry";
 import type { SaveState } from "@/suite/shell/AppShell";
 import { createSampleDocument } from "./sample";
 import type { BlockType, ScreenplayDocument, ScriptBlock } from "./types";
 import { deriveScenes, uid } from "./utils";
 
 /**
- * Almacén de Guion: varios guiones guardados en IndexedDB de este navegador (un registro por
- * guion más un índice). Cada guion lleva id, versión y fechas para poder sincronizarlo más adelante.
+ * Almacén de Guion: los guiones viven en el almacén común de la suite (IndexedDB), con su
+ * entrada en el registro que comparten todas las apps. Cada guion lleva id, versión y fechas
+ * para poder sincronizarlo más adelante.
  */
-const INDEX_KEY = "guion:index";
-const docKey = (id: string) => `guion:doc:${id}`;
+export const guionStore = docStore<ScreenplayDocument>("guion");
+// Claves de versiones anteriores (se migran una vez, sin borrarlas).
+const LEGACY_INDEX = "guion:index";
+const legacyKey = (id: string) => `guion:doc:${id}`;
+const MIGRATED_KEY = "atelier:guion:migrated";
 
-type IndexEntry = { id: string; title: string; updatedAt: string; pages?: number; preview?: string };
+type IndexEntry = SuiteEntry;
 
 type GuionState = {
   loaded: boolean;
@@ -28,17 +33,19 @@ const st = () => useGuion.getState();
 
 let timer: ReturnType<typeof setTimeout> | undefined;
 
-function summary(doc: ScreenplayDocument): IndexEntry {
+export function guionEntry(doc: ScreenplayDocument): Omit<SuiteEntry, "id" | "kind"> {
   const text = doc.blocks.filter((b) => !["section", "note", "synopsis", "pageBreak"].includes(b.type)).slice(0, 14).map((b) => b.type === "sceneHeading" || b.type === "character" ? b.text.toUpperCase() : b.text).join("\n");
-  return { id: doc.id, title: doc.title, updatedAt: doc.updatedAt, preview: text.slice(0, 400) };
+  const scenes = doc.blocks.filter((b) => b.type === "sceneHeading").length;
+  return { title: doc.title, createdAt: doc.createdAt, updatedAt: doc.updatedAt, preview: text.slice(0, 400), meta: `${scenes} ${scenes === 1 ? "escena" : "escenas"}` };
 }
+const summary = (doc: ScreenplayDocument): IndexEntry => ({ ...guionEntry(doc), id: doc.id, kind: "guion" });
+const put = (doc: ScreenplayDocument) => guionStore.put(doc, guionEntry(doc));
+const withEntry = (doc: ScreenplayDocument) => [summary(doc), ...st().index.filter((e) => e.id !== doc.id)];
 
 async function writeNow(doc: ScreenplayDocument) {
   try {
-    await set(docKey(doc.id), doc);
-    const index = st().index.map((e) => (e.id === doc.id ? summary(doc) : e));
-    useGuion.setState({ index });
-    await set(INDEX_KEY, index);
+    await put(doc);
+    useGuion.setState({ index: withEntry(doc) });
     if (st().doc?.id === doc.id && st().doc?.version === doc.version) useGuion.setState({ save: "saved", error: undefined });
   } catch (e) {
     useGuion.setState({ save: "error", error: e instanceof Error ? e.message : "No se pudo guardar" });
@@ -58,19 +65,30 @@ export function flush() {
   const d = st().doc; if (d) void writeNow(d);
 }
 
-export async function loadLibrary() {
+/** Pasa al almacén común los guiones de versiones anteriores, o crea el de ejemplo. */
+async function migrate() {
+  if (await get(MIGRATED_KEY)) return;
+  const legacy = ((await get(LEGACY_INDEX)) as { id: string }[] | undefined) ?? [];
+  for (const e of legacy) {
+    const d = normalize((await get(legacyKey(e.id))) as ScreenplayDocument | undefined);
+    if (d && !(await guionStore.exists(d.id))) await put(d);
+  }
+  if (!legacy.length && !(await guionStore.list()).length) {
+    const sample = createSampleDocument();
+    sample.id = uid("guion");
+    await put(sample);
+  }
+  await set(MIGRATED_KEY, new Date().toISOString());
+}
+
+/** Carga la biblioteca. `wanted` abre un guion concreto (p. ej. desde el menú principal). */
+export async function loadLibrary(wanted?: string | null) {
   try {
-    let index = ((await get(INDEX_KEY)) as IndexEntry[] | undefined) ?? null;
-    if (!index) {
-      const sample = createSampleDocument();
-      sample.id = uid("guion");
-      await set(docKey(sample.id), sample);
-      index = [summary(sample)];
-      await set(INDEX_KEY, index);
-    }
-    const lastId = localStorage.getItem("guion:active");
+    await migrate();
+    const index = await guionStore.list();
+    const lastId = wanted ?? localStorage.getItem("guion:active");
     const id = index.find((e) => e.id === lastId)?.id ?? index[0]?.id;
-    const doc = id ? normalize((await get(docKey(id))) as ScreenplayDocument | undefined) : null;
+    const doc = id ? normalize(await guionStore.get(id)) : null;
     useGuion.setState({ index, doc, loaded: true });
   } catch (e) {
     useGuion.setState({ loaded: true, save: "error", error: e instanceof Error ? e.message : "No se pudo abrir el almacenamiento" });
@@ -86,7 +104,7 @@ function normalize(doc: ScreenplayDocument | undefined | null): ScreenplayDocume
 
 export async function openDoc(id: string) {
   flush();
-  const doc = normalize((await get(docKey(id))) as ScreenplayDocument | undefined);
+  const doc = normalize(await guionStore.get(id));
   if (!doc) return;
   localStorage.setItem("guion:active", id);
   useGuion.setState({ doc, save: "saved" });
@@ -111,49 +129,41 @@ export async function createDoc(kind?: string) {
     : kind === "theatre" ? blankDocument("Obra sin título", "theatre")
     : kind === "audio" ? blankDocument("Pieza de audio sin título", "audio")
     : blankDocument();
-  await set(docKey(doc.id), doc);
-  const index = [...st().index, summary(doc)];
-  await set(INDEX_KEY, index);
+  await put(doc);
   localStorage.setItem("guion:active", doc.id);
-  useGuion.setState({ index, doc, save: "saved" });
+  useGuion.setState({ index: withEntry(doc), doc, save: "saved" });
   return doc;
 }
 
 export async function addImportedDoc(doc: ScreenplayDocument) {
   flush();
-  await set(docKey(doc.id), doc);
-  const index = [...st().index, summary(doc)];
-  await set(INDEX_KEY, index);
+  if (await guionStore.exists(doc.id)) doc = { ...doc, id: uid("guion") };
+  await put(doc);
   localStorage.setItem("guion:active", doc.id);
-  useGuion.setState({ index, doc, save: "saved" });
+  useGuion.setState({ index: withEntry(doc), doc, save: "saved" });
 }
 
 export async function duplicateDoc(id: string) {
-  const src = normalize((await get(docKey(id))) as ScreenplayDocument | undefined);
+  const src = normalize(await guionStore.get(id));
   if (!src) return;
   const now = new Date().toISOString();
   const copy = { ...structuredClone(src), id: uid("guion"), title: `${src.title} — copia`, createdAt: now, updatedAt: now, version: 1 };
-  await set(docKey(copy.id), copy);
-  const index = [...st().index, summary(copy)];
-  await set(INDEX_KEY, index);
-  useGuion.setState({ index });
+  await put(copy);
+  useGuion.setState({ index: withEntry(copy) });
 }
 
 export async function renameDoc(id: string, title: string) {
   if (st().doc?.id === id) return patchDoc({ title });
-  const d = (await get(docKey(id))) as ScreenplayDocument | undefined;
+  const d = await guionStore.get(id);
   if (!d) return;
   const next = { ...d, title, updatedAt: new Date().toISOString() };
-  await set(docKey(id), next);
-  const index = st().index.map((e) => (e.id === id ? summary(next) : e));
-  await set(INDEX_KEY, index);
-  useGuion.setState({ index });
+  await put(next);
+  useGuion.setState({ index: withEntry(next) });
 }
 
 export async function deleteDoc(id: string) {
-  await del(docKey(id));
+  await guionStore.remove(id);
   const index = st().index.filter((e) => e.id !== id);
-  await set(INDEX_KEY, index);
   useGuion.setState({ index, doc: st().doc?.id === id ? null : st().doc });
 }
 

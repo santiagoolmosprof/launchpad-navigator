@@ -25,6 +25,16 @@ Todas las apps usan los componentes de `src/suite/shell`, para que se vean y se 
 
 Los menús se describen con los tipos de `src/suite/shell/menu.ts`. Los estilos están en `src/suite/shell/shell.css` y solo usan variables del tema de cada app.
 
+## Archivos y compatibilidad entre apps
+
+- **Formato `.atelier`** (`src/suite/storage/atelier.ts`): contenedor JSON común con `kind` (folio, guion, vector), `id`, fechas, título y el contenido propio de la app. Es el formato nativo sin pérdidas; cada app sigue exportando sus formatos estándar (DOCX, Fountain, FDX, SVG, PDF).
+- **Almacén común** (`src/suite/storage/registry.ts`): todos los documentos viven en IndexedDB. `docStore(kind)` guarda el contenido en `atelier:<kind>:<id>` y una entrada en el registro `atelier:registry`, que alimenta los recientes y la búsqueda del menú principal. Folio y Guion migran solos sus datos antiguos (sin borrarlos).
+- **Bandeja entre apps**: `putInbox(file)` + navegar a `/<kind>?inbox` entrega un archivo a otra app (abrir un `.atelier` desde el menú principal, «Enviar a Folio»). `/<kind>?doc=<id>` abre un documento concreto.
+- **Portapapeles** (`src/suite/clipboard.ts`): al copiar se escriben texto, HTML con formato y los datos de la suite (`application/x-atelier+json`, también incrustados en el HTML). Copiar escenas en Guion y pegarlas en Folio, Word o Google Docs conserva el formato de guion; copiarlas de Folio y pegarlas en Guion recupera los elementos.
+- **Guion ↔ Folio** (`src/suite/bridges/script-html.ts`): los elementos de guion son párrafos con `data-script`; Folio los maqueta y los exporta a DOCX con el formato estándar.
+
+Para que una app nueva sea compatible: guarda con `docStore`, recoge `takeDocParam()` y `takeInbox()` al arrancar, y abre y exporta `.atelier`.
+
 ## Añadir una app
 
 1. Crea su carpeta en `src/apps/<id>` y monta su interfaz con los componentes de `src/suite/shell`.
@@ -40,4 +50,4 @@ npm run build
 npm test
 ```
 
-Stack: Vite, React 19, Tailwind CSS 4, react-router. Todo se guarda en el navegador (IndexedDB / localStorage).
+Stack: Vite, React 19, Tailwind CSS 4, react-router. Todo se guarda en el navegador (IndexedDB, almacén común de la suite).

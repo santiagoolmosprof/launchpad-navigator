@@ -1,15 +1,72 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import { TextSelection } from "@tiptap/pm/state";
+import { Fragment, Slice } from "@tiptap/pm/model";
+import type { EditorView } from "@tiptap/pm/view";
+import { readClip, stripClipMarker, writeClip } from "@/suite/clipboard";
+import { htmlToScriptBlocks, scriptBlocksToHtml, scriptBlocksToText, SCRIPT_TYPES, type ScriptLike } from "@/suite/bridges/script-html";
 import { paginateBlocks, paginateDocument, revisionChangedIds, sceneNumberMap } from "../lib/paginate";
 import { patchDoc, updateDoc } from "../lib/store";
 import type { BlockType, ScreenplayDocument, ScriptBlock } from "../lib/types";
-import { cleanCharacterName, parseHeading } from "../lib/utils";
+import { cleanCharacterName, parseHeading, uid } from "../lib/utils";
 import { blocksToContent, paginationKey, readBlocks, scriptExtensions, Pagination, type PaginationOptions } from "./schema";
 
 const UPPER = new Set<BlockType>(["sceneHeading", "character", "transition", "shot"]);
 const TIMES = ["DÍA", "NOCHE", "AMANECER", "ATARDECER", "CONTINUO", "MÁS TARDE", "MOMENTOS DESPUÉS"];
 const TRANSITIONS = ["CORTE A:", "FUNDIDO A:", "FUNDIDO A NEGRO.", "ENCADENA CON:", "CORTE A NEGRO.", "FUNDIDO DE ENTRADA:"];
+
+/**
+ * Copiar y cortar: además del texto, se escriben el HTML con formato de guion (para Word, Google
+ * Docs o Folio) y los elementos completos para pegarlos en otra app de la suite.
+ */
+function copyBlocks(view: EditorView, ev: ClipboardEvent, cut: boolean) {
+  const { from, to, empty } = view.state.selection;
+  if (empty || !ev.clipboardData) return false;
+  const blocks: ScriptLike[] = [];
+  view.state.doc.slice(from, to).content.forEach((n) => { blocks.push({ type: n.attrs.el as string, text: n.textContent }); });
+  if (!blocks.length) return false;
+  writeClip(ev.clipboardData, {
+    text: scriptBlocksToText(blocks),
+    html: scriptBlocksToHtml(blocks, { inlineStyles: true }),
+    payload: { kind: "guion", type: "blocks", data: blocks },
+  });
+  ev.preventDefault();
+  if (cut) view.dispatch(view.state.tr.deleteSelection().scrollIntoView());
+  return true;
+}
+
+/** Pegar elementos de guion (copiados en Guion, o de un documento de Folio con formato de guion). */
+function pasteBlocks(view: EditorView, ev: ClipboardEvent) {
+  const clip = readClip(ev.clipboardData);
+  const blocks = clip?.kind === "guion" && clip.type === "blocks" && Array.isArray(clip.data)
+    ? (clip.data as ScriptLike[])
+    : htmlToScriptBlocks(stripClipMarker(ev.clipboardData?.getData("text/html") ?? ""));
+  if (!blocks?.length) return false;
+  const { schema } = view.state;
+  const nodes = blocks
+    .filter((b) => b && typeof b.text === "string" && b.type !== "pageBreak")
+    .map((b) => {
+      const text = b.text.replace(/\n+/g, " ");
+      return schema.nodes.scriptBlock.create({ id: uid("b"), el: SCRIPT_TYPES.has(b.type) ? b.type : "action" }, text ? schema.text(text) : undefined);
+    });
+  if (!nodes.length) return false;
+  const { $from, empty } = view.state.selection;
+  const frag = Fragment.fromArray(nodes);
+  // Varios elementos pegados en una línea vacía o al final de una línea: entran como elementos
+  // completos (sin mezclar el primero con la línea actual).
+  if (nodes.length > 1 && empty && $from.depth === 1) {
+    const blank = $from.parent.content.size === 0;
+    if (blank || $from.parentOffset === $from.parent.content.size) {
+      const at = blank ? $from.before() : $from.after();
+      const tr = blank ? view.state.tr.replaceWith($from.before(), $from.after(), frag) : view.state.tr.insert(at, frag);
+      const end = at + frag.size - 1;
+      view.dispatch(tr.setSelection(TextSelection.near(tr.doc.resolve(end), -1)).scrollIntoView());
+      return true;
+    }
+  }
+  view.dispatch(view.state.tr.replaceSelection(new Slice(frag, 1, 1)).scrollIntoView());
+  return true;
+}
 
 type Suggest = { items: string[]; index: number; from: number; to: number; x: number; y: number } | null;
 
@@ -63,6 +120,11 @@ export function ScriptEditor({ doc, zoom, sceneNumbers, onEditor, onPages }: { d
     immediatelyRender: false,
     editorProps: {
       attributes: { class: "gs-editor", spellcheck: "true", lang: "es", "aria-label": "Texto del guion" },
+      handleDOMEvents: {
+        copy: (view, ev) => copyBlocks(view, ev, false),
+        cut: (view, ev) => copyBlocks(view, ev, true),
+      },
+      handlePaste: (view, ev) => pasteBlocks(view, ev),
       handleKeyDown: (view, ev) => {
         const s = suggestRef.current;
         if (!s) return false;

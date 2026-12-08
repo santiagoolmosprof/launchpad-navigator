@@ -1,4 +1,6 @@
 import { del as idbDel, get as idbGet, set as idbSet } from "idb-keyval";
+import { downloadAtelier, isAtelierName, parseAtelier, wrapAtelier, type AtelierFile } from "@/suite/storage/atelier";
+import { putInbox, removeEntry, upsertEntry } from "@/suite/storage/registry";
 import { download, exportSVGString, safeName, validateDoc } from "./io";
 import { uid } from "./ops";
 import { ed, useEd } from "./store";
@@ -74,8 +76,15 @@ export async function saveDoc(as = false) {
 export async function openWithPicker(openSvg: (f: File) => Promise<void>): Promise<boolean> {
   if (!W().showOpenFilePicker) return false;
   try {
-    const [h] = await W().showOpenFilePicker!({ types: [{ description: "Vector, SVG, PDF o Illustrator", accept: { "application/json": [".json"], "image/svg+xml": [".svg"], "application/pdf": [".pdf", ".ai"] } }] });
+    const [h] = await W().showOpenFilePicker!({ types: [{ description: "Vector, SVG, PDF o Illustrator", accept: { "application/json": [".json"], "application/vnd.atelier+json": [".atelier"], "image/svg+xml": [".svg"], "application/pdf": [".pdf", ".ai"] } }] });
     const file = await h.getFile();
+    if (isAtelierName(file.name)) {
+      const af = parseAtelier(await file.text());
+      if (af.kind !== "vector") { await putInbox(af); window.location.assign(`/${af.kind}?inbox`); return true; }
+      ed().loadDoc(vectorFromAtelier(af)); linkFile(null);
+      ed().notify(`Abierto «${af.title}».`);
+      return true;
+    }
     if (/\.(svg|pdf|ai)$/i.test(file.name)) { await openSvg(file); linkFile(null); return true; }
     const d = ensureDocId(validateDoc(JSON.parse(await file.text())));
     ed().loadDoc(d);
@@ -111,9 +120,12 @@ export async function touchRecent(d: Doc, forceThumb = false) {
   }
   const entry: Recent = { id: d.id!, name: d.name, updated: Date.now(), thumb, file: handle?.name ?? prev?.file };
   const next = [entry, ...list.filter((r) => r.id !== d.id)];
-  for (const old of next.slice(MAX)) { await idbDel(docKey(old.id)); await idbDel(handleKey(old.id)); }
+  for (const old of next.slice(MAX)) { await idbDel(docKey(old.id)); await idbDel(handleKey(old.id)); await removeEntry("vector", old.id); }
   await idbSet(docKey(d.id!), d);
   await idbSet(RECENTS, next.slice(0, MAX));
+  // Registro común de la suite (recientes del menú principal). Miniaturas pequeñas solamente.
+  const now = new Date().toISOString();
+  await upsertEntry({ id: d.id!, kind: "vector", title: d.name, updatedAt: now, thumb: thumb && thumb.length < 80_000 ? thumb : undefined, meta: `${d.artboards.length} ${d.artboards.length === 1 ? "mesa" : "mesas"}` });
 }
 
 export async function openRecent(id: string) {
@@ -129,4 +141,24 @@ export async function removeRecent(id: string) {
   await idbSet(RECENTS, (await listRecents()).filter((r) => r.id !== id));
   await idbDel(docKey(id));
   await idbDel(handleKey(id));
+  await removeEntry("vector", id);
 }
+
+/* ---------- Formato común de la suite (.atelier) ---------- */
+
+export function vectorToAtelier(d: Doc) {
+  ensureDocId(d);
+  const now = new Date().toISOString();
+  return wrapAtelier("vector", { id: d.id!, title: d.name, createdAt: now, updatedAt: now }, d);
+}
+
+/** Abre un .atelier de Vector (lo valida como cualquier documento de Vector). */
+export function vectorFromAtelier(f: AtelierFile): Doc {
+  if (f.kind !== "vector") throw new Error(`Este archivo es de ${f.kind === "folio" ? "Folio" : "Guion"}: ábrelo en su app.`);
+  const d = validateDoc(structuredClone(f.payload));
+  d.id = f.id;
+  d.name = f.title || d.name;
+  return d;
+}
+
+export const exportAtelier = () => downloadAtelier(vectorToAtelier(ed().doc));

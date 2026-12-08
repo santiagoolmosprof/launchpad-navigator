@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import { Download, FileText, Focus, ListTree, Printer } from "lucide-react";
 import { toast, Toaster } from "sonner";
@@ -10,16 +11,20 @@ import { FolioToolbar } from "./components/FolioToolbar";
 import { extractHeadings } from "./components/OutlineSidebar";
 import { FindReplaceBar } from "./components/FindReplaceBar";
 import { createFolioExtensions } from "./lib/editor-extensions";
+import { readClip } from "@/suite/clipboard";
+import { scriptBlocksToHtml, type ScriptLike } from "@/suite/bridges/script-html";
+import { downloadAtelier, isAtelierName, readAtelierFile } from "@/suite/storage/atelier";
+import { putInbox, takeDocParam, takeInbox } from "@/suite/storage/registry";
 import "./folio.css";
 import {
-  createDocumentFromTemplate, DEFAULT_PAGE_SETTINGS, DOCUMENT_TEMPLATES, MARGIN_PX, PAGE_DIMENSIONS_PX, getSheetDimensions, loadDocumentsFromStorage, saveDocumentsToStorage, stripHtmlToText,
+  createDocumentFromTemplate, DEFAULT_PAGE_SETTINGS, DOCUMENT_TEMPLATES, generateDocId, MARGIN_PX, PAGE_DIMENSIONS_PX, getSheetDimensions, loadFolioDocuments, saveFolioDocuments, stripHtmlToText,
   type FolioDocument, type MarginPreset, type PageSettings, type PageSize,
 } from "./lib/documents";
 
 /**
  * Folio: procesador de textos de la suite. El estado del texto vive en TipTap y solo se
- * sustituye al cambiar de documento; el guardado es local (localStorage) con volcado al ocultar
- * la página. Importar/exportar DOCX carga sus librerías solo cuando se usan.
+ * sustituye al cambiar de documento. Guarda en el almacén común de la suite (IndexedDB), solo
+ * los documentos que cambian, con volcado al ocultar la página. Importar/exportar DOCX carga sus librerías solo cuando se usan.
  */
 export default function FolioApp() {
   const [docs, setDocs] = useState<FolioDocument[]>([]);
@@ -35,6 +40,10 @@ export default function FolioApp() {
   const [linkOpen, setLinkOpen] = useState(false);
   const [, setRevision] = useState(0);
   const live = useRef({ docs, activeId });
+  const savedRef = useRef(new Map<string, FolioDocument>());
+  const booted = useRef(false);
+  const editorRef = useRef<Editor | null>(null);
+  const navigate = useNavigate();
   const activeRef = useRef(activeId);
   const storageReadable = useRef(false);
   const importRef = useRef<HTMLInputElement>(null);
@@ -45,7 +54,16 @@ export default function FolioApp() {
     extensions: createFolioExtensions(),
     immediatelyRender: false,
     content: "<p></p>",
-    editorProps: { attributes: { class: "folio-editor", "aria-label": "Contenido del documento" } },
+    editorProps: {
+      attributes: { class: "folio-editor", "aria-label": "Contenido del documento" },
+      // Escenas copiadas en Guion: se pegan como elementos de guion con su formato.
+      handlePaste: (_view, event) => {
+        const clip = readClip(event.clipboardData);
+        if (clip?.kind !== "guion" || clip.type !== "blocks" || !Array.isArray(clip.data)) return false;
+        editorRef.current?.chain().focus().insertContent(scriptBlocksToHtml(clip.data as ScriptLike[])).run();
+        return true;
+      },
+    },
     onUpdate: ({ editor: e }) => {
       const id = activeRef.current;
       setDocs((p) => p.map((d) => (d.id === id ? { ...d, content: e.getHTML(), updatedAt: new Date().toISOString() } : d)));
@@ -54,15 +72,36 @@ export default function FolioApp() {
     onSelectionUpdate: () => setRevision((r) => r + 1),
   });
 
+  editorRef.current = editor;
+
+  // Carga inicial: documentos del almacén común, `?doc=` del menú principal y la bandeja
+  // (archivos que otra app de la suite envía a Folio).
   useEffect(() => {
-    try {
-      const saved = loadDocumentsFromStorage();
-      storageReadable.current = true;
-      setDocs(saved.docs); setActiveId(saved.activeId); activeRef.current = saved.activeId; setLoaded(true);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "No se pudo leer el almacenamiento local";
-      setStatus("error"); setSaveError(message); toast.error(message);
-    }
+    if (booted.current) return;
+    booted.current = true;
+    void (async () => {
+      try {
+        const saved = await loadFolioDocuments();
+        savedRef.current = new Map(saved.docs.map((d) => [d.id, d]));
+        let list = saved.docs;
+        let current = saved.activeId;
+        const wanted = takeDocParam();
+        if (wanted && list.some((d) => d.id === wanted)) current = wanted;
+        const inbox = await takeInbox("folio");
+        if (inbox) {
+          const { folioFromAtelier } = await import("./lib/io");
+          let doc = folioFromAtelier(inbox);
+          if (list.some((d) => d.id === doc.id)) doc = { ...doc, id: generateDocId() };
+          list = [...list, doc]; current = doc.id;
+          toast.success(`Abierto «${doc.title}»`);
+        }
+        storageReadable.current = true;
+        setDocs(list); setActiveId(current); activeRef.current = current; setLoaded(true);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "No se pudo leer el almacenamiento";
+        setStatus("error"); setSaveError(message); toast.error(message);
+      }
+    })();
   }, []);
   useEffect(() => {
     activeRef.current = activeId;
@@ -70,23 +109,26 @@ export default function FolioApp() {
     // El contenido cambia a través de TipTap; solo un cambio de documento lo sustituye.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeId, editor, loaded]);
+  const persist = useCallback(async () => {
+    if (!storageReadable.current) return;
+    const r = await saveFolioDocuments(live.current.docs, live.current.activeId, savedRef.current);
+    savedRef.current = r.saved;
+    setStatus(r.ok ? "saved" : "error"); setSaveError(r.ok ? null : (r as { error: string }).error);
+  }, []);
   useEffect(() => {
     live.current = { docs, activeId };
     if (!loaded) return;
     setStatus("saving");
-    const t = window.setTimeout(() => {
-      const r = saveDocumentsToStorage(docs, activeId);
-      setStatus(r.ok ? "saved" : "error"); setSaveError(r.ok ? null : (r as { error: string }).error);
-    }, 450);
+    const t = window.setTimeout(() => void persist(), 450);
     return () => window.clearTimeout(t);
-  }, [docs, activeId, loaded]);
+  }, [docs, activeId, loaded, persist]);
   useEffect(() => {
-    const flush = () => { if (storageReadable.current) saveDocumentsToStorage(live.current.docs, live.current.activeId); };
+    const flush = () => void persist();
     const hidden = () => { if (document.visibilityState === "hidden") flush(); };
     window.addEventListener("pagehide", flush); document.addEventListener("visibilitychange", hidden);
     return () => { window.removeEventListener("pagehide", flush); document.removeEventListener("visibilitychange", hidden); };
-  }, []);
-  const saveNow = () => { if (!storageReadable.current) return; const r = saveDocumentsToStorage(live.current.docs, live.current.activeId); setStatus(r.ok ? "saved" : "error"); };
+  }, [persist]);
+  const saveNow = () => void persist();
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase();
@@ -105,6 +147,16 @@ export default function FolioApp() {
   const remove = (id: string) => { const rest = docs.filter((d) => d.id !== id); setDocs(rest); if (activeId === id) setActiveId(rest[0]?.id ?? null); };
   const importFile = async (file: File) => {
     try {
+      if (isAtelierName(file.name)) {
+        const f = await readAtelierFile(file);
+        if (f.kind === "vector") { await putInbox(f); navigate("/vector?inbox"); return; }
+        const { folioFromAtelier } = await import("./lib/io");
+        let doc = folioFromAtelier(f);
+        if (docs.some((d) => d.id === doc.id)) doc = { ...doc, id: generateDocId() };
+        setDocs((p) => [...p, doc]); setActiveId(doc.id); setView("editor");
+        toast.success(f.kind === "guion" ? "Guion abierto como documento" : "Documento abierto");
+        return;
+      }
       const { importDocumentFile } = await import("./lib/io");
       const r = await importDocumentFile(file);
       const doc = { ...createDocumentFromTemplate(), title: r.title, content: r.content };
@@ -113,12 +165,13 @@ export default function FolioApp() {
       if (/\.docx$/i.test(file.name)) toast.info("El formato complejo de Word puede variar al importarlo.");
     } catch (err) { toast.error(err instanceof Error ? err.message : "No se pudo importar el documento"); }
   };
-  const exportFile = async (type: "docx" | "txt") => {
+  const exportFile = async (type: "docx" | "txt" | "atelier") => {
     if (!active) return;
     try {
       const io = await import("./lib/io");
       const fresh = { ...active, content: editor?.getHTML() ?? active.content };
-      if (type === "docx") { await io.exportDocumentToDocx(fresh); toast.info("DOCX exportado. El formato complejo puede variar."); } else io.exportDocumentToTxt(fresh);
+      if (type === "atelier") downloadAtelier(io.folioToAtelier(fresh));
+      else if (type === "docx") { await io.exportDocumentToDocx(fresh); toast.info("DOCX exportado. El formato complejo puede variar."); } else io.exportDocumentToTxt(fresh);
     } catch { toast.error("No se pudo exportar el documento"); }
   };
   const insertImage = (file: File) => {
@@ -147,7 +200,7 @@ export default function FolioApp() {
   return (
     <AppFrame app="folio" title={view === "editor" ? active?.title : "Documentos"} className={focus ? "is-focus" : undefined}>
       <Toaster position="bottom-center" richColors closeButton />
-      <input ref={importRef} type="file" accept=".docx,.txt,.html,.htm,.md" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void importFile(f); e.target.value = ""; }} />
+      <input ref={importRef} type="file" accept=".docx,.txt,.html,.htm,.atelier" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void importFile(f); e.target.value = ""; }} />
       <input ref={imageRef} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) insertImage(f); e.target.value = ""; }} />
       {saveError && <div role="alert" className="folio-save-error no-print">Error al guardar: {saveError} · Exporta tu documento para conservar una copia.</div>}
 
@@ -172,7 +225,7 @@ export default function FolioApp() {
         <Library
           app="folio" heading="Documentos" newLabel="Nuevo documento" items={items}
           templates={DOCUMENT_TEMPLATES.map((t) => ({ id: t.id, name: t.name, description: t.description, tag: t.id }))}
-          accept=".docx,.txt,.html,.htm,.md" onImport={(f) => void importFile(f)}
+          accept=".docx,.txt,.html,.htm,.atelier" onImport={(f) => void importFile(f)}
           onOpen={(id) => { setActiveId(id); setView("editor"); }} onCreate={create} onDuplicate={duplicate} onRename={(id, title) => update(id, { title })} onDelete={remove}
         />
       ) : <>
@@ -240,7 +293,7 @@ type MenuArgs = {
   editor: Editor | null; settings: PageSettings; setPage: (p: Partial<PageSettings>) => void;
   outline: boolean; setOutline: (v: boolean) => void; focus: boolean; setFocus: (v: boolean) => void; setFind: (v: boolean) => void;
   zoom: number; setZoom: (v: number) => void; create: (t?: string) => void; openLibrary: () => void; importDoc: () => void;
-  exportFile: (t: "docx" | "txt") => void; insertImage: () => void; insertLink: () => void; saveNow: () => void; hasDoc: boolean;
+  exportFile: (t: "docx" | "txt" | "atelier") => void; insertImage: () => void; insertLink: () => void; saveNow: () => void; hasDoc: boolean;
 };
 
 function useFolioMenus(a: MenuArgs): MenuDef[] {
@@ -253,9 +306,10 @@ function useFolioMenus(a: MenuArgs): MenuDef[] {
       { sub: "Nuevo desde plantilla", items: DOCUMENT_TEMPLATES.map((t) => ({ label: t.name, run: () => a.create(t.id) })) },
       { label: "Mis documentos…", run: a.openLibrary },
       "-",
-      { label: "Importar DOCX, TXT o HTML…", run: a.importDoc },
+      { label: "Abrir o importar (Atelier, DOCX, TXT, HTML)…", run: a.importDoc },
       { label: "Guardar ahora", sc: `${mod}S`, run: a.saveNow },
       { sub: "Exportar", items: [
+        { label: "Documento de Atelier (.atelier)", run: () => a.exportFile("atelier"), disabled: !a.hasDoc },
         { label: "Word (.docx)", run: () => a.exportFile("docx"), disabled: !a.hasDoc },
         { label: "Texto (.txt)", run: () => a.exportFile("txt"), disabled: !a.hasDoc },
         { label: "PDF (imprimir)", run: () => window.print(), disabled: !a.hasDoc },

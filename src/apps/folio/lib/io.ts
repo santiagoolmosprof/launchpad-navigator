@@ -19,7 +19,9 @@ import {
   UnderlineType,
   WidthType,
 } from "docx";
-import { MARGIN_PX, type FolioDocument } from "./documents";
+import { SCRIPT_LAYOUT, scriptToFolioHtml, type ScriptLike } from "@/suite/bridges/script-html";
+import { newId, wrapAtelier, type AtelierFile } from "@/suite/storage/atelier";
+import { DEFAULT_PAGE_SETTINGS, folioEntry, MARGIN_PX, type FolioDocument } from "./documents";
 
 export interface ImportResult {
   title: string;
@@ -135,6 +137,7 @@ interface RunStyle {
   strike?: boolean;
   color?: string;
   font?: string;
+  allCaps?: boolean;
   size?: number;
   shading?: string;
 }
@@ -186,6 +189,7 @@ function extractInlineChildren(node: Node, style: RunStyle = {}): (TextRun | Ext
           ...(style.color ? { color: style.color } : {}),
           ...(style.size ? {size: style.size} : {}),
           ...(style.shading ? {shading: {fill: style.shading, type: ShadingType.CLEAR}} : {}),
+          ...(style.allCaps ? { allCaps: true } : {}),
           font: style.font ?? "Arial",
         }),
       );
@@ -362,6 +366,20 @@ export async function exportDocumentToDocx(doc: FolioDocument) {
       );
       return;
     }
+    const script = el.getAttribute("data-script");
+    const layout = script ? SCRIPT_LAYOUT[script] : undefined;
+    if (layout) {
+      const inch = 1440;
+      const runs = extractInlineChildren(el, { font: "Courier New", size: 24, allCaps: layout.upper, bold: layout.bold, italics: layout.italic });
+      children.push(new Paragraph({
+        alignment: layout.align === "right" ? AlignmentType.RIGHT : layout.align === "center" ? AlignmentType.CENTER : AlignmentType.LEFT,
+        spacing: { before: layout.before ? 240 : 0, after: 0, line: 240 },
+        indent: { left: Math.round(layout.left * inch), right: Math.round(layout.right * inch) },
+        keepNext: script === "character" || script === "sceneHeading" || script === "parenthetical",
+        children: runs.length ? runs : [new TextRun("")],
+      }));
+      return;
+    }
     const runs = extractInlineChildren(el);
     const line = Number(el.style.lineHeight);
     const indentPx = parseFloat(el.style.marginLeft);
@@ -472,4 +490,44 @@ export async function exportDocumentToDocx(doc: FolioDocument) {
 
   const blob = await Packer.toBlob(wordDoc);
   triggerDownload(blob, safeFilename(doc.title, "docx"));
+}
+/* ---------- Formato común de la suite (.atelier) ---------- */
+
+const validSettings = (p: unknown): p is FolioDocument["pageSettings"] => {
+  const s = p as Record<string, unknown> | null;
+  return !!s && ["a4", "letter"].includes(String(s.size)) && ["portrait", "landscape"].includes(String(s.orientation)) && ["normal", "narrow", "wide"].includes(String(s.margins));
+};
+
+export function folioToAtelier(doc: FolioDocument): AtelierFile<{ content: string; pageSettings: FolioDocument["pageSettings"] }> {
+  return wrapAtelier("folio", { id: doc.id, title: doc.title, createdAt: doc.createdAt, updatedAt: doc.updatedAt, preview: folioEntry(doc).preview }, { content: doc.content, pageSettings: doc.pageSettings });
+}
+
+/**
+ * Convierte un .atelier en documento de Folio. Abre documentos de Folio y también guiones
+ * (como documento con formato de guion). El HTML se sanea siempre: el archivo viene de fuera.
+ */
+export function folioFromAtelier(f: AtelierFile): FolioDocument {
+  const now = new Date().toISOString();
+  if (f.kind === "folio") {
+    const p = f.payload as { content?: unknown; pageSettings?: unknown };
+    if (typeof p.content !== "string") throw new Error("El documento de Folio está dañado.");
+    return {
+      id: f.id, title: f.title || "Documento sin título",
+      content: sanitizeDocumentHtml(p.content) || "<p></p>",
+      pageSettings: validSettings(p.pageSettings) ? { ...p.pageSettings } : { ...DEFAULT_PAGE_SETTINGS },
+      createdAt: f.createdAt, updatedAt: f.updatedAt,
+    };
+  }
+  if (f.kind === "guion") {
+    const p = f.payload as { blocks?: unknown; author?: unknown };
+    if (!Array.isArray(p.blocks)) throw new Error("El guion está dañado.");
+    const blocks = p.blocks.filter((b): b is ScriptLike => !!b && typeof b === "object" && typeof (b as ScriptLike).type === "string" && typeof (b as ScriptLike).text === "string");
+    return {
+      id: newId("folio"), title: f.title || "Guion",
+      content: sanitizeDocumentHtml(scriptToFolioHtml(f.title, typeof p.author === "string" ? p.author : "", blocks)),
+      pageSettings: { size: "letter", orientation: "portrait", margins: "normal" },
+      createdAt: now, updatedAt: now,
+    };
+  }
+  throw new Error("Este archivo es un dibujo de Vector: ábrelo en Vector.");
 }

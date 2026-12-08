@@ -15,6 +15,7 @@ import TableHeader from "@tiptap/extension-table-header";
 import TableCell from "@tiptap/extension-table-cell";
 import Image from "@tiptap/extension-image";
 import CharacterCount from "@tiptap/extension-character-count";
+import { SCRIPT_TYPES } from "@/suite/bridges/script-html";
 
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
@@ -179,6 +180,29 @@ export const LineHeight = Extension.create({
   },
 });
 
+/**
+ * Elementos de guion dentro de Folio (guiones enviados desde Guion o pegados): el párrafo
+ * recuerda su tipo en `data-script` y Folio lo maqueta con el formato estándar de guion.
+ */
+export const ScriptParagraph = Extension.create({
+  name: "scriptParagraph",
+  addGlobalAttributes() {
+    return [{
+      types: ["paragraph"],
+      attributes: {
+        script: {
+          default: null,
+          parseHTML: (el) => {
+            const v = el.getAttribute("data-script");
+            return v && SCRIPT_TYPES.has(v) ? v : null;
+          },
+          renderHTML: (a) => (a["script"] ? { "data-script": a["script"], class: `folio-script folio-script-${a["script"]}` } : {}),
+        },
+      },
+    }];
+  },
+});
+
 export function createFolioExtensions() {
   return [
     StarterKit.configure({
@@ -206,5 +230,6 @@ export function createFolioExtensions() {
     TableCell,
     Image.configure({ allowBase64: true }),
     CharacterCount,
+    ScriptParagraph,
   ];
 }

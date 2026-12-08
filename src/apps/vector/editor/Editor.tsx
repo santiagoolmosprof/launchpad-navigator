@@ -6,7 +6,9 @@ import { Canvas } from "./Canvas";
 import { Dialogs } from "./Dialogs";
 import { autosave, download, exportPDF, exportSVGString, importSVG, loadAutosave, safeName, validateDoc } from "./io";
 import { uid, walk } from "./ops";
-import { openWithPicker, saveDoc, touchRecent } from "./files";
+import { exportAtelier, openRecent, openWithPicker, saveDoc, touchRecent, vectorFromAtelier } from "./files";
+import { isAtelierName, readAtelierFile } from "@/suite/storage/atelier";
+import { putInbox, takeDocParam, takeInbox } from "@/suite/storage/registry";
 import { RightPanels } from "./Panels";
 import { blankDoc, sampleDoc } from "./sample";
 import { installClipboard } from "./clipboard";
@@ -27,11 +29,24 @@ export default function Editor() {
   const ui = useEd((s) => s.ui);
   const toast = useEd((s) => s.toast);
 
-  // load autosave or sample
+  // Carga inicial: archivo enviado desde otra app (bandeja), `?doc=` del menú principal,
+  // o el autoguardado (o el ejemplo).
+  const booted = useRef(false);
   useEffect(() => {
+    if (booted.current) return;
+    booted.current = true;
     (async () => {
-      const saved = await loadAutosave();
-      ed().loadDoc(saved ?? sampleDoc());
+      const wanted = takeDocParam();
+      const inbox = await takeInbox("vector");
+      let opened = false;
+      if (inbox) {
+        try { ed().loadDoc(vectorFromAtelier(inbox)); opened = true; ed().notify(`Abierto «${inbox.title}».`); }
+        catch (err) { ed().notify((err as Error).message, "error"); }
+      } else if (wanted) {
+        await openRecent(wanted);
+        opened = ed().doc.id === wanted;
+      }
+      if (!opened) ed().loadDoc((await loadAutosave()) ?? sampleDoc());
       useEd.setState({ saveState: "saved" });
       setTimeout(A.fitArtboard, 30);
     })();
@@ -65,6 +80,7 @@ export default function Editor() {
     place: () => imgRef.current?.click(),
     save: () => void saveDoc(),
     saveAs: () => void saveDoc(true),
+    exportAtelier,
     recent: () => ed().setUI({ dialog: "recent" }),
     exportDlg: () => ed().setUI({ dialog: "export" }),
     exportSvgQuick: async () => { const d = ed().doc; const ab = d.artboards.find((a) => a.id === d.activeArtboard)!; download(new Blob([await exportSVGString(d, ab)], { type: "image/svg+xml" }), `${safeName(d.name)}-${safeName(ab.name)}.svg`); },
@@ -244,9 +260,17 @@ export default function Editor() {
       <Dialogs />
       {toast && <div role="status" className={`vs-toast ${toast.kind === "error" ? "is-error" : ""}`}>{toast.msg}</div>}
 
-      <input ref={openRef} type="file" accept=".json,application/json,.svg,image/svg+xml,.pdf,application/pdf,.ai" hidden onChange={async (e) => {
+      <input ref={openRef} type="file" accept=".atelier,.json,application/json,.svg,image/svg+xml,.pdf,application/pdf,.ai" hidden onChange={async (e) => {
         const file = e.target.files?.[0]; e.target.value = "";
         if (!file) return;
+        if (isAtelierName(file.name)) {
+          try {
+            const af = await readAtelierFile(file);
+            if (af.kind !== "vector") { await putInbox(af); window.location.assign(`/${af.kind}?inbox`); return; }
+            ed().loadDoc(vectorFromAtelier(af)); setTimeout(A.fitArtboard, 30); ed().notify(`Abierto «${af.title}».`);
+          } catch (err) { ed().notify((err as Error).message || "No se pudo abrir el archivo.", "error"); }
+          return;
+        }
         if (/\.(svg|pdf|ai)$/i.test(file.name) || file.type === "image/svg+xml" || file.type === "application/pdf") return void openFile(file);
         try { ed().loadDoc(validateDoc(JSON.parse(await readText(file)))); setTimeout(A.fitArtboard, 30); ed().notify(`Abierto «${file.name}».`); }
         catch (err) { ed().notify((err as Error).message || "No se pudo abrir el archivo.", "error"); }
