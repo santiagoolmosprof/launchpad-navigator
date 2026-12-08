@@ -301,3 +301,17 @@ html[data-theme="dark"] .st-comment { background: oklch(0.88 0.12 85 / 0.45); }
 .st-review-tabs button:hover { color: var(--foreground); background: var(--accent); }
 .st-review-tabs button.is-on { background: var(--brand-soft); color: var(--brand); }
 .st-side.is-right .st-side-body:has(> .st-review) { overflow: hidden; }
+
+/* ---------- Corrector ortográfico ---------- */
+.st-misspelled { text-decoration: underline wavy oklch(0.6 0.2 25); text-decoration-thickness: 1.2px; text-underline-offset: 3px; text-decoration-skip-ink: none; }
+@media print { .st-misspelled { text-decoration: none; } }
+.st-spell-menu { position: fixed; z-index: 60; min-width: 200px; max-width: 300px; padding: 4px; background: var(--popover); color: var(--popover-foreground); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 10px 30px oklch(0 0 0 / 0.16); font-size: 13px; }
+.st-spell-menu button { display: flex; align-items: center; gap: 7px; width: 100%; padding: 5px 9px; border-radius: 5px; text-align: left; font-size: 12.5px; }
+.st-spell-menu button:hover, .st-spell-menu button:focus-visible { background: var(--accent); outline: none; }
+.st-spell-menu button.is-suggestion { font-weight: 600; }
+.st-spell-menu svg { width: 14px; height: 14px; color: var(--muted-foreground); }
+.st-spell-menu hr { margin: 4px 0; border: 0; border-top: 1px solid var(--border); }
+.st-dict-list { max-height: 280px; overflow: auto; margin-top: 10px; border: 1px solid var(--border); border-radius: 8px; }
+.st-dict-list li { display: flex; align-items: center; justify-content: space-between; padding: 3px 4px 3px 12px; border-bottom: 1px solid var(--border); font-size: 13px; }
+.st-dict-list li:last-child { border-bottom: 0; }
+.st-dict-list li.st-muted { padding: 10px 12px; font-size: 12px; }

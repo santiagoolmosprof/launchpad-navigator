@@ -10,6 +10,7 @@ import { patchDoc, updateDoc } from "../lib/store";
 import type { BlockType, ScreenplayDocument, ScriptBlock } from "../lib/types";
 import { cleanCharacterName, parseHeading, uid } from "../lib/utils";
 import { Comments, mergeAnchors } from "@/suite/review/comments";
+import { SpellCheck } from "@/suite/spell/extension";
 import { blocksToContent, paginationKey, readBlocks, scriptExtensions, Pagination, type PaginationOptions } from "./schema";
 
 const UPPER = new Set<BlockType>(["sceneHeading", "character", "transition", "shot"]);
@@ -127,14 +128,23 @@ export function ScriptEditor({ doc, zoom, sceneNumbers, onEditor, onPages, onCom
   };
 
   const editor = useEditor({
-    extensions: [...scriptExtensions().map((x) => (x === Pagination ? Pagination.configure({ options: opts }) : x)), Comments.configure({
+    extensions: [...scriptExtensions().map((x) => (x === Pagination ? Pagination.configure({ options: opts }) : x)), SpellCheck.configure({
+      // Los personajes y localizaciones del guion no se marcan como errores.
+      ignore: () => {
+        const d = docRef.current;
+        const set = new Set<string>();
+        for (const name of [...Object.keys(d.characters), ...Object.keys(d.locations), ...d.blocks.filter((b) => b.type === "character").map((b) => cleanCharacterName(b.text))])
+          for (const w of name.split(/[^\p{L}\p{M}'’-]+/u)) if (w) { set.add(w); set.add(w.toLowerCase()); set.add(w[0]!.toUpperCase() + w.slice(1).toLowerCase()); }
+        return set;
+      },
+    }), Comments.configure({
       onAnchors: (anchors) => updateDoc((d) => { const c = d.comments && mergeAnchors(d.comments, anchors); return c && c !== d.comments ? { ...d, comments: c } : d; }),
       onActivate: (id) => onCommentRef.current?.(id),
     })],
     content: blocksToContent(doc.blocks),
     immediatelyRender: false,
     editorProps: {
-      attributes: { class: "gs-editor", spellcheck: "true", lang: "es", "aria-label": "Texto del guion" },
+      attributes: { class: "gs-editor", spellcheck: "false", lang: "es", "aria-label": "Texto del guion" },
       handleDOMEvents: {
         copy: (view, ev) => copyBlocks(view, ev, false),
         cut: (view, ev) => copyBlocks(view, ev, true),

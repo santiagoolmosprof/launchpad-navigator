@@ -4,6 +4,7 @@ import { History, Lock, Pause, Play, Plus, RotateCcw, Search, Square, Unlock } f
 import { create } from "zustand";
 import { SidePanel } from "@/suite/shell/AppShell";
 import { commentFromSelection, CommentsPanel, VersionsPanel } from "@/suite/review/ReviewPanels";
+import { SpellMenu } from "@/suite/spell/SpellMenu";
 import { ScriptEditor } from "../editor/ScriptEditor";
 import { readBlocks } from "../editor/schema";
 import { exportScreenplayPDF } from "../lib/io";
@@ -51,6 +52,7 @@ export function WriteView({ ui, setUI, editor, setEditor, onPages }: { ui: Write
     <div className="st-body">
       {ui.navigator && <Navigator scenes={scenes} current={current} onPick={(id) => jumpToBlock(editor, id)} />}
       <main className="st-stage gs-stage" aria-label="Guion">
+        <SpellMenu editor={editor} />
         <ScriptEditor doc={doc} zoom={ui.zoom} sceneNumbers={ui.sceneNumbers} onEditor={setEditor} onPages={onPages} onComment={(id) => { useCommentUI.setState({ active: id }); if (id) setUI({ inspector: true, tab: "comments" }); }} />
       </main>
       {ui.inspector && (

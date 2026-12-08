@@ -11,6 +11,8 @@ import { themeMenu, useTheme } from "@/suite/theme";
 import { Comments, mergeAnchors, suiteAuthor, type DocComment } from "@/suite/review/comments";
 import { finalHtml, htmlWithComments, TrackChanges } from "./lib/track-changes";
 import { ChangesPanel } from "./components/ChangesPanel";
+import { SpellCheck } from "@/suite/spell/extension";
+import { DictionaryDialog, SpellMenu, useSpellMenuItems } from "@/suite/spell/SpellMenu";
 import { autoVersion, commentFromSelection, CommentsPanel, VersionsPanel } from "@/suite/review/ReviewPanels";
 import { FolioToolbar } from "./components/FolioToolbar";
 import { extractHeadings } from "./components/OutlineSidebar";
@@ -66,6 +68,7 @@ export default function FolioApp() {
   const [review, setReview] = useState<ReviewTab | null>(null);
   const [activeComment, setActiveComment] = useState<string | null>(null);
   const [finalView, setFinalView] = useState(false);
+  const [dictOpen, setDictOpen] = useState(false);
   const [, setRevision] = useState(0);
   const live = useRef({ docs, activeId });
   const savedRef = useRef(new Map<string, FolioDocument>());
@@ -79,7 +82,7 @@ export default function FolioApp() {
   const active = docs.find((d) => d.id === activeId);
 
   const editor = useEditor({
-    extensions: [...createFolioExtensions(), TrackChanges.configure({ author: suiteAuthor }), Comments.configure({
+    extensions: [...createFolioExtensions(), TrackChanges.configure({ author: suiteAuthor }), SpellCheck, Comments.configure({
       // Las anclas se mueven al escribir: se guardan con el documento activo.
       onAnchors: (anchors) => { const id = activeRef.current; setDocs((p) => p.map((d) => (d.id === id && d.comments ? { ...d, comments: mergeAnchors(d.comments, anchors) } : d))); },
       onActivate: (id) => { setActiveComment(id); if (id) setReview("comments"); },
@@ -87,7 +90,7 @@ export default function FolioApp() {
     immediatelyRender: false,
     content: "<p></p>",
     editorProps: {
-      attributes: { class: "folio-editor", "aria-label": "Contenido del documento" },
+      attributes: { class: "folio-editor", spellcheck: "false", lang: "es", "aria-label": "Contenido del documento" },
       // Escenas copiadas en Guion: se pegan como elementos de guion con su formato.
       handlePaste: (_view, event) => {
         const clip = readClip(event.clipboardData);
@@ -323,7 +326,7 @@ export default function FolioApp() {
   const text = editor?.getText() ?? "";
   const words = text.trim() ? text.trim().split(/\s+/).length : 0;
   const pagesEstimate = paged ? pageCount(editor) : Math.max(1, Math.ceil(words / 450));
-  const menus = useFolioMenus({ tracking, toggleTrack, finalView, setFinalView, review, setReview, newComment, saveVersion: () => { setVersions([...versions, snapshot(`Versión ${versions.length + 1}`)]); setReview("versions"); toast.success("Versión guardada"); }, editor, settings, setPage, outline, setOutline, focus, setFocus, setFind, zoom, setZoom, create, openLibrary: () => setView("library"), importDoc: () => importRef.current?.click(), exportFile, insertImage: () => imageRef.current?.click(), insertLink: () => setLinkOpen(true), saveNow, hasDoc: !!active, openStyles: () => setStylesOpen(true), paged, setPaged, openChrome: () => setChromeOpen(true), newNote: () => setNote({ pos: null, text: "" }) });
+  const menus = useFolioMenus({ openDictionary: () => setDictOpen(true), tracking, toggleTrack, finalView, setFinalView, review, setReview, newComment, saveVersion: () => { setVersions([...versions, snapshot(`Versión ${versions.length + 1}`)]); setReview("versions"); toast.success("Versión guardada"); }, editor, settings, setPage, outline, setOutline, focus, setFocus, setFind, zoom, setZoom, create, openLibrary: () => setView("library"), importDoc: () => importRef.current?.click(), exportFile, insertImage: () => imageRef.current?.click(), insertLink: () => setLinkOpen(true), saveNow, hasDoc: !!active, openStyles: () => setStylesOpen(true), paged, setPaged, openChrome: () => setChromeOpen(true), newNote: () => setNote({ pos: null, text: "" }) });
   const items = useMemo(() => docs.map((d) => ({ id: d.id, title: d.title, updatedAt: d.updatedAt, preview: stripHtmlToText(d.content).slice(0, 300), meta: PAGE_DIMENSIONS_PX[d.pageSettings.size].label.split(" ")[0] })), [docs]);
 
   return (
@@ -410,6 +413,8 @@ export default function FolioApp() {
       <LinkDialog open={linkOpen} editor={editor} onClose={() => setLinkOpen(false)} />
       <HeaderFooterDialog open={chromeOpen} settings={settings} onClose={() => setChromeOpen(false)} onSave={(p) => { setPage(p); setPaged(true); }} />
       <StylesDialog open={stylesOpen} editor={editor} styles={active?.styles} onClose={() => setStylesOpen(false)} onSave={(st) => activeId && update(activeId, { styles: st })} />
+      <SpellMenu editor={editor} />
+      <DictionaryDialog open={dictOpen} onClose={() => setDictOpen(false)} />
       <FootnoteDialog note={note} onClose={() => setNote(null)} onSave={saveNote} />
     </AppFrame>
   );
@@ -555,6 +560,7 @@ type ExportType = "docx" | "txt" | "atelier" | "pdf" | "odt" | "md";
 
 type MenuArgs = {
   review: ReviewTab | null; setReview: (v: ReviewTab | null) => void; newComment: () => void; saveVersion: () => void;
+  openDictionary: () => void;
   tracking: boolean; toggleTrack: () => void; finalView: boolean; setFinalView: (v: boolean) => void;
   editor: Editor | null; settings: PageSettings; setPage: (p: Partial<PageSettings>) => void;
   outline: boolean; setOutline: (v: boolean) => void; focus: boolean; setFocus: (v: boolean) => void; setFind: (v: boolean) => void;
@@ -565,6 +571,7 @@ type MenuArgs = {
 
 function useFolioMenus(a: MenuArgs): MenuDef[] {
   const theme = useTheme();
+  const spell = useSpellMenuItems(a.openDictionary);
   const e = a.editor;
   const c = () => e!.chain().focus();
   const inTable = !!e?.isActive("table");
@@ -652,6 +659,8 @@ function useFolioMenus(a: MenuArgs): MenuDef[] {
       { label: "Vista final (sin marcas)", checked: a.finalView, run: () => a.setFinalView(!a.finalView), disabled: !a.hasDoc },
       { label: "Aceptar todos los cambios", run: () => e?.commands.acceptChange(), disabled: !e },
       { label: "Rechazar todos los cambios", run: () => e?.commands.rejectChange(), disabled: !e },
+      "-",
+      ...spell,
       "-",
       { label: "Guardar versión", run: a.saveVersion, disabled: !a.hasDoc },
       { label: "Historial de versiones", checked: a.review === "versions", run: () => a.setReview(a.review === "versions" ? null : "versions"), disabled: !a.hasDoc },

@@ -7,6 +7,7 @@ import { ActionButton, AppFrame, AppHeader, ModeSwitch, StatusBar, ToolButton, T
 import { Library } from "@/suite/shell/Library";
 import { mod, type MenuDef } from "@/suite/shell/menu";
 import { themeMenu, useTheme } from "@/suite/theme";
+import { DictionaryDialog, useSpellMenuItems } from "@/suite/spell/SpellMenu";
 import { KEY_ELEMENTS, setElement, toggleDual } from "./editor/schema";
 import { FindReplace, type FindScope } from "@/suite/shell/FindReplace";
 import { exportFDX, exportFountain, exportScreenplayPDF, importScript } from "./lib/io";
@@ -53,6 +54,7 @@ export default function GuionApp() {
   const [pages, setPages] = useState(1);
   const [naming, setNaming] = useState(false);
   const [find, setFind] = useState(false);
+  const [dictOpen, setDictOpen] = useState(false);
   /** Modo concentración: solo la página, sin barras ni paneles; el párrafo actual resaltado y centrado. */
   const [focus, setFocus] = useState(false);
   const [, force] = useState(0);
@@ -143,7 +145,7 @@ export default function GuionApp() {
   const comment = () => { if (!addGuionComment(editor, () => setWrite({ inspector: true, tab: "comments" }))) toast.info("Selecciona el texto del guion que quieres comentar."); };
   const commentRef = useRef(comment);
   commentRef.current = comment;
-  const menus = useMenus({ focus, setFocus: (v: boolean) => { if (v) go("write", "script"); setFocus(v); }, comment, doc, editor, ui, setWrite, go, newDoc, dual, openFind, importDoc: () => importRef.current?.click(), openLibrary: () => setLibrary(true), saveVersion: () => setNaming(true), setEl, currentEl, sendToFolio: () => void sendToFolio() });
+  const menus = useMenus({ openDictionary: () => setDictOpen(true), focus, setFocus: (v: boolean) => { if (v) go("write", "script"); setFocus(v); }, comment, doc, editor, ui, setWrite, go, newDoc, dual, openFind, importDoc: () => importRef.current?.click(), openLibrary: () => setLibrary(true), saveVersion: () => setNaming(true), setEl, currentEl, sendToFolio: () => void sendToFolio() });
 
   const items = useMemo(() => index.map((e) => ({ id: e.id, title: e.title, updatedAt: e.updatedAt, preview: e.preview, meta: e.meta })), [index]);
 
@@ -236,6 +238,7 @@ export default function GuionApp() {
 
         {!focusing && <GuionStatus doc={doc!} pages={pages} el={ui.mode === "write" && sub === "script" ? currentEl : null} zoom={ui.write.zoom} setZoom={(z) => setWrite({ zoom: z })} />}
       </>}
+      <DictionaryDialog open={dictOpen} onClose={() => setDictOpen(false)} />
       <PromptDialog open={naming} title="Guardar versión" label="Nombre de la versión" initial={`Borrador ${(doc?.history.length ?? 0) + 1}`} confirm="Guardar" onClose={() => setNaming(false)} onSubmit={(n) => { createSnapshot(n); toast.success("Versión guardada"); }} />
     </AppFrame>
   );
@@ -261,7 +264,7 @@ type MenuArgs = {
   doc: ScreenplayDocument | null; editor: Editor | null; ui: ReturnType<typeof loadUI>; setWrite: (p: Partial<WriteUI>) => void;
   go: (m: Mode, sub?: string) => void; newDoc: (k?: string) => void; importDoc: () => void; openLibrary: () => void; saveVersion: () => void;
   setEl: (el: BlockType) => void; currentEl: BlockType; sendToFolio: () => void; dual: () => void; openFind: () => void; comment: () => void;
-  focus: boolean; setFocus: (v: boolean) => void;
+  focus: boolean; setFocus: (v: boolean) => void; openDictionary: () => void;
 };
 
 /** Ámbitos del buscador: por tipo de elemento y por personaje (sus diálogos). */
@@ -290,6 +293,7 @@ function findScopes(editor: Editor | null): FindScope[] {
 
 function useMenus(a: MenuArgs): MenuDef[] {
   const theme = useTheme();
+  const spell = useSpellMenuItems(a.openDictionary);
   const d = a.doc;
   const w = a.ui.write;
   return [
@@ -356,6 +360,8 @@ function useMenus(a: MenuArgs): MenuDef[] {
       { label: "Bloquear numeración de escenas", checked: d?.sceneNumbersLocked, run: () => d && patchDoc(d.sceneNumbersLocked ? { sceneNumbersLocked: false } : { sceneNumbersLocked: true, lockedSceneBaseline: structuredClone(d.blocks) }) },
     ] },
     { title: "Herramientas", items: [
+      ...spell,
+      "-",
       { label: "Lectura en voz alta", run: () => { a.go("write", "script"); a.setWrite({ inspector: true, tab: "voice" }); } },
       { label: "Estadísticas y meta diaria", run: () => a.go("plan", "stats") },
       { label: "Informes", run: () => a.go("produce", "reports") },
