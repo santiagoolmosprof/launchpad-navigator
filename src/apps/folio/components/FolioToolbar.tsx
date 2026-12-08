@@ -3,6 +3,7 @@ import {
   AlignCenter, AlignJustify, AlignLeft, AlignRight, Bold, Highlighter, ImagePlus, IndentDecrease, IndentIncrease, Italic, Link2, List, ListOrdered, Quote, Redo2, RemoveFormatting, Search, Strikethrough, Table as TableIcon, Underline, Undo2,
 } from "lucide-react";
 import { ToolButton, ToolGroup, Toolbar } from "@/suite/shell/AppShell";
+import { currentStyle, STYLE_LIST, type StyleId } from "../lib/styles";
 
 const FONTS = [
   { label: "IBM Plex Sans", value: '"IBM Plex Sans", sans-serif' },
@@ -15,10 +16,9 @@ const SIZES = ["9pt", "10pt", "11pt", "12pt", "14pt", "16pt", "18pt", "24pt", "3
 const LINE_HEIGHTS = [["1.15", "1,15"], ["1.5", "1,5"], ["1.75", "1,75"], ["2", "2,0"]];
 
 /** Barra de formato de Folio (una sola fila, como el resto de apps de la suite). */
-export function FolioToolbar({ editor: e, onFind, onImage, onLink }: { editor: Editor | null; onFind: () => void; onImage: () => void; onLink: () => void }) {
+export function FolioToolbar({ editor: e, onFind, onImage, onLink, onStyles }: { editor: Editor | null; onFind: () => void; onImage: () => void; onLink: () => void; onStyles: () => void }) {
   const c = () => e!.chain().focus();
-  const block = e?.isActive("heading", { level: 1 }) ? "h1" : e?.isActive("heading", { level: 2 }) ? "h2" : e?.isActive("heading", { level: 3 }) ? "h3" : "p";
-  const setBlock = (v: string) => { if (v === "p") c().setParagraph().run(); else c().setHeading({ level: Number(v[1]) as 1 | 2 | 3 }).run(); };
+  const style = currentStyle(e);
   return (
     <Toolbar>
       <ToolGroup>
@@ -26,8 +26,9 @@ export function FolioToolbar({ editor: e, onFind, onImage, onLink }: { editor: E
         <ToolButton title="Rehacer (Ctrl+Y)" disabled={!e?.can().redo()} onClick={() => c().redo().run()}><Redo2 /></ToolButton>
       </ToolGroup>
       <ToolGroup>
-        <select className="st-select" aria-label="Estilo de párrafo" value={block} onChange={(ev) => setBlock(ev.target.value)}>
-          <option value="p">Normal</option><option value="h1">Título 1</option><option value="h2">Título 2</option><option value="h3">Título 3</option>
+        <select className="st-select w-28" aria-label="Estilo" title="Estilo del párrafo" value={style} onChange={(ev) => { if (ev.target.value === "__edit") onStyles(); else e?.commands.applyStyle(ev.target.value as StyleId); }}>
+          {STYLE_LIST.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+          <option value="__edit">Modificar estilos…</option>
         </select>
         <select className="st-select w-32" aria-label="Tipografía" value={(e?.getAttributes("textStyle").fontFamily as string) || ""} onChange={(ev) => ev.target.value ? c().setFontFamily(ev.target.value).run() : c().unsetFontFamily().run()}>
           <option value="">Fuente base</option>

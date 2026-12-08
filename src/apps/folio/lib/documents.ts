@@ -1,6 +1,7 @@
 import { get as idbGet, set as idbSet } from "idb-keyval";
 import { newId } from "@/suite/storage/atelier";
 import { docStore } from "@/suite/storage/registry";
+import type { DocStyles } from "./styles";
 export type PageSize = "a4" | "letter";
 export type PageOrientation = "portrait" | "landscape";
 export type MarginPreset = "normal" | "narrow" | "wide";
@@ -22,6 +23,8 @@ export interface FolioDocument {
   title: string;
   content: string;
   pageSettings: PageSettings;
+  /** Estilos con nombre redefinidos en este documento (los que no aparecen usan los de Folio). */
+  styles?: DocStyles;
   createdAt: string;
   updatedAt: string;
 }

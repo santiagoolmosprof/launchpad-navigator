@@ -12,6 +12,7 @@ import { extractHeadings } from "./components/OutlineSidebar";
 import { FindReplace } from "@/suite/shell/FindReplace";
 import { createFolioExtensions } from "./lib/editor-extensions";
 import { configurePagination, FIELDS, pageCount } from "./lib/pagination";
+import { currentStyle, resolveStyle, STYLE_FONTS, STYLE_LIST, styleFromSelection, stylesCss, type DocStyles, type StyleDef, type StyleId } from "./lib/styles";
 import { readClip } from "@/suite/clipboard";
 import { scriptBlocksToHtml, type ScriptLike } from "@/suite/bridges/script-html";
 import { downloadAtelier, isAtelierName, readAtelierFile } from "@/suite/storage/atelier";
@@ -41,6 +42,7 @@ export default function FolioApp() {
   const [linkOpen, setLinkOpen] = useState(false);
   const [paged, setPaged] = useState(() => localStorage.getItem("folio:paged") !== "0");
   const [chromeOpen, setChromeOpen] = useState(false);
+  const [stylesOpen, setStylesOpen] = useState(false);
   const [note, setNote] = useState<{ pos: number | null; text: string } | null>(null);
   const [, setRevision] = useState(0);
   const live = useRef({ docs, activeId });
@@ -164,7 +166,7 @@ export default function FolioApp() {
 
   const update = (id: string, patch: Partial<FolioDocument>) => setDocs((p) => p.map((d) => (d.id === id ? { ...d, ...patch, updatedAt: new Date().toISOString() } : d)));
   const create = (templateId?: string) => { const doc = createDocumentFromTemplate(DOCUMENT_TEMPLATES.find((t) => t.id === templateId)); setDocs((p) => [...p, doc]); setActiveId(doc.id); setView("editor"); };
-  const duplicate = (id: string) => { const s = docs.find((d) => d.id === id); if (!s) return; const doc = { ...createDocumentFromTemplate(), title: `${s.title} — copia`, content: s.content, pageSettings: { ...s.pageSettings } }; setDocs((p) => [...p, doc]); toast.success("Documento duplicado"); };
+  const duplicate = (id: string) => { const s = docs.find((d) => d.id === id); if (!s) return; const doc = { ...createDocumentFromTemplate(), title: `${s.title} — copia`, content: s.content, pageSettings: { ...s.pageSettings }, ...(s.styles ? { styles: structuredClone(s.styles) } : {}) }; setDocs((p) => [...p, doc]); toast.success("Documento duplicado"); };
   const remove = (id: string) => { const rest = docs.filter((d) => d.id !== id); setDocs(rest); if (activeId === id) setActiveId(rest[0]?.id ?? null); };
   const importFile = async (file: File) => {
     try {
@@ -218,6 +220,7 @@ export default function FolioApp() {
       geometry: paged && active ? { width: sheet.width, height: sheet.minHeight, padX: sheet.padding, padY: sheet.padding } : null,
       chrome: { header: settings.header ?? "", footer: settings.footer ?? "", differentFirst: !!settings.differentFirst },
       title: active?.title ?? "",
+      styleKey: JSON.stringify(active?.styles ?? null),
     });
   });
   const saveNote = (text: string) => {
@@ -232,7 +235,7 @@ export default function FolioApp() {
   const text = editor?.getText() ?? "";
   const words = text.trim() ? text.trim().split(/\s+/).length : 0;
   const pagesEstimate = paged ? pageCount(editor) : Math.max(1, Math.ceil(words / 450));
-  const menus = useFolioMenus({ editor, settings, setPage, outline, setOutline, focus, setFocus, setFind, zoom, setZoom, create, openLibrary: () => setView("library"), importDoc: () => importRef.current?.click(), exportFile, insertImage: () => imageRef.current?.click(), insertLink: () => setLinkOpen(true), saveNow, hasDoc: !!active, paged, setPaged, openChrome: () => setChromeOpen(true), newNote: () => setNote({ pos: null, text: "" }) });
+  const menus = useFolioMenus({ editor, settings, setPage, outline, setOutline, focus, setFocus, setFind, zoom, setZoom, create, openLibrary: () => setView("library"), importDoc: () => importRef.current?.click(), exportFile, insertImage: () => imageRef.current?.click(), insertLink: () => setLinkOpen(true), saveNow, hasDoc: !!active, openStyles: () => setStylesOpen(true), paged, setPaged, openChrome: () => setChromeOpen(true), newNote: () => setNote({ pos: null, text: "" }) });
   const items = useMemo(() => docs.map((d) => ({ id: d.id, title: d.title, updatedAt: d.updatedAt, preview: stripHtmlToText(d.content).slice(0, 300), meta: PAGE_DIMENSIONS_PX[d.pageSettings.size].label.split(" ")[0] })), [docs]);
 
   return (
@@ -267,7 +270,7 @@ export default function FolioApp() {
           onOpen={(id) => { setActiveId(id); setView("editor"); }} onCreate={create} onDuplicate={duplicate} onRename={(id, title) => update(id, { title })} onDelete={remove}
         />
       ) : <>
-        {!focus && <FolioToolbar editor={editor} onFind={() => setFind((v) => !v)} onImage={() => imageRef.current?.click()} onLink={() => setLinkOpen(true)} />}
+        {!focus && <FolioToolbar editor={editor} onStyles={() => setStylesOpen(true)} onFind={() => setFind((v) => !v)} onImage={() => imageRef.current?.click()} onLink={() => setLinkOpen(true)} />}
         <div className="st-body">
           {outline && !focus && (
             <SidePanel title="Índice" actions={<button type="button" className="st-tool" title="Ocultar índice" onClick={() => setOutline(false)}><ListTree /></button>}>
@@ -282,6 +285,7 @@ export default function FolioApp() {
             {focus && <button type="button" className="st-action folio-exit-focus no-print" onClick={() => setFocus(false)}><Focus size={14} /> Salir de concentración</button>}
             {active ? (
               <div className={`folio-print-sheet folio-sheet page-${settings.size} orientation-${settings.orientation}${paged ? " is-paged" : ""}`} style={{ "--sheet-width": `${sheet.width}px`, "--sheet-height": `${sheet.minHeight}px`, "--sheet-padding": `${sheet.padding}px`, "--document-zoom": zoom / 100 } as React.CSSProperties}>
+                <style>{stylesCss(".folio-sheet", active.styles)}</style>
                 <EditorContent editor={editor} />
               </div>
             ) : (
@@ -301,8 +305,68 @@ export default function FolioApp() {
       </>}
       <LinkDialog open={linkOpen} editor={editor} onClose={() => setLinkOpen(false)} />
       <HeaderFooterDialog open={chromeOpen} settings={settings} onClose={() => setChromeOpen(false)} onSave={(p) => { setPage(p); setPaged(true); }} />
+      <StylesDialog open={stylesOpen} editor={editor} styles={active?.styles} onClose={() => setStylesOpen(false)} onSave={(st) => activeId && update(activeId, { styles: st })} />
       <FootnoteDialog note={note} onClose={() => setNote(null)} onSave={saveNote} />
     </AppFrame>
+  );
+}
+
+function StylesDialog({ open, editor, styles, onClose, onSave }: { open: boolean; editor: Editor | null; styles?: DocStyles; onClose: () => void; onSave: (s: DocStyles | undefined) => void }) {
+  const [draft, setDraft] = useState<DocStyles>({});
+  const [sel, setSel] = useState<StyleId>("normal");
+  useEffect(() => { if (open) { setDraft(structuredClone(styles ?? {})); setSel(currentStyle(editor)); } }, [open, styles, editor]);
+  const d = resolveStyle(sel, draft);
+  const set = (p: Partial<StyleDef>) => setDraft((x) => ({ ...x, [sel]: { ...(x[sel] ?? {}), ...p } }));
+  const changed = (id: StyleId) => !!draft[id] && Object.keys(draft[id]!).length > 0;
+  const fontOptions = STYLE_FONTS.some((f) => f.value === d.font) ? STYLE_FONTS : [...STYLE_FONTS, { label: d.font.split(",")[0]!.replace(/"/g, ""), value: d.font }];
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="st-dialog folio-styles-dialog">
+        <DialogTitle>Estilos del documento</DialogTitle>
+        <div className="folio-styles">
+          <ul className="folio-styles-list" role="listbox" aria-label="Estilos">
+            {STYLE_LIST.map((x) => (
+              <li key={x.id}><button type="button" role="option" aria-selected={sel === x.id} className={sel === x.id ? "is-on" : ""} onClick={() => setSel(x.id)}>{x.name}{changed(x.id) && <i title="Modificado"> •</i>}</button></li>
+            ))}
+          </ul>
+          <div className="folio-styles-form">
+            <div className="folio-styles-preview" style={{ fontFamily: d.font, fontSize: `${Math.min(d.size, 28)}pt`, color: d.color, fontWeight: d.bold ? 700 : 400, fontStyle: d.italic ? "italic" : "normal", textTransform: d.upper ? "uppercase" : "none", textAlign: d.align || "left" }}>
+              {STYLE_LIST.find((x) => x.id === sel)!.name}: el veloz murciélago hindú
+            </div>
+            <label>Tipografía
+              <select className="st-select" value={d.font} onChange={(e) => set({ font: e.target.value })}>{fontOptions.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}</select>
+            </label>
+            <div className="folio-styles-row">
+              <label>Tamaño (pt)<input className="st-input" type="number" min={5} max={96} step={0.5} value={d.size} onChange={(e) => set({ size: Math.min(96, Math.max(5, Number(e.target.value) || d.size)) })} /></label>
+              <label>Color<input type="color" className="folio-styles-color" value={d.color.slice(0, 7)} onChange={(e) => set({ color: e.target.value })} /></label>
+              <label>Alineación
+                <select className="st-select" value={d.align} onChange={(e) => set({ align: e.target.value as StyleDef["align"] })}>
+                  <option value="">Según el párrafo</option><option value="left">Izquierda</option><option value="center">Centro</option><option value="right">Derecha</option><option value="justify">Justificado</option>
+                </select>
+              </label>
+            </div>
+            <div className="folio-styles-row">
+              <label>Espacio antes (pt)<input className="st-input" type="number" min={0} max={120} value={d.before} onChange={(e) => set({ before: Math.max(0, Number(e.target.value) || 0) })} /></label>
+              <label>Espacio después (pt)<input className="st-input" type="number" min={0} max={120} value={d.after} onChange={(e) => set({ after: Math.max(0, Number(e.target.value) || 0) })} /></label>
+            </div>
+            <div className="folio-styles-checks">
+              <label><input type="checkbox" checked={d.bold} onChange={(e) => set({ bold: e.target.checked })} /> Negrita</label>
+              <label><input type="checkbox" checked={d.italic} onChange={(e) => set({ italic: e.target.checked })} /> Cursiva</label>
+              <label><input type="checkbox" checked={d.upper} onChange={(e) => set({ upper: e.target.checked })} /> Mayúsculas</label>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              <button type="button" className="st-action" disabled={!editor} title="Usa el formato del texto seleccionado" onClick={() => editor && set(styleFromSelection(editor, d))}>Tomar de la selección</button>
+              <button type="button" className="st-action" disabled={!changed(sel)} onClick={() => setDraft((x) => { const n = { ...x }; delete n[sel]; return n; })}>Restablecer</button>
+            </div>
+          </div>
+        </div>
+        <p className="st-muted text-xs">Los cambios se aplican a todos los párrafos con ese estilo, también al exportar a Word.</p>
+        <div className="st-dialog-actions">
+          <button type="button" className="st-action" onClick={onClose}>Cancelar</button>
+          <button type="button" className="st-action is-primary" onClick={() => { const clean = Object.fromEntries(Object.entries(draft).filter(([, v]) => v && Object.keys(v).length)) as DocStyles; onSave(Object.keys(clean).length ? clean : undefined); onClose(); }}>Guardar estilos</button>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -388,7 +452,7 @@ type MenuArgs = {
   outline: boolean; setOutline: (v: boolean) => void; focus: boolean; setFocus: (v: boolean) => void; setFind: (v: boolean) => void;
   zoom: number; setZoom: (v: number) => void; create: (t?: string) => void; openLibrary: () => void; importDoc: () => void;
   exportFile: (t: "docx" | "txt" | "atelier") => void; insertImage: () => void; insertLink: () => void; saveNow: () => void; hasDoc: boolean;
-  paged: boolean; setPaged: (v: boolean) => void; openChrome: () => void; newNote: () => void;
+  openStyles: () => void; paged: boolean; setPaged: (v: boolean) => void; openChrome: () => void; newNote: () => void;
 };
 
 function useFolioMenus(a: MenuArgs): MenuDef[] {
@@ -439,10 +503,10 @@ function useFolioMenus(a: MenuArgs): MenuDef[] {
       { label: "Números de página", run: () => { a.setPage({ footer: a.settings.footer?.includes("{página}") ? a.settings.footer : "{página}" }); a.setPaged(true); }, disabled: !a.hasDoc },
     ] },
     { title: "Formato", items: [
-      { sub: "Estilo de párrafo", items: [
-        { label: "Normal", run: () => c().setParagraph().run(), checked: e?.isActive("paragraph") },
-        ...([1, 2, 3] as const).map((l) => ({ label: `Título ${l}`, checked: e?.isActive("heading", { level: l }), run: () => c().toggleHeading({ level: l }).run() })),
-        { label: "Cita", checked: e?.isActive("blockquote"), run: () => c().toggleBlockquote().run() },
+      { sub: "Estilo", items: [
+        ...STYLE_LIST.map((x) => ({ label: x.name, checked: currentStyle(e) === x.id, run: () => e?.commands.applyStyle(x.id) })),
+        "-",
+        { label: "Modificar estilos…", run: a.openStyles, disabled: !a.hasDoc },
       ] },
       { sub: "Texto", items: [
         { label: "Negrita", sc: `${mod}B`, checked: e?.isActive("bold"), run: () => c().toggleBold().run() },

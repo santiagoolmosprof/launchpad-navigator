@@ -144,6 +144,7 @@ export interface PaginationStorage {
   title: string;
   pages: number;
   blockPage: Map<number, number>;
+  styleKey?: string;
   refresh?: () => void;
 }
 
@@ -334,10 +335,10 @@ export const Pagination = Extension.create<Record<string, never>, PaginationStor
 });
 
 /** Cambia la página, los encabezados o el título y vuelve a paginar. */
-export function configurePagination(editor: Editor, opts: { geometry: PageGeometry | null; chrome: PageChrome; title: string }) {
+export function configurePagination(editor: Editor, opts: { geometry: PageGeometry | null; chrome: PageChrome; title: string; styleKey?: string }) {
   const s = (editor.storage as unknown as { folioPagination: PaginationStorage }).folioPagination;
   if (!s) return;
-  const same = JSON.stringify([s.geometry, s.chrome, s.title]) === JSON.stringify([opts.geometry, opts.chrome, opts.title]);
+  const same = JSON.stringify([s.geometry, s.chrome, s.title, s.styleKey]) === JSON.stringify([opts.geometry, opts.chrome, opts.title, opts.styleKey]);
   Object.assign(s, opts);
   if (!same && !editor.isDestroyed) s.refresh?.();
 }

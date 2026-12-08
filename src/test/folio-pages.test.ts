@@ -70,3 +70,19 @@ describe("Folio: títulos con el texto siguiente", () => {
     expect(lay.endNotes).toEqual([{ n: 1, text: "n" }]);
   });
 });
+
+import { cleanStyles, resolveStyle, stylesCss } from "@/apps/folio/lib/styles";
+describe("Folio: estilos con nombre", () => {
+  it("solo acepta campos y valores válidos", () => {
+    const st = cleanStyles({ h1: { size: 30, color: "#b42318", font: "x;}</style><script>", bold: "sí" }, otro: { size: 9 }, h2: { size: 9999 } });
+    expect(st).toEqual({ h1: { size: 30, color: "#b42318" } });
+    expect(resolveStyle("h1", st).size).toBe(30);
+    expect(resolveStyle("h2", st).size).toBe(15.5);
+  });
+  it("el CSS queda limitado a la hoja", () => {
+    const css = stylesCss(".folio-sheet", { normal: { size: 12 } });
+    expect(css).toContain(".folio-sheet .folio-editor h1");
+    expect(css).toContain("font-size: 12pt");
+    expect(css).not.toMatch(/<|\}\s*\{/);
+  });
+});

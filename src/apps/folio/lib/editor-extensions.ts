@@ -17,6 +17,7 @@ import Image from "@tiptap/extension-image";
 import CharacterCount from "@tiptap/extension-character-count";
 import { SCRIPT_TYPES } from "@/suite/bridges/script-html";
 import { Footnote, PageBreak, Pagination, TableOfContents } from "./pagination";
+import { NamedStyles } from "./styles";
 
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
@@ -236,5 +237,6 @@ export function createFolioExtensions() {
     TableOfContents,
     Footnote,
     Pagination,
+    NamedStyles,
   ];
 }

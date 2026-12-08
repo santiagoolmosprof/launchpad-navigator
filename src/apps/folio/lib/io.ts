@@ -29,6 +29,7 @@ import { SCRIPT_LAYOUT, scriptToFolioHtml, type ScriptLike } from "@/suite/bridg
 import { newId, wrapAtelier, type AtelierFile } from "@/suite/storage/atelier";
 import { DEFAULT_PAGE_SETTINGS, folioEntry, MARGIN_PX, type FolioDocument } from "./documents";
 import { splitChrome } from "./pagination";
+import { cleanStyles, resolveStyle, STYLE_LIST, type StyleDef } from "./styles";
 
 export interface ImportResult {
   title: string;
@@ -201,7 +202,7 @@ function extractInlineChildren(node: Node, style: RunStyle = {}): InlineRun[] {
           ...(style.size ? {size: style.size} : {}),
           ...(style.shading ? {shading: {fill: style.shading, type: ShadingType.CLEAR}} : {}),
           ...(style.allCaps ? { allCaps: true } : {}),
-          font: style.font ?? "Arial",
+          ...(style.font ? { font: style.font } : {}),
         }),
       );
     }
@@ -339,6 +340,10 @@ export async function exportDocumentToDocx(doc: FolioDocument) {
       children.push(new Paragraph({children: [new ImageRun({type, data: imageData, transformation: {width, height}, altText: {title: el.getAttribute("alt") ?? "Imagen", description: el.getAttribute("alt") ?? "Imagen del documento", name: "Imagen"}})]}));
       return;
     }
+    if (tag === "blockquote" && el.querySelector(":scope > p")) {
+      for (const p of Array.from(el.querySelectorAll(":scope > p"))) children.push(new Paragraph({ style: "Quote", children: extractInlineChildren(p) }));
+      return;
+    }
     if (tag === "h1" || tag === "h2" || tag === "h3") {
       const heading =
         tag === "h1"
@@ -349,7 +354,7 @@ export async function exportDocumentToDocx(doc: FolioDocument) {
       children.push(
         new Paragraph({
           heading,
-          alignment: parseAlignment(el),
+          ...(el.style.textAlign ? { alignment: parseAlignment(el) } : {}),
           children: extractInlineChildren(el),
         }),
       );
@@ -385,8 +390,8 @@ export async function exportDocumentToDocx(doc: FolioDocument) {
     if (tag === "blockquote") {
       children.push(
         new Paragraph({
-          indent: { left: 720 },
-          children: extractInlineChildren(el, { italics: true, color: "475569" }),
+          style: "Quote",
+          children: extractInlineChildren(el),
         }),
       );
       return;
@@ -405,13 +410,16 @@ export async function exportDocumentToDocx(doc: FolioDocument) {
       }));
       return;
     }
+    const named = el.getAttribute("data-style");
+    const wordStyle = named ? STYLE_LIST.find((x) => x.id === named)?.word : undefined;
     const runs = extractInlineChildren(el);
     const line = Number(el.style.lineHeight);
     const indentPx = parseFloat(el.style.marginLeft);
     children.push(
       new Paragraph({
-        alignment: parseAlignment(el),
-        spacing: {after: 140, ...(Number.isFinite(line) && line > 0 ? {line: Math.round(line * 240)} : {})},
+        ...(wordStyle ? { style: wordStyle } : {}),
+        ...(el.style.textAlign ? { alignment: parseAlignment(el) } : {}),
+        ...(Number.isFinite(line) && line > 0 ? { spacing: { line: Math.round(line * 240) } } : {}),
         ...(Number.isFinite(indentPx) && indentPx > 0 ? {indent: {left: Math.round(indentPx * 15)}} : {}),
         children: runs.length ? runs : [new TextRun("")],
       }),
@@ -433,6 +441,7 @@ export async function exportDocumentToDocx(doc: FolioDocument) {
   }
 
   const ps = doc.pageSettings;
+  const normal = resolveStyle("normal", doc.styles);
   const chrome = (text: string | undefined, Kind: typeof Header | typeof Footer) => {
     if (!text?.trim()) return undefined;
     const [l, c, r] = splitChrome(text);
@@ -450,36 +459,16 @@ export async function exportDocumentToDocx(doc: FolioDocument) {
     ...(hasToc ? { features: { updateFields: true } } : {}),
     footnotes: Object.fromEntries(footnotes.map((f, i) => [i + 1, { children: [new Paragraph({ children: [new TextRun({ text: f.text, font: "Arial", size: 18 })] })] }])),
     styles: {
-      default: { document: { run: { font: "Arial", size: 22 } } },
-      paragraphStyles: [
-        {
-          id: "Heading1",
-          name: "Heading 1",
-          basedOn: "Normal",
-          next: "Normal",
-          quickFormat: true,
-          run: { size: 36, bold: true, font: "Arial", color: "1E293B" },
-          paragraph: { spacing: { before: 240, after: 140 }, outlineLevel: 0 },
-        },
-        {
-          id: "Heading2",
-          name: "Heading 2",
-          basedOn: "Normal",
-          next: "Normal",
-          quickFormat: true,
-          run: { size: 28, bold: true, font: "Arial", color: "1E3A5F" },
-          paragraph: { spacing: { before: 200, after: 100 }, outlineLevel: 1 },
-        },
-        {
-          id: "Heading3",
-          name: "Heading 3",
-          basedOn: "Normal",
-          next: "Normal",
-          quickFormat: true,
-          run: { size: 24, bold: true, font: "Arial", color: "334155" },
-          paragraph: { spacing: { before: 160, after: 80 }, outlineLevel: 2 },
-        },
-      ],
+      default: { document: { run: wordRun(normal), paragraph: wordPara(normal) } },
+      paragraphStyles: STYLE_LIST.filter((x) => x.id !== "normal").map((x) => {
+        const d = resolveStyle(x.id, doc.styles);
+        const level = x.id === "h1" ? 0 : x.id === "h2" ? 1 : x.id === "h3" ? 2 : undefined;
+        return {
+          id: x.word, name: x.id.startsWith("h") ? `Heading ${x.id[1]}` : x.word, basedOn: "Normal", next: "Normal", quickFormat: true,
+          run: wordRun(d),
+          paragraph: { ...wordPara(d), ...(level !== undefined ? { outlineLevel: level, keepNext: true } : {}), ...(x.id === "quote" ? { indent: { left: 720 } } : {}) },
+        };
+      }),
     },
     numbering: {
       config: [
@@ -537,6 +526,16 @@ export async function exportDocumentToDocx(doc: FolioDocument) {
   const blob = await Packer.toBlob(wordDoc);
   triggerDownload(blob, safeFilename(doc.title, "docx"));
 }
+/** Definición de estilo de Folio → propiedades de Word. */
+const firstFont = (f: string) => f.split(",")[0]!.replace(/["']/g, "").trim() || "Arial";
+function wordRun(d: StyleDef) {
+  return { font: firstFont(d.font), size: Math.round(d.size * 2), color: d.color.replace("#", "").toUpperCase().slice(0, 6), bold: d.bold, italics: d.italic, allCaps: d.upper };
+}
+function wordPara(d: StyleDef) {
+  const al = { left: AlignmentType.LEFT, center: AlignmentType.CENTER, right: AlignmentType.RIGHT, justify: AlignmentType.JUSTIFIED, "": undefined }[d.align];
+  return { spacing: { before: Math.round(d.before * 20), after: Math.round(d.after * 20) }, ...(al ? { alignment: al } : {}) };
+}
+
 /** Texto de encabezado o pie con sus campos: el número de página lo pone Word. */
 function fieldRuns(text: string, title: string): TextRun[] {
   const date = new Date().toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" });
@@ -561,8 +560,8 @@ const cleanSettings = (s: FolioDocument["pageSettings"]): FolioDocument["pageSet
   ...(s.differentFirst === true ? { differentFirst: true } : {}),
 });
 
-export function folioToAtelier(doc: FolioDocument): AtelierFile<{ content: string; pageSettings: FolioDocument["pageSettings"] }> {
-  return wrapAtelier("folio", { id: doc.id, title: doc.title, createdAt: doc.createdAt, updatedAt: doc.updatedAt, preview: folioEntry(doc).preview }, { content: doc.content, pageSettings: doc.pageSettings });
+export function folioToAtelier(doc: FolioDocument): AtelierFile<{ content: string; pageSettings: FolioDocument["pageSettings"]; styles?: FolioDocument["styles"] }> {
+  return wrapAtelier("folio", { id: doc.id, title: doc.title, createdAt: doc.createdAt, updatedAt: doc.updatedAt, preview: folioEntry(doc).preview }, { content: doc.content, pageSettings: doc.pageSettings, ...(doc.styles ? { styles: doc.styles } : {}) });
 }
 
 /**
@@ -572,9 +571,11 @@ export function folioToAtelier(doc: FolioDocument): AtelierFile<{ content: strin
 export function folioFromAtelier(f: AtelierFile): FolioDocument {
   const now = new Date().toISOString();
   if (f.kind === "folio") {
-    const p = f.payload as { content?: unknown; pageSettings?: unknown };
+    const p = f.payload as { content?: unknown; pageSettings?: unknown; styles?: unknown };
     if (typeof p.content !== "string") throw new Error("El documento de Folio está dañado.");
+    const styles = cleanStyles(p.styles);
     return {
+      ...(styles ? { styles } : {}),
       id: f.id, title: f.title || "Documento sin título",
       content: sanitizeDocumentHtml(p.content) || "<p></p>",
       pageSettings: validSettings(p.pageSettings) ? cleanSettings(p.pageSettings) : { ...DEFAULT_PAGE_SETTINGS },
