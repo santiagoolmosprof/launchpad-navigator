@@ -25,7 +25,9 @@ const familyOf = (font: string): Family => (/mono|courier/i.test(font) ? "courie
 const hex = (c: string) => (/^#[0-9a-f]{6}/i.test(c) ? c.slice(0, 7) : /^#[0-9a-f]{3}$/i.test(c) ? `#${c.slice(1).split("").map((x) => x + x).join("")}` : rgbHex(c) ?? "#1e2330");
 const rgbHex = (c: string) => { const m = c.match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)/i); return m ? `#${[m[1], m[2], m[3]].map((x) => Number(x).toString(16).padStart(2, "0")).join("")}` : null; };
 /** Las fuentes estándar de PDF usan WinAnsi: lo que no cabe ahí se sustituye para no romper el texto. */
-const winAnsi = (t: string) => t.replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/−/g, "-").replace(/[^\u0000-ÿ€‚ƒ„…†‡ˆ‰Š‹ŒŽ•–—˜™š›œžŸ]/g, "?");
+const WIN_ANSI_EXTRA = new Set("€‚ƒ„…†‡ˆ‰Š‹ŒŽ•–—˜™š›œžŸ");
+const winAnsi = (t: string) => Array.from(t.replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"').replace(/\u2212/g, "-"))
+  .map((ch) => (ch.charCodeAt(0) <= 0xff || WIN_ANSI_EXTRA.has(ch) ? ch : "?")).join("");
 
 const runStyleOf = (d: StyleDef): RunStyle => ({ family: familyOf(d.font), bold: d.bold, italic: d.italic, underline: false, strike: false, size: d.size, color: d.color });
 
