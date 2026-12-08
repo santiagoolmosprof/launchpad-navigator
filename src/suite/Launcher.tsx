@@ -5,6 +5,8 @@ import { getApp, SUITE_APPS, type SuiteApp } from "./apps";
 import { readAtelierFile, type AtelierKind } from "./storage/atelier";
 import { listEntries, onRegistryChange, openPath, putInbox, type SuiteEntry } from "./storage/registry";
 import { useAppTheme } from "./useAppTheme";
+import { setThemePref, useTheme, type ThemePref } from "./theme";
+import { Monitor, Moon, Sun } from "lucide-react";
 
 function AppIcon({ app }: { app: SuiteApp }) {
   const Icon = app.icon;
@@ -139,6 +141,21 @@ function RecentFiles() {
   );
 }
 
+function ThemeSwitch() {
+  const { pref } = useTheme();
+  const opts: [ThemePref, string, typeof Sun][] = [["light", "Claro", Sun], ["dark", "Oscuro", Moon], ["system", "Según el sistema", Monitor]];
+  return (
+    <div role="radiogroup" aria-label="Tema" className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5">
+      {opts.map(([v, label, Icon]) => (
+        <button key={v} type="button" role="radio" aria-checked={pref === v} title={label} aria-label={label} onClick={() => setThemePref(v)}
+          className={`grid size-7 place-items-center rounded-md ${pref === v ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>
+          <Icon className="size-3.5" />
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export default function Launcher() {
   useAppTheme("home", "Atelier — Suite creativa");
   const ready = SUITE_APPS.filter((a) => a.path);
@@ -146,8 +163,9 @@ export default function Launcher() {
 
   return (
     <div className="min-h-full bg-background">
-      <header className="mx-auto max-w-5xl px-6 pt-10">
+      <header className="mx-auto flex max-w-5xl items-center justify-between px-6 pt-10">
         <span className="text-sm font-semibold tracking-tight">Atelier</span>
+        <ThemeSwitch />
       </header>
 
       <main className="mx-auto max-w-5xl px-6 pb-16">

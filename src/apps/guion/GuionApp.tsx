@@ -6,6 +6,7 @@ import { toast, Toaster } from "sonner";
 import { ActionButton, AppFrame, AppHeader, ModeSwitch, StatusBar, ToolButton, ToolGroup, Toolbar, ZoomControl } from "@/suite/shell/AppShell";
 import { Library } from "@/suite/shell/Library";
 import { mod, type MenuDef } from "@/suite/shell/menu";
+import { themeMenu, useTheme } from "@/suite/theme";
 import { KEY_ELEMENTS, setElement, toggleDual } from "./editor/schema";
 import { FindReplace, type FindScope } from "@/suite/shell/FindReplace";
 import { exportFDX, exportFountain, exportScreenplayPDF, importScript } from "./lib/io";
@@ -265,6 +266,7 @@ function findScopes(editor: Editor | null): FindScope[] {
 }
 
 function useMenus(a: MenuArgs): MenuDef[] {
+  const theme = useTheme();
   const d = a.doc;
   const w = a.ui.write;
   return [
@@ -317,6 +319,7 @@ function useMenus(a: MenuArgs): MenuDef[] {
       { label: "Inspector", checked: w.inspector, run: () => a.setWrite({ inspector: !w.inspector }) },
       { label: "Números de escena", checked: w.sceneNumbers, run: () => a.setWrite({ sceneNumbers: !w.sceneNumbers }) },
       { sub: "Zoom", items: [75, 100, 125, 150].map((z) => ({ label: `${z} %`, checked: w.zoom === z, run: () => a.setWrite({ zoom: z }) })) },
+      themeMenu(theme.pref, theme.darkPaper),
     ] },
     { title: "Revisión", items: [
       { label: "Panel de revisión", run: () => { a.go("write", "script"); a.setWrite({ inspector: true, tab: "revision" }); } },

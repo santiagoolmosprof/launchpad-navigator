@@ -168,3 +168,9 @@
 .gs-dual-r.gs-parenthetical { margin-left: 35ch; width: 20ch; }
 .gs-dual-r.gs-dialogue { margin-left: 32ch; width: 27ch; }
 .gs-dual-r.gs-character::before { content: "▸▸ a la vez"; position: absolute; right: calc(100% + 6px); top: 0; font-family: var(--app-sans); font-size: 9px; letter-spacing: 0.04em; text-transform: none; color: var(--brand); white-space: nowrap; }
+
+/* Modo oscuro: las tiras y el comparador conservan sus fondos de color con tinta oscura. */
+html[data-theme="dark"] .gs-strip:is(.INT, .EXT, .NIGHT), html[data-theme="dark"] .gs-strip:is(.INT, .EXT, .NIGHT) * { color: oklch(0.22 0.01 260); }
+html[data-theme="dark"] .gs-strip.INT { background: oklch(0.9 0.004 260); }
+html[data-theme="dark"] .gs-diff .added { background: oklch(0.42 0.08 150); }
+html[data-theme="dark"] .gs-diff .removed { background: oklch(0.42 0.08 25); }

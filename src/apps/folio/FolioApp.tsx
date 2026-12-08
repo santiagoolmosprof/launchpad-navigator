@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { ActionButton, AppFrame, AppHeader, SidePanel, StatusBar, ZoomControl, type SaveState } from "@/suite/shell/AppShell";
 import { Library } from "@/suite/shell/Library";
 import { mod, type MenuDef } from "@/suite/shell/menu";
+import { themeMenu, useTheme } from "@/suite/theme";
 import { FolioToolbar } from "./components/FolioToolbar";
 import { extractHeadings } from "./components/OutlineSidebar";
 import { FindReplace } from "@/suite/shell/FindReplace";
@@ -461,6 +462,7 @@ type MenuArgs = {
 };
 
 function useFolioMenus(a: MenuArgs): MenuDef[] {
+  const theme = useTheme();
   const e = a.editor;
   const c = () => e!.chain().focus();
   const inTable = !!e?.isActive("table");
@@ -496,6 +498,7 @@ function useFolioMenus(a: MenuArgs): MenuDef[] {
       { label: "Vista de páginas", checked: a.paged, run: () => a.setPaged(!a.paged) },
       "-",
       { sub: "Zoom", items: [75, 100, 125, 150].map((z) => ({ label: `${z} %`, checked: a.zoom === z, run: () => a.setZoom(z) })) },
+      themeMenu(theme.pref, theme.darkPaper),
     ] },
     { title: "Insertar", items: [
       { label: "Imagen…", run: a.insertImage },
