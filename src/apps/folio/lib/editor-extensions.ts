@@ -16,6 +16,7 @@ import TableCell from "@tiptap/extension-table-cell";
 import Image from "@tiptap/extension-image";
 import CharacterCount from "@tiptap/extension-character-count";
 import { SCRIPT_TYPES } from "@/suite/bridges/script-html";
+import { Footnote, PageBreak, Pagination, TableOfContents } from "./pagination";
 
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
@@ -231,5 +232,9 @@ export function createFolioExtensions() {
     Image.configure({ allowBase64: true }),
     CharacterCount,
     ScriptParagraph,
+    PageBreak,
+    TableOfContents,
+    Footnote,
+    Pagination,
   ];
 }

@@ -10,6 +10,11 @@ export interface PageSettings {
   size: PageSize;
   orientation: PageOrientation;
   margins: MarginPreset;
+  /** Encabezado y pie («|» separa izquierda | centro | derecha; admite {página}, {páginas}, {título}, {fecha}). */
+  header?: string;
+  footer?: string;
+  /** Sin encabezado ni pie en la primera página. */
+  differentFirst?: boolean;
 }
 
 export interface FolioDocument {

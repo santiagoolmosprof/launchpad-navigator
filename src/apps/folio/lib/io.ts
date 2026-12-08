@@ -5,15 +5,21 @@ import {
   BorderStyle,
   Document,
   ExternalHyperlink,
+  Footer,
+  FootnoteReferenceRun,
+  Header,
   HeadingLevel,
   ImageRun,
   LevelFormat,
   Packer,
+  PageBreak,
+  PageNumber,
   PageOrientation,
   Paragraph,
   ShadingType,
   Table,
   TableCell,
+  TableOfContents,
   TableRow,
   TextRun,
   UnderlineType,
@@ -22,6 +28,7 @@ import {
 import { SCRIPT_LAYOUT, scriptToFolioHtml, type ScriptLike } from "@/suite/bridges/script-html";
 import { newId, wrapAtelier, type AtelierFile } from "@/suite/storage/atelier";
 import { DEFAULT_PAGE_SETTINGS, folioEntry, MARGIN_PX, type FolioDocument } from "./documents";
+import { splitChrome } from "./pagination";
 
 export interface ImportResult {
   title: string;
@@ -174,8 +181,12 @@ function parseAlignment(el: HTMLElement) {
   return AlignmentType.LEFT;
 }
 
-function extractInlineChildren(node: Node, style: RunStyle = {}): (TextRun | ExternalHyperlink)[] {
-  const out: (TextRun | ExternalHyperlink)[] = [];
+/** Notas al pie de la exportación en curso (Word las numera por orden de id). */
+let footnoteSink: { text: string }[] | null = null;
+
+type InlineRun = TextRun | ExternalHyperlink | FootnoteReferenceRun;
+function extractInlineChildren(node: Node, style: RunStyle = {}): InlineRun[] {
+  const out: InlineRun[] = [];
   if (node.nodeType === Node.TEXT_NODE) {
     const text = node.textContent ?? "";
     if (text.length > 0) {
@@ -202,6 +213,10 @@ function extractInlineChildren(node: Node, style: RunStyle = {}): (TextRun | Ext
 
   if (tag === "br") {
     out.push(new TextRun({ break: 1 }));
+    return out;
+  }
+  if (tag === "sup" && el.hasAttribute("data-footnote")) {
+    if (footnoteSink) { footnoteSink.push({ text: el.getAttribute("data-footnote") ?? "" }); out.push(new FootnoteReferenceRun(footnoteSink.length)); }
     return out;
   }
 
@@ -291,10 +306,20 @@ export async function exportDocumentToDocx(doc: FolioDocument) {
   const marginDxa = MARGIN_PX[doc.pageSettings.margins].dxa;
   const contentWidthDxa = (isLandscape ? pageH : pageW) - marginDxa * 2;
 
-  const children: (Paragraph | Table)[] = [];
+  const children: (Paragraph | Table | TableOfContents)[] = [];
+  const footnotes: { text: string }[] = [];
+  footnoteSink = footnotes;
+  let hasToc = false;
 
   const pushBlock = async (el: HTMLElement) => {
     const tag = el.tagName.toLowerCase();
+    if (el.hasAttribute("data-page-break")) { children.push(new Paragraph({ children: [new PageBreak()] })); return; }
+    if (el.hasAttribute("data-toc")) {
+      hasToc = true;
+      children.push(new Paragraph({ heading: HeadingLevel.HEADING_2, children: [new TextRun("Índice")] }));
+      children.push(new TableOfContents("Índice", { hyperlink: true, headingStyleRange: "1-3" }));
+      return;
+    }
     if (tag === "img") {
       const src = el.getAttribute("src") ?? "";
       if (!src.startsWith("data:image/")) return;
@@ -393,19 +418,37 @@ export async function exportDocumentToDocx(doc: FolioDocument) {
     );
   };
 
-  for (const node of Array.from(parsed.body.childNodes)) {
-    if (node.nodeType === Node.ELEMENT_NODE) {
-      await pushBlock(node as HTMLElement);
-    } else if (node.nodeType === Node.TEXT_NODE && (node.textContent ?? "").trim()) {
-      children.push(new Paragraph({ children: [new TextRun(node.textContent ?? "")] }));
+  try {
+    for (const node of Array.from(parsed.body.childNodes)) {
+      if (node.nodeType === Node.ELEMENT_NODE) {
+        await pushBlock(node as HTMLElement);
+      } else if (node.nodeType === Node.TEXT_NODE && (node.textContent ?? "").trim()) {
+        children.push(new Paragraph({ children: [new TextRun(node.textContent ?? "")] }));
+      }
     }
-  }
+  } finally { footnoteSink = null; }
 
   if (children.length === 0) {
     children.push(new Paragraph({ children: [new TextRun("")] }));
   }
 
+  const ps = doc.pageSettings;
+  const chrome = (text: string | undefined, Kind: typeof Header | typeof Footer) => {
+    if (!text?.trim()) return undefined;
+    const [l, c, r] = splitChrome(text);
+    const usable = contentWidthDxa;
+    return new Kind({ children: [new Paragraph({
+      tabStops: [{ type: "center", position: Math.round(usable / 2) }, { type: "right", position: usable }],
+      children: [l, c, r].flatMap((part, i) => [...(i ? [new TextRun({ text: "\t", font: "Arial", size: 18 })] : []), ...fieldRuns(part, doc.title)]),
+    })] });
+  };
+  const header = chrome(ps.header, Header);
+  const footer = chrome(ps.footer, Footer);
+  const empty = (Kind: typeof Header | typeof Footer) => new Kind({ children: [new Paragraph("")] });
+
   const wordDoc = new Document({
+    ...(hasToc ? { features: { updateFields: true } } : {}),
+    footnotes: Object.fromEntries(footnotes.map((f, i) => [i + 1, { children: [new Paragraph({ children: [new TextRun({ text: f.text, font: "Arial", size: 18 })] })] }])),
     styles: {
       default: { document: { run: { font: "Arial", size: 22 } } },
       paragraphStyles: [
@@ -468,7 +511,10 @@ export async function exportDocumentToDocx(doc: FolioDocument) {
     },
     sections: [
       {
+        ...(header ? { headers: { default: header, ...(ps.differentFirst ? { first: empty(Header) } : {}) } } : {}),
+        ...(footer ? { footers: { default: footer, ...(ps.differentFirst ? { first: empty(Footer) } : {}) } } : {}),
         properties: {
+          ...(ps.differentFirst ? { titlePage: true } : {}),
           page: {
             size: {
               width: pageW,
@@ -491,12 +537,29 @@ export async function exportDocumentToDocx(doc: FolioDocument) {
   const blob = await Packer.toBlob(wordDoc);
   triggerDownload(blob, safeFilename(doc.title, "docx"));
 }
+/** Texto de encabezado o pie con sus campos: el número de página lo pone Word. */
+function fieldRuns(text: string, title: string): TextRun[] {
+  const date = new Date().toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" });
+  return text.split(/(\{página\}|\{páginas\})/).filter(Boolean).map((part) => {
+    if (part === "{página}") return new TextRun({ children: [PageNumber.CURRENT], font: "Arial", size: 18, color: "6B6B72" });
+    if (part === "{páginas}") return new TextRun({ children: [PageNumber.TOTAL_PAGES], font: "Arial", size: 18, color: "6B6B72" });
+    return new TextRun({ text: part.replace(/\{título\}/g, title).replace(/\{fecha\}/g, date), font: "Arial", size: 18, color: "6B6B72" });
+  });
+}
+
 /* ---------- Formato común de la suite (.atelier) ---------- */
 
 const validSettings = (p: unknown): p is FolioDocument["pageSettings"] => {
   const s = p as Record<string, unknown> | null;
   return !!s && ["a4", "letter"].includes(String(s.size)) && ["portrait", "landscape"].includes(String(s.orientation)) && ["normal", "narrow", "wide"].includes(String(s.margins));
 };
+/** Copia solo los ajustes conocidos (los encabezados son texto plano, nunca HTML). */
+const cleanSettings = (s: FolioDocument["pageSettings"]): FolioDocument["pageSettings"] => ({
+  size: s.size, orientation: s.orientation, margins: s.margins,
+  ...(typeof s.header === "string" ? { header: s.header.slice(0, 500) } : {}),
+  ...(typeof s.footer === "string" ? { footer: s.footer.slice(0, 500) } : {}),
+  ...(s.differentFirst === true ? { differentFirst: true } : {}),
+});
 
 export function folioToAtelier(doc: FolioDocument): AtelierFile<{ content: string; pageSettings: FolioDocument["pageSettings"] }> {
   return wrapAtelier("folio", { id: doc.id, title: doc.title, createdAt: doc.createdAt, updatedAt: doc.updatedAt, preview: folioEntry(doc).preview }, { content: doc.content, pageSettings: doc.pageSettings });
@@ -514,7 +577,7 @@ export function folioFromAtelier(f: AtelierFile): FolioDocument {
     return {
       id: f.id, title: f.title || "Documento sin título",
       content: sanitizeDocumentHtml(p.content) || "<p></p>",
-      pageSettings: validSettings(p.pageSettings) ? { ...p.pageSettings } : { ...DEFAULT_PAGE_SETTINGS },
+      pageSettings: validSettings(p.pageSettings) ? cleanSettings(p.pageSettings) : { ...DEFAULT_PAGE_SETTINGS },
       createdAt: f.createdAt, updatedAt: f.updatedAt,
     };
   }

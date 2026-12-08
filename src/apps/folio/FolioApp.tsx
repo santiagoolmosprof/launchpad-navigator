@@ -11,6 +11,7 @@ import { FolioToolbar } from "./components/FolioToolbar";
 import { extractHeadings } from "./components/OutlineSidebar";
 import { FindReplace } from "@/suite/shell/FindReplace";
 import { createFolioExtensions } from "./lib/editor-extensions";
+import { configurePagination, FIELDS, pageCount } from "./lib/pagination";
 import { readClip } from "@/suite/clipboard";
 import { scriptBlocksToHtml, type ScriptLike } from "@/suite/bridges/script-html";
 import { downloadAtelier, isAtelierName, readAtelierFile } from "@/suite/storage/atelier";
@@ -38,6 +39,9 @@ export default function FolioApp() {
   const [find, setFind] = useState(false);
   const [zoom, setZoom] = useState(100);
   const [linkOpen, setLinkOpen] = useState(false);
+  const [paged, setPaged] = useState(() => localStorage.getItem("folio:paged") !== "0");
+  const [chromeOpen, setChromeOpen] = useState(false);
+  const [note, setNote] = useState<{ pos: number | null; text: string } | null>(null);
   const [, setRevision] = useState(0);
   const live = useRef({ docs, activeId });
   const savedRef = useRef(new Map<string, FolioDocument>());
@@ -71,6 +75,22 @@ export default function FolioApp() {
     },
     onSelectionUpdate: () => setRevision((r) => r + 1),
   });
+  // Doble clic en una nota al pie: editar su texto.
+  useEffect(() => {
+    if (!editor) return;
+    const dom = editor.view.dom;
+    const dbl = (ev: MouseEvent) => {
+      const el = (ev.target as HTMLElement).closest?.("sup.folio-fn");
+      if (!el) return;
+      const pos = editor.view.posAtDOM(el, 0);
+      const node = editor.state.doc.nodeAt(pos);
+      if (node?.type.name === "footnote") { ev.preventDefault(); setNote({ pos, text: String(node.attrs.text ?? "") }); }
+    };
+    const pages = () => setRevision((r) => r + 1);
+    dom.addEventListener("dblclick", dbl);
+    dom.addEventListener("folio-pages", pages);
+    return () => { dom.removeEventListener("dblclick", dbl); dom.removeEventListener("folio-pages", pages); };
+  }, [editor]);
 
   editorRef.current = editor;
 
@@ -132,10 +152,11 @@ export default function FolioApp() {
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase();
-      if ((e.ctrlKey || e.metaKey) && (k === "h" || k === "f")) { e.preventDefault(); setFind(true); }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (k === "h" || k === "f")) { e.preventDefault(); setFind(true); }
       if ((e.ctrlKey || e.metaKey) && k === "s") { e.preventDefault(); saveNow(); }
       if ((e.ctrlKey || e.metaKey) && k === "p") { e.preventDefault(); window.print(); }
       if ((e.ctrlKey || e.metaKey) && k === "k") { e.preventDefault(); setLinkOpen(true); }
+      if ((e.ctrlKey || e.metaKey) && e.altKey && (k === "f" || e.code === "KeyF")) { e.preventDefault(); setNote({ pos: null, text: "" }); return; }
       if (e.key === "Escape") { setFind(false); setFocus(false); }
     };
     window.addEventListener("keydown", h); return () => window.removeEventListener("keydown", h);
@@ -184,17 +205,34 @@ export default function FolioApp() {
   const setPage = (p: Partial<PageSettings>) => activeId && update(activeId, { pageSettings: { ...settings, ...p } });
   useEffect(() => {
     const style = document.createElement("style");
-    style.textContent = `@media print { @page { size: ${settings.size === "a4" ? "A4" : "letter"} ${settings.orientation}; margin: ${MARGIN_PX[settings.margins].dxa / 1440}in; } }`;
+    style.textContent = `@media print { @page { size: ${settings.size === "a4" ? "A4" : "letter"} ${settings.orientation}; margin: ${paged ? 0 : `${MARGIN_PX[settings.margins].dxa / 1440}in`}; } }`;
     document.head.appendChild(style);
     return () => style.remove();
-  }, [settings.size, settings.orientation, settings.margins]);
+  }, [settings.size, settings.orientation, settings.margins, paged]);
 
   const sheet = getSheetDimensions(settings);
+  useEffect(() => { localStorage.setItem("folio:paged", paged ? "1" : "0"); }, [paged]);
+  useEffect(() => {
+    if (!editor) return;
+    configurePagination(editor, {
+      geometry: paged && active ? { width: sheet.width, height: sheet.minHeight, padX: sheet.padding, padY: sheet.padding } : null,
+      chrome: { header: settings.header ?? "", footer: settings.footer ?? "", differentFirst: !!settings.differentFirst },
+      title: active?.title ?? "",
+    });
+  });
+  const saveNote = (text: string) => {
+    if (!editor || !note) return;
+    const t = text.trim();
+    if (note.pos == null) { if (t) editor.chain().focus().insertFootnote(t).run(); }
+    else if (!t) editor.chain().focus().deleteRange({ from: note.pos, to: note.pos + 1 }).run();
+    else editor.view.dispatch(editor.state.tr.setNodeAttribute(note.pos, "text", t));
+    setNote(null);
+  };
   const headings = extractHeadings(editor);
   const text = editor?.getText() ?? "";
   const words = text.trim() ? text.trim().split(/\s+/).length : 0;
-  const pagesEstimate = Math.max(1, Math.ceil(words / 450));
-  const menus = useFolioMenus({ editor, settings, setPage, outline, setOutline, focus, setFocus, setFind, zoom, setZoom, create, openLibrary: () => setView("library"), importDoc: () => importRef.current?.click(), exportFile, insertImage: () => imageRef.current?.click(), insertLink: () => setLinkOpen(true), saveNow, hasDoc: !!active });
+  const pagesEstimate = paged ? pageCount(editor) : Math.max(1, Math.ceil(words / 450));
+  const menus = useFolioMenus({ editor, settings, setPage, outline, setOutline, focus, setFocus, setFind, zoom, setZoom, create, openLibrary: () => setView("library"), importDoc: () => importRef.current?.click(), exportFile, insertImage: () => imageRef.current?.click(), insertLink: () => setLinkOpen(true), saveNow, hasDoc: !!active, paged, setPaged, openChrome: () => setChromeOpen(true), newNote: () => setNote({ pos: null, text: "" }) });
   const items = useMemo(() => docs.map((d) => ({ id: d.id, title: d.title, updatedAt: d.updatedAt, preview: stripHtmlToText(d.content).slice(0, 300), meta: PAGE_DIMENSIONS_PX[d.pageSettings.size].label.split(" ")[0] })), [docs]);
 
   return (
@@ -243,7 +281,7 @@ export default function FolioApp() {
           <main className="st-stage folio-print-canvas folio-canvas">
             {focus && <button type="button" className="st-action folio-exit-focus no-print" onClick={() => setFocus(false)}><Focus size={14} /> Salir de concentración</button>}
             {active ? (
-              <div className={`folio-print-sheet folio-sheet page-${settings.size} orientation-${settings.orientation}`} style={{ "--sheet-width": `${sheet.width}px`, "--sheet-height": `${sheet.minHeight}px`, "--sheet-padding": `${sheet.padding}px`, "--document-zoom": zoom / 100 } as React.CSSProperties}>
+              <div className={`folio-print-sheet folio-sheet page-${settings.size} orientation-${settings.orientation}${paged ? " is-paged" : ""}`} style={{ "--sheet-width": `${sheet.width}px`, "--sheet-height": `${sheet.minHeight}px`, "--sheet-padding": `${sheet.padding}px`, "--document-zoom": zoom / 100 } as React.CSSProperties}>
                 <EditorContent editor={editor} />
               </div>
             ) : (
@@ -256,13 +294,69 @@ export default function FolioApp() {
           <StatusBar right={<ZoomControl value={zoom} onChange={setZoom} max={180} />}>
             <strong>{words} {words === 1 ? "palabra" : "palabras"}</strong>
             <span>{text.length} caracteres</span>
-            <span>≈ {pagesEstimate} {pagesEstimate === 1 ? "página" : "páginas"}</span>
+            <span>{paged ? "" : "≈ "}{pagesEstimate} {pagesEstimate === 1 ? "página" : "páginas"}</span>
             <span>{PAGE_DIMENSIONS_PX[settings.size].label.split(" ")[0]} · {settings.orientation === "portrait" ? "Vertical" : "Horizontal"} · Márgenes {MARGIN_PX[settings.margins].label.split(" ")[0].toLowerCase()}</span>
           </StatusBar>
         )}
       </>}
       <LinkDialog open={linkOpen} editor={editor} onClose={() => setLinkOpen(false)} />
+      <HeaderFooterDialog open={chromeOpen} settings={settings} onClose={() => setChromeOpen(false)} onSave={(p) => { setPage(p); setPaged(true); }} />
+      <FootnoteDialog note={note} onClose={() => setNote(null)} onSave={saveNote} />
     </AppFrame>
+  );
+}
+
+function HeaderFooterDialog({ open, settings, onClose, onSave }: { open: boolean; settings: PageSettings; onClose: () => void; onSave: (p: Partial<PageSettings>) => void }) {
+  const [header, setHeader] = useState("");
+  const [footer, setFooter] = useState("");
+  const [first, setFirst] = useState(false);
+  const [target, setTarget] = useState<"header" | "footer">("footer");
+  useEffect(() => { if (open) { setHeader(settings.header ?? ""); setFooter(settings.footer ?? ""); setFirst(!!settings.differentFirst); } }, [open, settings]);
+  const add = (token: string) => (target === "header" ? setHeader((v) => `${v}${token}`) : setFooter((v) => `${v}${token}`));
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="st-dialog">
+        <DialogTitle>Encabezado y pie de página</DialogTitle>
+        <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); onSave({ header, footer, differentFirst: first }); onClose(); }}>
+          <label className="flex flex-col gap-1 text-xs">Encabezado
+            <input className="st-input" value={header} onFocus={() => setTarget("header")} onChange={(e) => setHeader(e.target.value)} placeholder="Informe trimestral | | {fecha}" />
+          </label>
+          <label className="flex flex-col gap-1 text-xs">Pie de página
+            <input className="st-input" value={footer} onFocus={() => setTarget("footer")} onChange={(e) => setFooter(e.target.value)} placeholder="Página {página} de {páginas}" />
+          </label>
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="st-muted">Insertar en el {target === "header" ? "encabezado" : "pie"}:</span>
+            {FIELDS.map((f) => <button key={f.token} type="button" className="st-action" onClick={() => add(f.token)}>{f.label}</button>)}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="st-muted">Rápido:</span>
+            <button type="button" className="st-action" onClick={() => setFooter("{página}")}>Número centrado</button>
+            <button type="button" className="st-action" onClick={() => setFooter("| Página {página} de {páginas}")}>Página X de Y a la derecha</button>
+            <button type="button" className="st-action" onClick={() => setHeader("{título} | {fecha}")}>Título y fecha arriba</button>
+          </div>
+          <p className="st-muted text-xs leading-relaxed">Separa con «|» lo que va a la izquierda, al centro y a la derecha. Un texto solo se centra; dos se reparten a los lados.</p>
+          <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={first} onChange={(e) => setFirst(e.target.checked)} /> Primera página diferente (sin encabezado ni pie, para portadas)</label>
+          <div className="st-dialog-actions"><button type="button" className="st-action" onClick={onClose}>Cancelar</button><button type="submit" className="st-action is-primary">Aplicar</button></div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function FootnoteDialog({ note, onClose, onSave }: { note: { pos: number | null; text: string } | null; onClose: () => void; onSave: (t: string) => void }) {
+  const [text, setText] = useState("");
+  useEffect(() => { if (note) setText(note.text); }, [note]);
+  return (
+    <Dialog open={!!note} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="st-dialog">
+        <DialogTitle>{note?.pos == null ? "Nueva nota al pie" : "Editar nota al pie"}</DialogTitle>
+        <form onSubmit={(e) => { e.preventDefault(); onSave(text); }}>
+          <textarea autoFocus rows={3} className="st-input w-full" aria-label="Texto de la nota" value={text} onChange={(e) => setText(e.target.value)} />
+          {note?.pos != null && <p className="st-muted mt-2 text-xs">Déjala vacía para eliminar la nota.</p>}
+          <div className="st-dialog-actions"><button type="button" className="st-action" onClick={onClose}>Cancelar</button><button type="submit" className="st-action is-primary">{note?.pos == null ? "Insertar" : "Guardar"}</button></div>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -294,6 +388,7 @@ type MenuArgs = {
   outline: boolean; setOutline: (v: boolean) => void; focus: boolean; setFocus: (v: boolean) => void; setFind: (v: boolean) => void;
   zoom: number; setZoom: (v: number) => void; create: (t?: string) => void; openLibrary: () => void; importDoc: () => void;
   exportFile: (t: "docx" | "txt" | "atelier") => void; insertImage: () => void; insertLink: () => void; saveNow: () => void; hasDoc: boolean;
+  paged: boolean; setPaged: (v: boolean) => void; openChrome: () => void; newNote: () => void;
 };
 
 function useFolioMenus(a: MenuArgs): MenuDef[] {
@@ -327,6 +422,7 @@ function useFolioMenus(a: MenuArgs): MenuDef[] {
     { title: "Ver", items: [
       { label: "Índice", checked: a.outline, run: () => a.setOutline(!a.outline) },
       { label: "Modo concentración", checked: a.focus, run: () => a.setFocus(!a.focus) },
+      { label: "Vista de páginas", checked: a.paged, run: () => a.setPaged(!a.paged) },
       "-",
       { sub: "Zoom", items: [75, 100, 125, 150].map((z) => ({ label: `${z} %`, checked: a.zoom === z, run: () => a.setZoom(z) })) },
     ] },
@@ -335,6 +431,12 @@ function useFolioMenus(a: MenuArgs): MenuDef[] {
       { label: "Tabla 3 × 3", run: () => c().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
       { label: "Enlace…", sc: `${mod}K`, run: a.insertLink },
       { label: "Línea divisoria", run: () => c().setHorizontalRule().run() },
+      "-",
+      { label: "Salto de página", sc: `${mod}Intro`, run: () => c().setPageBreak().run(), disabled: !e },
+      { label: "Índice de contenidos", run: () => c().insertTableOfContents().run(), disabled: !e },
+      { label: "Nota al pie…", sc: `${mod}Alt+F`, run: a.newNote, disabled: !e },
+      { label: "Encabezado y pie de página…", run: a.openChrome, disabled: !a.hasDoc },
+      { label: "Números de página", run: () => { a.setPage({ footer: a.settings.footer?.includes("{página}") ? a.settings.footer : "{página}" }); a.setPaged(true); }, disabled: !a.hasDoc },
     ] },
     { title: "Formato", items: [
       { sub: "Estilo de párrafo", items: [
@@ -361,6 +463,9 @@ function useFolioMenus(a: MenuArgs): MenuDef[] {
         { label: "Horizontal", checked: a.settings.orientation === "landscape", run: () => a.setPage({ orientation: "landscape" }) },
       ] },
       { sub: "Márgenes", items: (Object.keys(MARGIN_PX) as MarginPreset[]).map((k) => ({ label: MARGIN_PX[k].label, checked: a.settings.margins === k, run: () => a.setPage({ margins: k }) })) },
+      "-",
+      { label: "Encabezado y pie de página…", run: a.openChrome, disabled: !a.hasDoc },
+      { label: "Insertar salto de página", sc: `${mod}Intro`, run: () => c().setPageBreak().run(), disabled: !e },
     ] },
     { title: "Tabla", items: [
       { label: "Insertar tabla 3 × 3", run: () => c().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
