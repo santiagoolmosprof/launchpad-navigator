@@ -181,6 +181,7 @@ export function ProfilesView({ kind }: { kind: "characters" | "locations" }) {
               <div><h2 className="text-lg font-semibold">{cur}</h2><p className="st-muted text-xs">{info?.extra ?? "Sin apariciones en el guion"}</p></div>
               {kind === "characters" && <button type="button" className="st-action" onClick={() => setRenaming(true)}>Renombrar en todo el guion</button>}
             </div>
+            {kind === "characters" && <label className="gs-field">Intérprete<input className="st-input" value={profile.actor ?? ""} placeholder="Para el reparto de la hoja de citación" onChange={(e) => setProfile({ actor: e.target.value })} /></label>}
             <label className="gs-field">{kind === "characters" ? "Biografía" : "Descripción"}<textarea className="st-input" rows={4} value={profile.bio} onChange={(e) => setProfile({ bio: e.target.value })} /></label>
             <label className="gs-field">Notas<textarea className="st-input" rows={4} value={profile.notes} onChange={(e) => setProfile({ notes: e.target.value })} /></label>
             <div className="gs-field">Aparece en

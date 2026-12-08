@@ -1,9 +1,14 @@
 import { useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, Download, FileText, ImagePlus, Plus, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ClipboardCopy, Download, FileSpreadsheet, FileText, ImagePlus, Plus, Trash2, X } from "lucide-react";
+import { toast } from "sonner";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { copyTable, downloadCsv, downloadXlsx, fileSlug, type SheetData } from "@/suite/sheets";
+import { callSheet, castList, dood, STRIP_LABELS, stripKind } from "../lib/production-docs";
+import { allReports, doodSheet } from "../lib/reports";
 import { reportRows } from "../lib/export";
-import { exportCallSheet, exportStoryboard, moveSceneToDay } from "../lib/production";
+import { exportStoryboard, moveSceneToDay } from "../lib/production";
 import { updateDoc, useDoc, useScenes } from "../lib/store";
-import type { BreakdownCategory, Shot, ShootingDay } from "../lib/types";
+import type { BreakdownCategory, CallInfo, CastCall, Shot, ShootingDay } from "../lib/types";
 import { BREAKDOWN_COLORS, exportCSV, exportPDF, formatEighths, uid } from "../lib/utils";
 import { ViewHead } from "../ui";
 
@@ -56,6 +61,8 @@ export function BreakdownView() {
   return (
     <div className="gs-view"><div className="gs-view-inner">
       <ViewHead title="Desglose" description="Selecciona una palabra o frase del texto y pulsa una categoría para añadirla al desglose de la escena.">
+        <button type="button" className="st-action" disabled={!scene} onClick={() => scene && void import("../lib/production-pdf").then((m) => m.exportBreakdownSheets(doc, [scene.id]))}><FileText /> Hoja de la escena</button>
+        <button type="button" className="st-action" onClick={() => void import("../lib/production-pdf").then((m) => m.exportBreakdownSheets(doc))}><FileText /> Todas las hojas</button>
         <button type="button" className="st-action" onClick={exportAll}><Download /> CSV</button>
       </ViewHead>
       <div className="grid gap-5 lg:grid-cols-[260px_1fr_260px]">
@@ -173,6 +180,8 @@ export function ScheduleView() {
   const doc = useDoc();
   const scenes = useScenes();
   const [drag, setDrag] = useState<string | null>(null);
+  const [sheetDay, setSheetDay] = useState<string | null>(null);
+  const castIds = useMemo(() => new Map(castList(doc).map((c) => [c.name, c.id])), [doc]);
   const assigned = new Set(doc.days.flatMap((d) => d.sceneIds));
   const free = scenes.filter((s) => !assigned.has(s.id));
   const move = (dayId: string | null, beforeId?: string) => { if (drag) updateDoc((d) => ({ ...d, days: moveSceneToDay(d.days, drag, dayId, beforeId) })); setDrag(null); };
@@ -180,18 +189,19 @@ export function ScheduleView() {
   const strip = (id: string, dayId: string | null) => {
     const s = scenes.find((x) => x.id === id);
     if (!s) return null;
-    const cls = /NOCHE/.test(s.dayNight) ? "NIGHT" : s.intExt === "INT" ? "INT" : "EXT";
+    const kind = stripKind(s);
     return (
-      <div key={id} className={`gs-strip ${cls}`} draggable onDragStart={() => setDrag(id)} onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); }} onDrop={(e) => { e.preventDefault(); e.stopPropagation(); move(dayId, id); }}>
-        <strong className="font-mono text-[11px]">{s.number}</strong><span className="text-[10px] st-muted">{s.intExt} · {s.dayNight.slice(0, 5)}</span>
-        <span className="truncate" title={s.heading.text}>{s.location}<span className="st-muted"> · {s.characters.join(", ")}</span></span>
+      <div key={id} className={`gs-strip is-${kind}`} title={`${STRIP_LABELS[kind]} · ${s.heading.text}`} draggable onDragStart={() => setDrag(id)} onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); }} onDrop={(e) => { e.preventDefault(); e.stopPropagation(); move(dayId, id); }}>
+        <strong className="font-mono text-[11px]">{s.number}</strong><span className="text-[10px] st-muted whitespace-nowrap">{STRIP_LABELS[kind]}</span>
+        <span className="truncate">{s.location}<span className="st-muted"> · {s.characters.map((c) => castIds.get(c) ?? c).join(", ")}</span></span>
         <span className="font-mono text-[11px]">{formatEighths(s.eighths)}</span>
       </div>
     );
   };
   return (
     <div className="gs-view"><div className="gs-view-inner" style={{ maxWidth: 1400 }}>
-      <ViewHead title="Plan de rodaje" description="Arrastra las tiras de escena a cada jornada. Colores: blanco interior, amarillo exterior, azul noche.">
+      <ViewHead title="Plan de rodaje" description="Arrastra las tiras a cada jornada. Colores estándar: blanco INT/DÍA, amarillo EXT/DÍA, azul INT/NOCHE y verde EXT/NOCHE. Los números son los del reparto.">
+        <button type="button" className="st-action" onClick={() => void import("../lib/production-pdf").then((m) => m.exportStripboard(doc))}><FileText /> Tiras (PDF)</button>
         <button type="button" className="st-action is-primary" onClick={() => updateDoc((d) => ({ ...d, days: [...d.days, { id: uid("day"), name: `Jornada ${d.days.length + 1}`, date: new Date().toISOString().slice(0, 10), callTime: "08:00", location: "", notes: "", sceneIds: [] }] }))}><Plus /> Nueva jornada</button>
       </ViewHead>
       <div className="grid gap-4 lg:grid-cols-[minmax(260px,320px)_1fr]">
@@ -218,12 +228,93 @@ export function ScheduleView() {
                 {day.sceneIds.map((id) => strip(id, day.id))}
                 {!day.sceneIds.length && <p className="st-muted py-3 text-center text-xs">Suelta aquí escenas</p>}
                 <textarea className="st-input text-xs" rows={2} placeholder="Notas para la hoja de citación" value={day.notes} onChange={(e) => setDay(day.id, { notes: e.target.value })} />
-                <button type="button" className="st-action" onClick={() => void exportCallSheet(doc, day)}><FileText /> Hoja de citación (PDF)</button>
+                <button type="button" className="st-action" onClick={() => setSheetDay(day.id)}><FileText /> Hoja de citación…</button>
               </section>
             );
           })}
         </div>
       </div>
+      {sheetDay && <CallSheetDialog dayId={sheetDay} onClose={() => setSheetDay(null)} />}
+    </div></div>
+  );
+}
+
+/** Editor de la hoja de citación: datos de la jornada y horas de cada intérprete; descarga en PDF. */
+function CallSheetDialog({ dayId, onClose }: { dayId: string; onClose: () => void }) {
+  const doc = useDoc();
+  const cs = useMemo(() => callSheet(doc, dayId), [doc, dayId]);
+  if (!cs) return null;
+  const info = cs.day.info ?? {};
+  const setInfo = (p: Partial<CallInfo>) => updateDoc((d) => ({ ...d, days: d.days.map((x) => (x.id === dayId ? { ...x, info: { ...x.info, ...p } } : x)) }));
+  const setCall = (name: string, p: Partial<CastCall>) => updateDoc((d) => ({ ...d, days: d.days.map((x) => (x.id === dayId ? { ...x, calls: { ...x.calls, [name]: { ...x.calls?.[name], ...p } } } : x)) }));
+  const field = (k: keyof CallInfo, label: string, type = "text") => (
+    <label className="gs-field">{label}<input className="st-input" type={type} value={info[k] ?? ""} onChange={(e) => setInfo({ [k]: e.target.value })} /></label>
+  );
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="st-dialog max-h-[88vh] max-w-3xl overflow-auto">
+        <DialogTitle>Hoja de citación · Jornada {cs.dayNumber} de {cs.totalDays}</DialogTitle>
+        <DialogDescription>{cs.day.name} · {cs.scenes.length} escenas · {formatEighths(cs.pages)} pág. Las escenas, el reparto y las necesidades salen del plan de rodaje y del desglose.</DialogDescription>
+        <div className="grid grid-cols-2 gap-x-3 gap-y-2 md:grid-cols-4">
+          {field("crewCall", "Citación equipo", "time")}{field("shootingCall", "Primer plano", "time")}{field("sunrise", "Amanecer", "time")}{field("sunset", "Atardecer", "time")}
+          <div className="col-span-2">{field("address", "Dirección del set")}</div><div className="col-span-2">{field("parking", "Aparcamiento")}</div>
+          <div className="col-span-2">{field("hospital", "Hospital más cercano")}</div><div className="col-span-2">{field("weather", "Previsión del tiempo")}</div>
+          <div className="col-span-2">{field("director", "Director/a")}</div><div className="col-span-2">{field("producer", "Producción")}</div>
+        </div>
+        <div className="st-section-title mt-3">Reparto citado</div>
+        {cs.cast.length ? (
+          <table className="gs-table"><thead><tr><th>Nº</th><th>Personaje</th><th>Intérprete</th><th>Estado</th><th>Citación</th><th>Maq. y pel.</th><th>En set</th></tr></thead>
+            <tbody>{cs.cast.map((c) => (
+              <tr key={c.member.name}>
+                <td className="font-mono">{c.member.id}</td><td>{c.member.name}</td><td className="st-muted">{c.member.actor || "—"}</td><td className="font-mono">{c.code}</td>
+                <td><input type="time" aria-label={`Citación de ${c.member.name}`} value={c.call} onChange={(e) => setCall(c.member.name, { call: e.target.value })} /></td>
+                <td><input type="time" aria-label={`Maquillaje de ${c.member.name}`} value={c.makeup} onChange={(e) => setCall(c.member.name, { makeup: e.target.value })} /></td>
+                <td><input type="time" aria-label={`En set ${c.member.name}`} value={c.set} onChange={(e) => setCall(c.member.name, { set: e.target.value })} /></td>
+              </tr>
+            ))}</tbody></table>
+        ) : <p className="st-muted text-xs">Ningún personaje con diálogo en las escenas de esta jornada.</p>}
+        <p className="st-muted text-xs">Los intérpretes se indican en Planificar › Personajes.{cs.needs.length ? ` Necesidades: ${cs.needs.map(([c, i]) => `${c} (${i.length})`).join(", ")}.` : ""}</p>
+        <div className="st-dialog-actions">
+          <button type="button" className="st-action" onClick={onClose}>Cerrar</button>
+          <button type="button" className="st-action is-primary" onClick={() => void import("../lib/production-pdf").then((m) => m.exportCallSheetPdf(doc, dayId))}><FileText /> Descargar PDF</button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Botones comunes para llevar una tabla a una hoja de cálculo. */
+export function SheetButtons({ data, filename, book }: { data: SheetData; filename: string; book?: () => SheetData[] }) {
+  return <>
+    <button type="button" className="st-action" title="Copiar como tabla para pegar en Excel, Numbers, Sheets o Folio" onClick={() => void copyTable(data).then(() => toast.success("Tabla copiada"), () => toast.error("No se pudo copiar"))}><ClipboardCopy /> Copiar tabla</button>
+    <button type="button" className="st-action" onClick={() => void downloadXlsx(filename, book ? book() : [data])}><FileSpreadsheet /> XLSX</button>
+    <button type="button" className="st-action" onClick={() => downloadCsv(filename, data)}><Download /> CSV</button>
+  </>;
+}
+
+/** Day Out of Days: qué días trabaja cada intérprete (SW, W, WF, SWF, H). */
+export function DoodView() {
+  const doc = useDoc();
+  const { days, rows } = useMemo(() => dood(doc), [doc]);
+  const sheet = useMemo(() => doodSheet(doc), [doc]);
+  return (
+    <div className="gs-view"><div className="gs-view-inner" style={{ maxWidth: 1400 }}>
+      <ViewHead title="Day Out of Days" description="Calculado a partir del plan de rodaje: SW empieza, W trabaja, WF termina, SWF empieza y termina el mismo día, H en espera entre jornadas.">
+        <button type="button" className="st-action" onClick={() => void import("../lib/production-pdf").then((m) => m.exportDood(doc))}><FileText /> PDF</button>
+        <SheetButtons data={sheet} filename={`${fileSlug(doc.title)}-dood`} />
+      </ViewHead>
+      {!days.length ? <div className="st-empty">Crea jornadas y asígnales escenas en Plan de rodaje para calcular el DOOD.</div> : (
+        <div className="gs-card-panel overflow-auto">
+          <table className="gs-table gs-dood">
+            <thead><tr><th>Nº</th><th>Personaje</th><th>Intérprete</th>{days.map((d, i) => <th key={d.id} title={d.name} className="text-center">J{i + 1}<br /><span className="font-normal">{d.date.slice(5).split("-").reverse().join("/")}</span></th>)}<th>Trab.</th><th>Espera</th><th>Total</th></tr></thead>
+            <tbody>{rows.map((r) => (
+              <tr key={r.cast.name}><td className="font-mono">{r.cast.id}</td><td>{r.cast.name}</td><td className="st-muted">{r.cast.actor || "—"}</td>
+                {r.codes.map((c, i) => <td key={i} className={`gs-dood-cell is-${c || "none"}`}>{c}</td>)}
+                <td className="font-mono">{r.work}</td><td className="font-mono">{r.hold}</td><td className="font-mono">{r.total}</td></tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
     </div></div>
   );
 }
@@ -238,7 +329,8 @@ export function ReportsView() {
     <div className="gs-view"><div className="gs-view-inner">
       <ViewHead title="Informes" description="Listados para producción, actualizados con el guion.">
         <div className="st-modes">{(["scenes", "characters", "locations"] as const).map((k) => <button key={k} type="button" className={`st-mode ${kind === k ? "is-on" : ""}`} onClick={() => setKind(k)}>{{ scenes: "Escenas", characters: "Personajes", locations: "Localizaciones" }[k]}</button>)}</div>
-        <button type="button" className="st-action" onClick={() => void exportCSV(`${slug(doc.title)}-${slug(name)}.csv`, headers, rows)}><Download /> CSV</button>
+        <SheetButtons data={{ name, headers, rows }} filename={`${slug(doc.title)}-${slug(name)}`} />
+        <button type="button" className="st-action" title="Un libro con todos los informes, el desglose, el plan de rodaje y el DOOD, una hoja por informe" onClick={() => void downloadXlsx(`${slug(doc.title)}-produccion`, allReports(doc))}><FileSpreadsheet /> Libro completo</button>
         <button type="button" className="st-action" onClick={() => void exportPDF(`${slug(doc.title)}-${slug(name)}.pdf`, `${doc.title} · ${name}`, headers, rows)}><FileText /> PDF</button>
       </ViewHead>
       <div className="gs-card-panel overflow-auto">

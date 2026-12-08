@@ -133,10 +133,16 @@
 .gs-card .m { display: flex; gap: 8px; margin-top: 4px; font-size: 10.5px; color: var(--muted-foreground); }
 .gs-card.is-idea { border-style: dashed; border-left-style: solid; }
 
-.gs-strip { display: grid; grid-template-columns: 34px 46px 1fr auto; gap: 8px; align-items: center; padding: 6px 8px; border-radius: 6px; font-size: 12px; border: 1px solid var(--border); cursor: grab; }
-.gs-strip.INT { background: oklch(0.98 0.004 260); }
-.gs-strip.EXT { background: oklch(0.96 0.05 95); }
-.gs-strip.NIGHT { background: oklch(0.92 0.03 255); }
+.gs-strip { display: grid; grid-template-columns: 30px 62px 1fr auto; gap: 8px; align-items: center; padding: 6px 8px; border-radius: 6px; font-size: 12px; border: 1px solid var(--border); cursor: grab; }
+/* Colores estándar de tira: blanco INT/DÍA, amarillo EXT/DÍA, azul INT/NOCHE, verde EXT/NOCHE. */
+.gs-strip.is-int-day { background: oklch(0.99 0.002 260); }
+.gs-strip.is-ext-day { background: oklch(0.95 0.08 98); }
+.gs-strip.is-int-night { background: oklch(0.88 0.05 250); }
+.gs-strip.is-ext-night { background: oklch(0.89 0.07 150); }
+.gs-dood td.gs-dood-cell { text-align: center; font-family: var(--app-mono, ui-monospace, monospace); font-size: 11px; }
+.gs-dood-cell.is-SW, .gs-dood-cell.is-WF, .gs-dood-cell.is-SWF { background: oklch(0.9 0.07 150); color: oklch(0.25 0.03 150); font-weight: 600; }
+.gs-dood-cell.is-W { background: oklch(0.95 0.035 150); color: oklch(0.3 0.03 150); }
+.gs-dood-cell.is-H { background: oklch(0.95 0.06 90); color: oklch(0.35 0.05 80); }
 .gs-diff { font-family: var(--font-script); font-size: 13px; line-height: 1.5; white-space: pre-wrap; }
 .gs-diff .added { background: oklch(0.94 0.07 150); }
 .gs-diff .removed { background: oklch(0.94 0.06 25); text-decoration: line-through; }
@@ -171,8 +177,8 @@
 .gs-dual-r.gs-character::before { content: "▸▸ a la vez"; position: absolute; right: calc(100% + 6px); top: 0; font-family: var(--app-sans); font-size: 9px; letter-spacing: 0.04em; text-transform: none; color: var(--brand); white-space: nowrap; }
 
 /* Modo oscuro: las tiras y el comparador conservan sus fondos de color con tinta oscura. */
-html[data-theme="dark"] .gs-strip:is(.INT, .EXT, .NIGHT), html[data-theme="dark"] .gs-strip:is(.INT, .EXT, .NIGHT) * { color: oklch(0.22 0.01 260); }
-html[data-theme="dark"] .gs-strip.INT { background: oklch(0.9 0.004 260); }
+html[data-theme="dark"] .gs-strip, html[data-theme="dark"] .gs-strip * { color: oklch(0.22 0.01 260); }
+html[data-theme="dark"] .gs-strip.is-int-day { background: oklch(0.9 0.004 260); }
 html[data-theme="dark"] .gs-diff .added { background: oklch(0.42 0.08 150); }
 html[data-theme="dark"] .gs-diff .removed { background: oklch(0.42 0.08 25); }
 

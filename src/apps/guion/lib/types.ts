@@ -45,6 +45,8 @@ export interface IdeaCard {
 export interface Profile {
   bio: string;
   notes: string;
+  /** Intérprete (para el reparto de la hoja de citación y el DOOD). */
+  actor?: string;
   image?: string;
   voice?: string;
 }
@@ -115,7 +117,14 @@ export interface ShootingDay {
   location: string;
   notes: string;
   sceneIds: string[];
+  /** Hoja de citación: horas por personaje (citación, maquillaje y peluquería, en set). */
+  calls?: Record<string, CastCall>;
+  /** Hoja de citación: datos generales de la jornada. */
+  info?: CallInfo;
 }
+
+export interface CastCall { call?: string; makeup?: string; set?: string; notes?: string }
+export interface CallInfo { crewCall?: string; shootingCall?: string; address?: string; parking?: string; hospital?: string; weather?: string; sunrise?: string; sunset?: string; director?: string; producer?: string }
 
 export interface AVRow {
   id: string;

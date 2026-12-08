@@ -18,7 +18,7 @@ import { exportScriptDocx, guionFromAtelier, guionToAtelier, guionToFolioAtelier
 import { downloadAtelier, isAtelierName, readAtelierFile } from "@/suite/storage/atelier";
 import { putInbox, takeDocParam, takeInbox } from "@/suite/storage/registry";
 import { BoardView, OutlineView, ProfilesView, StatsView } from "./views/PlanViews";
-import { AVView, BreakdownView, ReportsView, ScheduleView, ShotsView, StoryboardView } from "./views/ProduceViews";
+import { AVView, BreakdownView, DoodView, ReportsView, ScheduleView, ShotsView, StoryboardView } from "./views/ProduceViews";
 import { addGuionComment, jumpToBlock, WriteView, type WriteUI } from "./views/WriteView";
 import "./guion.css";
 
@@ -26,7 +26,7 @@ type Mode = "write" | "plan" | "produce";
 const SUBVIEWS: Record<Mode, { id: string; label: string }[]> = {
   write: [{ id: "script", label: "Guion" }, { id: "av", label: "Dos columnas (AV)" }],
   plan: [{ id: "board", label: "Tarjetas" }, { id: "outline", label: "Escaleta" }, { id: "characters", label: "Personajes" }, { id: "locations", label: "Localizaciones" }, { id: "stats", label: "Estadísticas" }],
-  produce: [{ id: "breakdown", label: "Desglose" }, { id: "shots", label: "Planos" }, { id: "storyboard", label: "Storyboard" }, { id: "schedule", label: "Plan de rodaje" }, { id: "reports", label: "Informes" }],
+  produce: [{ id: "breakdown", label: "Desglose" }, { id: "shots", label: "Planos" }, { id: "storyboard", label: "Storyboard" }, { id: "schedule", label: "Plan de rodaje" }, { id: "dood", label: "DOOD" }, { id: "reports", label: "Informes" }],
 };
 const TEMPLATES = [
   { id: "film", name: "Largometraje o corto", description: "Formato cinematográfico estándar con encabezados, acción y diálogo.", tag: "Cine" },
@@ -234,6 +234,7 @@ export default function GuionApp() {
         {ui.mode === "produce" && sub === "shots" && <ShotsView />}
         {ui.mode === "produce" && sub === "storyboard" && <StoryboardView />}
         {ui.mode === "produce" && sub === "schedule" && <ScheduleView />}
+        {ui.mode === "produce" && sub === "dood" && <DoodView />}
         {ui.mode === "produce" && sub === "reports" && <ReportsView />}
 
         {!focusing && <GuionStatus doc={doc!} pages={pages} el={ui.mode === "write" && sub === "script" ? currentEl : null} zoom={ui.write.zoom} setZoom={(z) => setWrite({ zoom: z })} />}
