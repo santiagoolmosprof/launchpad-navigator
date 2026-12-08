@@ -3,6 +3,11 @@ import mammoth from "mammoth";
 import {
   AlignmentType,
   BorderStyle,
+  CommentRangeEnd,
+  CommentRangeStart,
+  CommentReference,
+  DeletedTextRun,
+  InsertedTextRun,
   Document,
   ExternalHyperlink,
   Footer,
@@ -160,6 +165,8 @@ interface RunStyle {
   allCaps?: boolean;
   size?: number;
   shading?: string;
+  /** Cambio rastreado (control de cambios) al que pertenece el texto. */
+  rev?: { kind: "ins" | "del"; id: number; author: string; date: string };
 }
 
 function normalizeHex(raw: string | null | undefined): string | undefined {
@@ -196,15 +203,16 @@ function parseAlignment(el: HTMLElement) {
 
 /** Notas al pie de la exportación en curso (Word las numera por orden de id). */
 let footnoteSink: { text: string }[] | null = null;
+/** Exportación en curso: ids numéricos de revisiones y rangos de comentarios. */
+let docxSink: { revIds: Map<string, number>; commentIds: Map<string, number>; seen: Map<string, number>; total: Map<string, number> } | null = null;
 
-type InlineRun = TextRun | ExternalHyperlink | FootnoteReferenceRun;
+type InlineRun = TextRun | ExternalHyperlink | FootnoteReferenceRun | InsertedTextRun | DeletedTextRun | CommentRangeStart | CommentRangeEnd;
 function extractInlineChildren(node: Node, style: RunStyle = {}): InlineRun[] {
   const out: InlineRun[] = [];
   if (node.nodeType === Node.TEXT_NODE) {
     const text = node.textContent ?? "";
     if (text.length > 0) {
-      out.push(
-        new TextRun({
+      const opts = {
           text,
           ...(style.bold ? { bold: true } : {}),
           ...(style.italics ? { italics: true } : {}),
@@ -215,8 +223,9 @@ function extractInlineChildren(node: Node, style: RunStyle = {}): InlineRun[] {
           ...(style.shading ? {shading: {fill: style.shading, type: ShadingType.CLEAR}} : {}),
           ...(style.allCaps ? { allCaps: true } : {}),
           ...(style.font ? { font: style.font } : {}),
-        }),
-      );
+      };
+      const rev = style.rev;
+      out.push(rev ? (rev.kind === "ins" ? new InsertedTextRun({ ...opts, id: rev.id, author: rev.author, date: rev.date }) : new DeletedTextRun({ ...opts, id: rev.id, author: rev.author, date: rev.date })) : new TextRun(opts));
     }
     return out;
   }
@@ -233,7 +242,27 @@ function extractInlineChildren(node: Node, style: RunStyle = {}): InlineRun[] {
     return out;
   }
 
+  // Rango de un comentario (span[data-cref]): puede venir partido en varios elementos.
+  const cref = tag === "span" ? el.getAttribute("data-cref") : null;
+  if (cref && docxSink?.commentIds.has(cref)) {
+    const n = docxSink.commentIds.get(cref)!;
+    const k = (docxSink.seen.get(cref) ?? 0) + 1;
+    docxSink.seen.set(cref, k);
+    if (k === 1) out.push(new CommentRangeStart(n));
+    el.childNodes.forEach((child) => out.push(...extractInlineChildren(child, style)));
+    if (k === docxSink.total.get(cref)) out.push(new CommentRangeEnd(n), new TextRun({ children: [new CommentReference(n)] }));
+    return out;
+  }
+
   const nextStyle: RunStyle = { ...style };
+  if ((tag === "ins" || tag === "del") && el.hasAttribute("data-tc") && docxSink) {
+    const key = el.getAttribute("data-id") || `${tag}-${docxSink.revIds.size}`;
+    if (!docxSink.revIds.has(key)) docxSink.revIds.set(key, 1000 + docxSink.revIds.size);
+    const date = el.getAttribute("data-date") || new Date().toISOString();
+    nextStyle.rev = { kind: tag, id: docxSink.revIds.get(key)!, author: el.getAttribute("data-author") || "Autor", date: date.replace(/\.\d+Z$/, "Z") };
+    el.childNodes.forEach((child) => out.push(...extractInlineChildren(child, nextStyle)));
+    return out;
+  }
   if (tag === "strong" || tag === "b") nextStyle.bold = true;
   if (tag === "em" || tag === "i") nextStyle.italics = true;
   if (tag === "u") nextStyle.underline = true;
@@ -322,6 +351,21 @@ export async function exportDocumentToDocx(doc: FolioDocument) {
   const children: (Paragraph | Table | TableOfContents)[] = [];
   const footnotes: { text: string }[] = [];
   footnoteSink = footnotes;
+  // Comentarios: ids numéricos de Word (las respuestas son comentarios hijos).
+  const commentIds = new Map<string, number>();
+  const total = new Map<string, number>();
+  parsed.querySelectorAll("span[data-cref]").forEach((el) => { const id = el.getAttribute("data-cref")!; total.set(id, (total.get(id) ?? 0) + 1); });
+  const wordComments: { id: number; author: string; initials: string; date?: Date; resolved?: boolean; parentId?: number; children: Paragraph[] }[] = [];
+  const toDate = (iso: string) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? undefined : d; };
+  const initialsOf = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "?";
+  for (const c of doc.comments ?? []) {
+    if (c.orphan || !total.has(c.id)) continue;
+    const n = wordComments.length;
+    commentIds.set(c.id, n);
+    wordComments.push({ id: n, author: c.author || "Autor", initials: initialsOf(c.author), date: toDate(c.date), ...(c.resolved ? { resolved: true } : {}), children: [new Paragraph({ children: [new TextRun(c.text)] })] });
+    for (const r of c.replies) wordComments.push({ id: wordComments.length, parentId: n, author: r.author || "Autor", initials: initialsOf(r.author), date: toDate(r.date), children: [new Paragraph({ children: [new TextRun(r.text)] })] });
+  }
+  docxSink = { revIds: new Map(), commentIds, seen: new Map(), total };
   let hasToc = false;
 
   const pushBlock = async (el: HTMLElement) => {
@@ -446,7 +490,7 @@ export async function exportDocumentToDocx(doc: FolioDocument) {
         children.push(new Paragraph({ children: [new TextRun(node.textContent ?? "")] }));
       }
     }
-  } finally { footnoteSink = null; }
+  } finally { footnoteSink = null; docxSink = null; }
 
   if (children.length === 0) {
     children.push(new Paragraph({ children: [new TextRun("")] }));
@@ -469,6 +513,7 @@ export async function exportDocumentToDocx(doc: FolioDocument) {
 
   const wordDoc = new Document({
     ...(hasToc ? { features: { updateFields: true } } : {}),
+    ...(wordComments.length ? { comments: { children: wordComments } } : {}),
     footnotes: Object.fromEntries(footnotes.map((f, i) => [i + 1, { children: [new Paragraph({ children: [new TextRun({ text: f.text, font: "Arial", size: 18 })] })] }])),
     styles: {
       default: { document: { run: wordRun(normal), paragraph: wordPara(normal) } },
@@ -582,12 +627,13 @@ export function cleanFolioVersions(v: unknown): FolioVersion[] {
   }));
 }
 
-export function folioToAtelier(doc: FolioDocument): AtelierFile<{ content: string; pageSettings: FolioDocument["pageSettings"]; styles?: FolioDocument["styles"]; comments?: FolioDocument["comments"]; versions?: FolioDocument["versions"] }> {
+export function folioToAtelier(doc: FolioDocument): AtelierFile<{ content: string; pageSettings: FolioDocument["pageSettings"]; styles?: FolioDocument["styles"]; comments?: FolioDocument["comments"]; versions?: FolioDocument["versions"]; trackChanges?: boolean }> {
   return wrapAtelier("folio", { id: doc.id, title: doc.title, createdAt: doc.createdAt, updatedAt: doc.updatedAt, preview: folioEntry(doc).preview }, {
     content: doc.content, pageSettings: doc.pageSettings,
     ...(doc.styles ? { styles: doc.styles } : {}),
     ...(doc.comments?.length ? { comments: doc.comments } : {}),
     ...(doc.versions?.length ? { versions: doc.versions } : {}),
+    ...(doc.trackChanges ? { trackChanges: true } : {}),
   });
 }
 
@@ -607,6 +653,7 @@ export function folioFromAtelier(f: AtelierFile): FolioDocument {
       ...(styles ? { styles } : {}),
       ...(comments.length ? { comments } : {}),
       ...(versions.length ? { versions } : {}),
+      ...((p as { trackChanges?: unknown }).trackChanges === true ? { trackChanges: true } : {}),
       id: f.id, title: f.title || "Documento sin título",
       content: sanitizeDocumentHtml(p.content) || "<p></p>",
       pageSettings: validSettings(p.pageSettings) ? cleanSettings(p.pageSettings) : { ...DEFAULT_PAGE_SETTINGS },

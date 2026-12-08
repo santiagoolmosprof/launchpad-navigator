@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Editor } from "@tiptap/react";
 import { useNavigate } from "react-router-dom";
-import { Clapperboard, Download, Hash, ListTree, PanelRight, PenLine, Redo2, Undo2, Workflow } from "lucide-react";
+import { Clapperboard, Download, Focus, Hash, ListTree, PanelRight, PenLine, Redo2, Undo2, Workflow } from "lucide-react";
 import { toast, Toaster } from "sonner";
 import { ActionButton, AppFrame, AppHeader, ModeSwitch, StatusBar, ToolButton, ToolGroup, Toolbar, ZoomControl } from "@/suite/shell/AppShell";
 import { Library } from "@/suite/shell/Library";
@@ -53,6 +53,8 @@ export default function GuionApp() {
   const [pages, setPages] = useState(1);
   const [naming, setNaming] = useState(false);
   const [find, setFind] = useState(false);
+  /** Modo concentración: solo la página, sin barras ni paneles; el párrafo actual resaltado y centrado. */
+  const [focus, setFocus] = useState(false);
   const [, force] = useState(0);
   const importRef = useRef<HTMLInputElement>(null);
 
@@ -81,7 +83,9 @@ export default function GuionApp() {
     const key = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase();
       if ((e.ctrlKey || e.metaKey) && e.altKey && e.code === "KeyM") { e.preventDefault(); commentRef.current(); return; }
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && (k === "f" || k === "h")) { e.preventDefault(); setUIState((u) => ({ ...u, mode: "write", sub: { ...u.sub, write: "script" } })); setFind(true); }
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && k === "f") { e.preventDefault(); setUIState((u) => ({ ...u, mode: "write", sub: { ...u.sub, write: "script" } })); setFocus((f) => !f); return; }
+      if (e.key === "Escape" && !document.querySelector("[role=dialog]")) setFocus(false);
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (k === "f" || k === "h")) { e.preventDefault(); setUIState((u) => ({ ...u, mode: "write", sub: { ...u.sub, write: "script" } })); setFind(true); }
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
@@ -139,19 +143,33 @@ export default function GuionApp() {
   const comment = () => { if (!addGuionComment(editor, () => setWrite({ inspector: true, tab: "comments" }))) toast.info("Selecciona el texto del guion que quieres comentar."); };
   const commentRef = useRef(comment);
   commentRef.current = comment;
-  const menus = useMenus({ comment, doc, editor, ui, setWrite, go, newDoc, dual, openFind, importDoc: () => importRef.current?.click(), openLibrary: () => setLibrary(true), saveVersion: () => setNaming(true), setEl, currentEl, sendToFolio: () => void sendToFolio() });
+  const menus = useMenus({ focus, setFocus: (v: boolean) => { if (v) go("write", "script"); setFocus(v); }, comment, doc, editor, ui, setWrite, go, newDoc, dual, openFind, importDoc: () => importRef.current?.click(), openLibrary: () => setLibrary(true), saveVersion: () => setNaming(true), setEl, currentEl, sendToFolio: () => void sendToFolio() });
 
   const items = useMemo(() => index.map((e) => ({ id: e.id, title: e.title, updatedAt: e.updatedAt, preview: e.preview, meta: e.meta })), [index]);
 
+  const focusing = focus && !library && !!doc && ui.mode === "write" && ui.sub.write === "script";
+  // En concentración, la línea en la que se escribe se mantiene a media altura (máquina de escribir).
+  useEffect(() => {
+    if (!focusing || !editor) return;
+    const center = () => {
+      const { node } = editor.view.domAtPos(editor.state.selection.from);
+      const el = (node.nodeType === 1 ? node as HTMLElement : node.parentElement)?.closest(".gs-el");
+      el?.scrollIntoView({ block: "center", behavior: "smooth" });
+    };
+    center();
+    editor.on("selectionUpdate", center);
+    return () => { editor.off("selectionUpdate", center); };
+  }, [focusing, editor]);
   if (!loaded) return <AppFrame app="guion"><div className="grid flex-1 place-items-center st-muted">Abriendo tus guiones…</div></AppFrame>;
 
   const showLibrary = library || !doc;
   const sub = ui.sub[ui.mode];
   return (
-    <AppFrame app="guion" title={showLibrary ? "Guiones" : doc?.title}>
+    <AppFrame app="guion" title={showLibrary ? "Guiones" : doc?.title} className={focusing ? "is-focus gs-focus" : undefined}>
       <Toaster position="bottom-center" richColors closeButton />
       <input ref={importRef} type="file" accept=".atelier,.fountain,.spmd,.fdx,.txt" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void doImport(f); e.target.value = ""; }} />
-      <AppHeader
+      {focusing && <button type="button" className="st-action gs-exit-focus no-print" onClick={() => setFocus(false)} title="Esc"><Focus size={14} /> Salir de concentración</button>}
+      {!focusing && <AppHeader
         app="guion"
         onAppClick={() => doc && setLibrary(!library)}
         title={showLibrary ? "Mis guiones" : doc!.title}
@@ -170,7 +188,7 @@ export default function GuionApp() {
         actions={showLibrary
           ? doc && <ActionButton onClick={() => setLibrary(false)}>Volver al guion</ActionButton>
           : <ActionButton primary onClick={() => void exportScreenplayPDF(doc!)} title="Exportar el guion en PDF con formato profesional"><Download /> PDF</ActionButton>}
-      />
+      />}
 
       {showLibrary ? (
         <Library app="guion" heading="Guiones" newLabel="Nuevo guion" items={items} templates={TEMPLATES} thumb="script"
@@ -178,7 +196,7 @@ export default function GuionApp() {
           onOpen={(id) => { void openDoc(id).then(() => { setLibrary(false); go("write", "script"); }); }}
           onCreate={(t) => void newDoc(t)} onDuplicate={(id) => void duplicateDoc(id)} onRename={(id, t) => void renameDoc(id, t)} onDelete={(id) => void deleteDoc(id)} />
       ) : <>
-        <Toolbar>
+        {!focusing && <Toolbar>
           <ToolGroup>
             {SUBVIEWS[ui.mode].map((v) => <button key={v.id} type="button" className={`st-tool ${sub === v.id ? "is-on" : ""}`} onClick={() => go(ui.mode, v.id)}>{v.label}</button>)}
           </ToolGroup>
@@ -200,9 +218,9 @@ export default function GuionApp() {
             <ToolButton active={ui.write.navigator} title="Navegador de escenas" onClick={() => setWrite({ navigator: !ui.write.navigator })}><ListTree /></ToolButton>
             <ToolButton active={ui.write.inspector} title="Inspector" onClick={() => setWrite({ inspector: !ui.write.inspector })}><PanelRight /></ToolButton>
           </>}
-        </Toolbar>
+        </Toolbar>}
 
-        {ui.mode === "write" && sub === "script" && <WriteView ui={ui.write} setUI={setWrite} editor={editor} setEditor={setEditor} onPages={onPages} />}
+        {ui.mode === "write" && sub === "script" && <WriteView ui={focusing ? { ...ui.write, navigator: false, inspector: false } : ui.write} setUI={setWrite} editor={editor} setEditor={setEditor} onPages={onPages} />}
         {find && ui.mode === "write" && sub === "script" && <FindReplace editor={editor} onClose={() => { setFind(false); editor?.commands.focus(); }} scopes={findScopes(editor)} />}
         {ui.mode === "write" && sub === "av" && <AVView />}
         {ui.mode === "plan" && sub === "board" && <BoardView onOpenScene={openScene} />}
@@ -216,7 +234,7 @@ export default function GuionApp() {
         {ui.mode === "produce" && sub === "schedule" && <ScheduleView />}
         {ui.mode === "produce" && sub === "reports" && <ReportsView />}
 
-        <GuionStatus doc={doc!} pages={pages} el={ui.mode === "write" && sub === "script" ? currentEl : null} zoom={ui.write.zoom} setZoom={(z) => setWrite({ zoom: z })} />
+        {!focusing && <GuionStatus doc={doc!} pages={pages} el={ui.mode === "write" && sub === "script" ? currentEl : null} zoom={ui.write.zoom} setZoom={(z) => setWrite({ zoom: z })} />}
       </>}
       <PromptDialog open={naming} title="Guardar versión" label="Nombre de la versión" initial={`Borrador ${(doc?.history.length ?? 0) + 1}`} confirm="Guardar" onClose={() => setNaming(false)} onSubmit={(n) => { createSnapshot(n); toast.success("Versión guardada"); }} />
     </AppFrame>
@@ -243,6 +261,7 @@ type MenuArgs = {
   doc: ScreenplayDocument | null; editor: Editor | null; ui: ReturnType<typeof loadUI>; setWrite: (p: Partial<WriteUI>) => void;
   go: (m: Mode, sub?: string) => void; newDoc: (k?: string) => void; importDoc: () => void; openLibrary: () => void; saveVersion: () => void;
   setEl: (el: BlockType) => void; currentEl: BlockType; sendToFolio: () => void; dual: () => void; openFind: () => void; comment: () => void;
+  focus: boolean; setFocus: (v: boolean) => void;
 };
 
 /** Ámbitos del buscador: por tipo de elemento y por personaje (sus diálogos). */
@@ -321,6 +340,7 @@ function useMenus(a: MenuArgs): MenuDef[] {
       "-",
       { label: "Navegador de escenas", checked: w.navigator, run: () => a.setWrite({ navigator: !w.navigator }) },
       { label: "Inspector", checked: w.inspector, run: () => a.setWrite({ inspector: !w.inspector }) },
+      { label: "Modo concentración", sc: `${mod}Mayús+F`, checked: a.focus, run: () => a.setFocus(!a.focus) },
       { label: "Números de escena", checked: w.sceneNumbers, run: () => a.setWrite({ sceneNumbers: !w.sceneNumbers }) },
       { sub: "Zoom", items: [75, 100, 125, 150].map((z) => ({ label: `${z} %`, checked: w.zoom === z, run: () => a.setWrite({ zoom: z }) })) },
       themeMenu(theme.pref, theme.darkPaper),

@@ -8,7 +8,9 @@ import { ActionButton, AppFrame, AppHeader, SidePanel, StatusBar, ZoomControl, t
 import { Library } from "@/suite/shell/Library";
 import { mod, type MenuDef } from "@/suite/shell/menu";
 import { themeMenu, useTheme } from "@/suite/theme";
-import { Comments, mergeAnchors, type DocComment } from "@/suite/review/comments";
+import { Comments, mergeAnchors, suiteAuthor, type DocComment } from "@/suite/review/comments";
+import { finalHtml, htmlWithComments, TrackChanges } from "./lib/track-changes";
+import { ChangesPanel } from "./components/ChangesPanel";
 import { autoVersion, commentFromSelection, CommentsPanel, VersionsPanel } from "@/suite/review/ReviewPanels";
 import { FolioToolbar } from "./components/FolioToolbar";
 import { extractHeadings } from "./components/OutlineSidebar";
@@ -38,7 +40,7 @@ function htmlLines(html: string): string {
   });
   return out.join("\n");
 }
-type ReviewTab = "comments" | "versions";
+type ReviewTab = "comments" | "changes" | "versions";
 
 /**
  * Folio: procesador de textos de la suite. El estado del texto vive en TipTap y solo se
@@ -63,6 +65,7 @@ export default function FolioApp() {
   const [note, setNote] = useState<{ pos: number | null; text: string } | null>(null);
   const [review, setReview] = useState<ReviewTab | null>(null);
   const [activeComment, setActiveComment] = useState<string | null>(null);
+  const [finalView, setFinalView] = useState(false);
   const [, setRevision] = useState(0);
   const live = useRef({ docs, activeId });
   const savedRef = useRef(new Map<string, FolioDocument>());
@@ -76,7 +79,7 @@ export default function FolioApp() {
   const active = docs.find((d) => d.id === activeId);
 
   const editor = useEditor({
-    extensions: [...createFolioExtensions(), Comments.configure({
+    extensions: [...createFolioExtensions(), TrackChanges.configure({ author: suiteAuthor }), Comments.configure({
       // Las anclas se mueven al escribir: se guardan con el documento activo.
       onAnchors: (anchors) => { const id = activeRef.current; setDocs((p) => p.map((d) => (d.id === id && d.comments ? { ...d, comments: mergeAnchors(d.comments, anchors) } : d))); },
       onActivate: (id) => { setActiveComment(id); if (id) setReview("comments"); },
@@ -154,6 +157,7 @@ export default function FolioApp() {
       const d = docs.find((x) => x.id === activeId);
       editor.commands.setContent(d?.content ?? "<p></p>", { emitUpdate: false });
       editor.commands.setComments(d?.comments ?? []);
+      editor.commands.setTrackChanges(!!d?.trackChanges);
       setActiveComment(null);
       setRevision((r) => r + 1);
       // Versión automática al abrir (si la última tiene más de media hora y el texto cambió).
@@ -188,12 +192,14 @@ export default function FolioApp() {
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase();
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && (k === "h" || k === "f")) { e.preventDefault(); setFind(true); }
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && k === "f") { e.preventDefault(); setFocus((f) => !f); return; }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (k === "h" || k === "f")) { e.preventDefault(); setFind(true); }
       if ((e.ctrlKey || e.metaKey) && k === "s") { e.preventDefault(); saveNow(); }
       if ((e.ctrlKey || e.metaKey) && k === "p") { e.preventDefault(); window.print(); }
       if ((e.ctrlKey || e.metaKey) && k === "k") { e.preventDefault(); setLinkOpen(true); }
       if ((e.ctrlKey || e.metaKey) && e.altKey && (k === "f" || e.code === "KeyF")) { e.preventDefault(); setNote({ pos: null, text: "" }); return; }
       if ((e.ctrlKey || e.metaKey) && e.altKey && e.code === "KeyM") { e.preventDefault(); newCommentRef.current(); return; }
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.code === "KeyE") { e.preventDefault(); toggleTrackRef.current(); return; }
       if (e.key === "Escape") { setFind(false); setFocus(false); }
     };
     window.addEventListener("keydown", h); return () => window.removeEventListener("keydown", h);
@@ -227,7 +233,9 @@ export default function FolioApp() {
     if (!active) return;
     try {
       const io = await import("./lib/io");
-      const fresh = { ...active, content: editor?.getHTML() ?? active.content };
+      // El DOCX lleva los cambios como revisiones de Word y los comentarios; el resto, el texto final.
+      const html = editor?.getHTML() ?? active.content;
+      const fresh = { ...active, content: type === "docx" && editor ? htmlWithComments(editor, active.comments ?? []) : type === "atelier" ? html : finalHtml(html) };
       if (type === "pdf") { const { exportDocumentToPdf } = await import("./lib/pdf"); await exportDocumentToPdf(fresh); return; }
       if (type === "odt") { const { exportOdt } = await import("./lib/formats"); io.triggerDownload(await exportOdt(fresh), io.safeFilename(fresh.title, "odt")); return; }
       if (type === "md") { const { htmlToMarkdown } = await import("./lib/formats"); io.triggerDownload(new Blob([htmlToMarkdown(fresh.content, fresh.title)], { type: "text/markdown;charset=utf-8" }), io.safeFilename(fresh.title, "md")); return; }
@@ -276,6 +284,16 @@ export default function FolioApp() {
     editor?.commands.setActiveComment(c.id);
     setReview("comments");
   };
+  const tracking = !!active?.trackChanges;
+  const toggleTrack = () => {
+    if (!activeId || !editor) return;
+    const on = !tracking;
+    update(activeId, { trackChanges: on });
+    editor.commands.setTrackChanges(on);
+    toast(on ? "Control de cambios activado" : "Control de cambios desactivado");
+  };
+  const toggleTrackRef = useRef(toggleTrack);
+  toggleTrackRef.current = toggleTrack;
   const newCommentRef = useRef(newComment);
   newCommentRef.current = newComment;
   const pickComment = (id: string | null) => { setActiveComment(id); editor?.commands.setActiveComment(id); };
@@ -286,7 +304,10 @@ export default function FolioApp() {
     const v = versions.find((x) => x.id === vid);
     if (!v || !activeId || !editor) return;
     setVersions([...versions, snapshot("Antes de restaurar", true)]);
+    // Restaurar no es una edición rastreable: se desactiva el control mientras se carga.
+    editor.commands.setTrackChanges(false);
     editor.commands.setContent(v.content, { emitUpdate: true });
+    editor.commands.setTrackChanges(!!active?.trackChanges);
     editor.commands.setComments(comments);
     toast.success(`Restaurada «${v.name}»`);
   };
@@ -302,7 +323,7 @@ export default function FolioApp() {
   const text = editor?.getText() ?? "";
   const words = text.trim() ? text.trim().split(/\s+/).length : 0;
   const pagesEstimate = paged ? pageCount(editor) : Math.max(1, Math.ceil(words / 450));
-  const menus = useFolioMenus({ review, setReview, newComment, saveVersion: () => { setVersions([...versions, snapshot(`Versión ${versions.length + 1}`)]); setReview("versions"); toast.success("Versión guardada"); }, editor, settings, setPage, outline, setOutline, focus, setFocus, setFind, zoom, setZoom, create, openLibrary: () => setView("library"), importDoc: () => importRef.current?.click(), exportFile, insertImage: () => imageRef.current?.click(), insertLink: () => setLinkOpen(true), saveNow, hasDoc: !!active, openStyles: () => setStylesOpen(true), paged, setPaged, openChrome: () => setChromeOpen(true), newNote: () => setNote({ pos: null, text: "" }) });
+  const menus = useFolioMenus({ tracking, toggleTrack, finalView, setFinalView, review, setReview, newComment, saveVersion: () => { setVersions([...versions, snapshot(`Versión ${versions.length + 1}`)]); setReview("versions"); toast.success("Versión guardada"); }, editor, settings, setPage, outline, setOutline, focus, setFocus, setFind, zoom, setZoom, create, openLibrary: () => setView("library"), importDoc: () => importRef.current?.click(), exportFile, insertImage: () => imageRef.current?.click(), insertLink: () => setLinkOpen(true), saveNow, hasDoc: !!active, openStyles: () => setStylesOpen(true), paged, setPaged, openChrome: () => setChromeOpen(true), newNote: () => setNote({ pos: null, text: "" }) });
   const items = useMemo(() => docs.map((d) => ({ id: d.id, title: d.title, updatedAt: d.updatedAt, preview: stripHtmlToText(d.content).slice(0, 300), meta: PAGE_DIMENSIONS_PX[d.pageSettings.size].label.split(" ")[0] })), [docs]);
 
   return (
@@ -351,7 +372,7 @@ export default function FolioApp() {
           <main className="st-stage folio-print-canvas folio-canvas">
             {focus && <button type="button" className="st-action folio-exit-focus no-print" onClick={() => setFocus(false)}><Focus size={14} /> Salir de concentración</button>}
             {active ? (
-              <div className={`folio-print-sheet folio-sheet page-${settings.size} orientation-${settings.orientation}${paged ? " is-paged" : ""}`} style={{ "--sheet-width": `${sheet.width}px`, "--sheet-height": `${sheet.minHeight}px`, "--sheet-padding": `${sheet.padding}px`, "--document-zoom": zoom / 100 } as React.CSSProperties}>
+              <div className={`folio-print-sheet folio-sheet page-${settings.size} orientation-${settings.orientation}${paged ? " is-paged" : ""}${finalView ? " tc-final" : ""}`} style={{ "--sheet-width": `${sheet.width}px`, "--sheet-height": `${sheet.minHeight}px`, "--sheet-padding": `${sheet.padding}px`, "--document-zoom": zoom / 100 } as React.CSSProperties}>
                 <style>{stylesCss(".folio-sheet", active.styles)}</style>
                 <EditorContent editor={editor} />
               </div>
@@ -363,11 +384,12 @@ export default function FolioApp() {
             <SidePanel side="right" className="folio-review" title={
               <span className="st-review-tabs" role="tablist">
                 <button type="button" role="tab" aria-selected={review === "comments"} className={review === "comments" ? "is-on" : ""} onClick={() => setReview("comments")}>Comentarios{comments.filter((c) => !c.resolved).length ? ` · ${comments.filter((c) => !c.resolved).length}` : ""}</button>
+                <button type="button" role="tab" aria-selected={review === "changes"} className={review === "changes" ? "is-on" : ""} onClick={() => setReview("changes")}>Cambios</button>
                 <button type="button" role="tab" aria-selected={review === "versions"} className={review === "versions" ? "is-on" : ""} onClick={() => setReview("versions")}>Versiones</button>
               </span>
             } actions={<button type="button" className="st-tool" title="Cerrar panel" aria-label="Cerrar panel" onClick={() => setReview(null)}><X /></button>}>
-              {review === "comments"
-                ? <CommentsPanel editor={editor} comments={comments} onChange={setComments} active={activeComment} setActive={pickComment} onNew={newComment} />
+              {review === "comments" ? <CommentsPanel editor={editor} comments={comments} onChange={setComments} active={activeComment} setActive={pickComment} onNew={newComment} />
+                : review === "changes" ? <ChangesPanel editor={editor} enabled={tracking} onToggle={toggleTrack} final={finalView} setFinal={setFinalView} />
                 : <VersionsPanel versions={versions} onSave={(name) => { setVersions([...versions, snapshot(name)]); toast.success("Versión guardada"); }} onRestore={restoreVersion}
                     onDelete={(vid) => setVersions(versions.filter((v) => v.id !== vid))} onRename={(vid, name) => setVersions(versions.map((v) => (v.id === vid ? { ...v, name } : v)))}
                     textOf={(vid) => htmlLines(versions.find((v) => v.id === vid)?.content ?? "")} currentText={() => htmlLines(editor?.getHTML() ?? "")} />}
@@ -378,6 +400,7 @@ export default function FolioApp() {
         {!focus && (
           <StatusBar right={<ZoomControl value={zoom} onChange={setZoom} max={180} />}>
             <strong>{words} {words === 1 ? "palabra" : "palabras"}</strong>
+            {tracking && <button type="button" className="folio-track-pill" onClick={() => setReview("changes")} title="Las ediciones quedan marcadas. Ctrl+Mayús+E para desactivar">● Control de cambios</button>}
             <span>{text.length} caracteres</span>
             <span>{paged ? "" : "≈ "}{pagesEstimate} {pagesEstimate === 1 ? "página" : "páginas"}</span>
             <span>{PAGE_DIMENSIONS_PX[settings.size].label.split(" ")[0]} · {settings.orientation === "portrait" ? "Vertical" : "Horizontal"} · Márgenes {MARGIN_PX[settings.margins].label.split(" ")[0].toLowerCase()}</span>
@@ -532,6 +555,7 @@ type ExportType = "docx" | "txt" | "atelier" | "pdf" | "odt" | "md";
 
 type MenuArgs = {
   review: ReviewTab | null; setReview: (v: ReviewTab | null) => void; newComment: () => void; saveVersion: () => void;
+  tracking: boolean; toggleTrack: () => void; finalView: boolean; setFinalView: (v: boolean) => void;
   editor: Editor | null; settings: PageSettings; setPage: (p: Partial<PageSettings>) => void;
   outline: boolean; setOutline: (v: boolean) => void; focus: boolean; setFocus: (v: boolean) => void; setFind: (v: boolean) => void;
   zoom: number; setZoom: (v: number) => void; create: (t?: string) => void; openLibrary: () => void; importDoc: () => void;
@@ -572,7 +596,7 @@ function useFolioMenus(a: MenuArgs): MenuDef[] {
     ] },
     { title: "Ver", items: [
       { label: "Índice", checked: a.outline, run: () => a.setOutline(!a.outline) },
-      { label: "Modo concentración", checked: a.focus, run: () => a.setFocus(!a.focus) },
+      { label: "Modo concentración", sc: `${mod}Mayús+F`, checked: a.focus, run: () => a.setFocus(!a.focus) },
       { label: "Vista de páginas", checked: a.paged, run: () => a.setPaged(!a.paged) },
       "-",
       { sub: "Zoom", items: [75, 100, 125, 150].map((z) => ({ label: `${z} %`, checked: a.zoom === z, run: () => a.setZoom(z) })) },
@@ -622,6 +646,12 @@ function useFolioMenus(a: MenuArgs): MenuDef[] {
     { title: "Revisión", items: [
       { label: "Nuevo comentario", sc: `${mod}Alt+M`, run: a.newComment, disabled: !e || e.state.selection.empty, why: "Selecciona texto" },
       { label: "Panel de comentarios", checked: a.review === "comments", run: () => a.setReview(a.review === "comments" ? null : "comments"), disabled: !a.hasDoc },
+      "-",
+      { label: "Control de cambios", sc: `${mod}Mayús+E`, checked: a.tracking, run: a.toggleTrack, disabled: !a.hasDoc },
+      { label: "Panel de cambios", checked: a.review === "changes", run: () => a.setReview(a.review === "changes" ? null : "changes"), disabled: !a.hasDoc },
+      { label: "Vista final (sin marcas)", checked: a.finalView, run: () => a.setFinalView(!a.finalView), disabled: !a.hasDoc },
+      { label: "Aceptar todos los cambios", run: () => e?.commands.acceptChange(), disabled: !e },
+      { label: "Rechazar todos los cambios", run: () => e?.commands.rejectChange(), disabled: !e },
       "-",
       { label: "Guardar versión", run: a.saveVersion, disabled: !a.hasDoc },
       { label: "Historial de versiones", checked: a.review === "versions", run: () => a.setReview(a.review === "versions" ? null : "versions"), disabled: !a.hasDoc },

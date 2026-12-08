@@ -1,7 +1,7 @@
 import { Extension, Node } from "@tiptap/core";
 import Document from "@tiptap/extension-document";
 import Text from "@tiptap/extension-text";
-import { Placeholder, UndoRedo } from "@tiptap/extensions";
+import { Focus, Placeholder, UndoRedo } from "@tiptap/extensions";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
@@ -289,6 +289,8 @@ export function scriptExtensions() {
   return [
     ScriptDocument, Text, ScriptBlockNode, UndoRedo.configure({ depth: 400 }), ScriptKeys, Pagination,
     Placeholder.configure({ placeholder: ({ node }) => PLACEHOLDERS[node.attrs.el as BlockType] ?? "", showOnlyCurrent: true }),
+    // Modo concentración: el párrafo actual lleva .has-focus y el resto se atenúa.
+    Focus.configure({ className: "has-focus", mode: "shallowest" }),
   ];
 }
 

@@ -175,3 +175,11 @@ html[data-theme="dark"] .gs-strip:is(.INT, .EXT, .NIGHT), html[data-theme="dark"
 html[data-theme="dark"] .gs-strip.INT { background: oklch(0.9 0.004 260); }
 html[data-theme="dark"] .gs-diff .added { background: oklch(0.42 0.08 150); }
 html[data-theme="dark"] .gs-diff .removed { background: oklch(0.42 0.08 25); }
+
+/* Modo concentración: solo la hoja; el párrafo actual en primer plano y centrado. */
+.gs-focus .gs-stage { padding-top: 56px; }
+.gs-exit-focus { position: fixed; top: 14px; right: 20px; z-index: 20; opacity: 0.35; transition: opacity 0.2s; }
+.gs-exit-focus:hover, .gs-exit-focus:focus-visible { opacity: 1; }
+.gs-focus .gs-editor > .gs-el { transition: opacity 0.25s; }
+.gs-focus .gs-editor > .gs-el:not(.has-focus) { opacity: 0.32; }
+.gs-focus .gs-editor > .gs-el.gs-sceneHeading:not(.has-focus) { opacity: 0.55; }

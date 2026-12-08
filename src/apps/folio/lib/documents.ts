@@ -31,6 +31,8 @@ export interface FolioDocument {
   comments?: DocComment[];
   /** Historial de versiones guardadas (manuales y automáticas). */
   versions?: FolioVersion[];
+  /** Control de cambios activado en este documento. */
+  trackChanges?: boolean;
   createdAt: string;
   updatedAt: string;
 }

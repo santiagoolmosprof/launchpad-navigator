@@ -132,3 +132,32 @@
 .folio-styles-checks label { flex-direction: row; align-items: center; gap: 5px; }
 .folio-styles-color { width: 100%; height: 30px; padding: 2px; border: 1px solid var(--border); border-radius: 6px; background: var(--background); }
 .folio-styles-preview { min-height: 64px; max-height: 110px; overflow: hidden; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--paper); line-height: 1.3; }
+
+/* ---------- Control de cambios ---------- */
+.folio-editor ins.folio-ins { color: oklch(0.45 0.14 150); text-decoration: underline; text-decoration-color: oklch(0.55 0.14 150 / 0.7); text-underline-offset: 2px; background: oklch(0.95 0.05 150 / 0.55); }
+.folio-editor del.folio-del { color: oklch(0.52 0.18 25); text-decoration: line-through; text-decoration-color: oklch(0.52 0.18 25 / 0.8); background: oklch(0.95 0.04 25 / 0.45); }
+.folio-sheet.tc-final .folio-editor del.folio-del { display: none; }
+.folio-sheet.tc-final .folio-editor ins.folio-ins { color: inherit; text-decoration: none; background: none; }
+.folio-track-pill { color: oklch(0.52 0.18 25); font-weight: 600; font-size: 11.5px; }
+.folio-track-pill:hover { text-decoration: underline; }
+.folio-track-switch { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 500; cursor: pointer; }
+.folio-track-switch input { appearance: none; width: 30px; height: 17px; border-radius: 9px; background: var(--border-strong, var(--border)); position: relative; cursor: pointer; transition: background 0.15s; }
+.folio-track-switch input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 13px; height: 13px; border-radius: 50%; background: white; box-shadow: 0 1px 2px oklch(0 0 0 / 0.25); transition: transform 0.15s; }
+.folio-track-switch input:checked { background: var(--brand); }
+.folio-track-switch input:checked::after { transform: translateX(13px); }
+.folio-track-switch input:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.folio-track-all { display: flex; gap: 4px; padding: 0 8px 6px; }
+.folio-track-all .st-tool { font-size: 11.5px; color: var(--muted-foreground); height: 26px; }
+.folio-track-all .st-tool:hover { color: var(--foreground); }
+.folio-change { border: 1px solid var(--border); border-left: 3px solid oklch(0.55 0.14 150); border-radius: 7px; background: var(--card); padding: 8px 10px; font-size: 12px; cursor: pointer; }
+.folio-change.is-deletion { border-left-color: oklch(0.55 0.18 25); }
+.folio-change header { display: flex; align-items: baseline; gap: 8px; font-size: 11px; }
+.folio-change-kind { font-weight: 600; }
+.folio-change p { margin: 4px 0; line-height: 1.4; overflow-wrap: anywhere; }
+.folio-change.is-insertion p { color: oklch(0.45 0.14 150); }
+.folio-change.is-deletion p { color: oklch(0.52 0.18 25); text-decoration: line-through; }
+.folio-change-actions { display: flex; gap: 2px; margin-left: -6px; }
+.folio-change-actions .st-tool { height: 24px; font-size: 11.5px; color: var(--muted-foreground); }
+.folio-change-actions .st-tool svg, .folio-track-all .st-tool svg { width: 13px; height: 13px; }
+html[data-theme="dark"] .folio-change.is-insertion p { color: oklch(0.75 0.14 150); }
+html[data-theme="dark"] .folio-change.is-deletion p { color: oklch(0.75 0.14 25); }
