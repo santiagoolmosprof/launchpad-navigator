@@ -71,6 +71,17 @@ export async function importDocumentFile(file: File): Promise<ImportResult> {
     return { title, content: sanitized || "<p></p>", warnings };
   }
 
+  if (name.endsWith(".odt")) {
+    const { importOdt } = await import("./formats");
+    const r = await importOdt(await file.arrayBuffer());
+    return { title: r.title || title, content: sanitizeDocumentHtml(r.html) || "<p></p>", warnings: [] };
+  }
+
+  if (name.endsWith(".md") || name.endsWith(".markdown")) {
+    const { markdownToHtml } = await import("./formats");
+    return { title, content: sanitizeDocumentHtml(markdownToHtml(await file.text())) || "<p></p>", warnings: [] };
+  }
+
   if (name.endsWith(".html") || name.endsWith(".htm")) {
     const raw = await file.text();
     const parsed = new DOMParser().parseFromString(raw, "text/html");
@@ -91,7 +102,7 @@ export async function importDocumentFile(file: File): Promise<ImportResult> {
   throw new Error("Formato no compatible. Usa archivos .docx, .txt o .html.");
 }
 
-function triggerDownload(blob: Blob, filename: string) {
+export function triggerDownload(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -102,7 +113,7 @@ function triggerDownload(blob: Blob, filename: string) {
   URL.revokeObjectURL(url);
 }
 
-function safeFilename(title: string, ext: string): string {
+export function safeFilename(title: string, ext: string): string {
   const base = (title || "documento")
     .replace(/[\\/:*?"<>|]+/g, "")
     .replace(/\s+/g, " ")

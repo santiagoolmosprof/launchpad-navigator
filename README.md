@@ -33,6 +33,23 @@ Los menús se describen con los tipos de `src/suite/shell/menu.ts`. Los estilos 
 - **Portapapeles** (`src/suite/clipboard.ts`): al copiar se escriben texto, HTML con formato y los datos de la suite (`application/x-atelier+json`, también incrustados en el HTML). Copiar escenas en Guion y pegarlas en Folio, Word o Google Docs conserva el formato de guion; copiarlas de Folio y pegarlas en Guion recupera los elementos.
 - **Guion ↔ Folio** (`src/suite/bridges/script-html.ts`): los elementos de guion son párrafos con `data-script`; Folio los maqueta y los exporta a DOCX con el formato estándar.
 
+- **Buscar y reemplazar** (`src/suite/shell/FindReplace.tsx`): común a las apps de texto, con mayúsculas, palabra completa y ámbitos propios de cada app (en Guion: por elemento o por personaje).
+
+### Folio
+
+- **Vista de páginas** (`lib/pagination.ts`): mide cada bloque y separa las páginas con huecos exactos, así que lo que se ve es lo que se imprime. Los títulos pasan de página con el texto que les sigue.
+- **Encabezado y pie** con campos `{página}`, `{páginas}`, `{título}` y `{fecha}`; «|» separa izquierda | centro | derecha. Primera página diferente para portadas.
+- **Salto de página** (Ctrl+Intro), **índice automático** con números de página y **notas al pie** (Ctrl+Alt+F; doble clic para editar).
+- **Estilos con nombre** (`lib/styles.ts`): Normal, Título, Subtítulo, Título 1-3, Cita, Leyenda y Código, redefinibles por documento.
+- **Formatos**: PDF directo con texto real (`lib/pdf.ts`), Word, OpenDocument y Markdown en los dos sentidos (`lib/formats.ts`), texto y HTML. Todo lo que se importa se sanea.
+
+### Guion
+
+- Papel carta o A4, formato de cine, comedia multicámara (diálogo a doble espacio), teatro y audio.
+- Plantillas de televisión: serie de una hora (teaser y cuatro actos) y comedia multicámara.
+- Diálogo simultáneo (Ctrl+Mayús+D) en el editor, el PDF, Fountain (`^`) y Final Draft (`<DualDialogue>`).
+- Revisiones con color, páginas bloqueadas (A/B) y PDF con las páginas revisadas en color.
+
 Para que una app nueva sea compatible: guarda con `docStore`, recoge `takeDocParam()` y `takeInbox()` al arrancar, y abre y exporta `.atelier`.
 
 ## Añadir una app

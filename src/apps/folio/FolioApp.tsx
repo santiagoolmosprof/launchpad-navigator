@@ -188,11 +188,14 @@ export default function FolioApp() {
       if (/\.docx$/i.test(file.name)) toast.info("El formato complejo de Word puede variar al importarlo.");
     } catch (err) { toast.error(err instanceof Error ? err.message : "No se pudo importar el documento"); }
   };
-  const exportFile = async (type: "docx" | "txt" | "atelier") => {
+  const exportFile = async (type: ExportType) => {
     if (!active) return;
     try {
       const io = await import("./lib/io");
       const fresh = { ...active, content: editor?.getHTML() ?? active.content };
+      if (type === "pdf") { const { exportDocumentToPdf } = await import("./lib/pdf"); await exportDocumentToPdf(fresh); return; }
+      if (type === "odt") { const { exportOdt } = await import("./lib/formats"); io.triggerDownload(await exportOdt(fresh), io.safeFilename(fresh.title, "odt")); return; }
+      if (type === "md") { const { htmlToMarkdown } = await import("./lib/formats"); io.triggerDownload(new Blob([htmlToMarkdown(fresh.content, fresh.title)], { type: "text/markdown;charset=utf-8" }), io.safeFilename(fresh.title, "md")); return; }
       if (type === "atelier") downloadAtelier(io.folioToAtelier(fresh));
       else if (type === "docx") { await io.exportDocumentToDocx(fresh); toast.info("DOCX exportado. El formato complejo puede variar."); } else io.exportDocumentToTxt(fresh);
     } catch { toast.error("No se pudo exportar el documento"); }
@@ -241,7 +244,7 @@ export default function FolioApp() {
   return (
     <AppFrame app="folio" title={view === "editor" ? active?.title : "Documentos"} className={focus ? "is-focus" : undefined}>
       <Toaster position="bottom-center" richColors closeButton />
-      <input ref={importRef} type="file" accept=".docx,.txt,.html,.htm,.atelier" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void importFile(f); e.target.value = ""; }} />
+      <input ref={importRef} type="file" accept=".docx,.odt,.md,.markdown,.txt,.html,.htm,.atelier" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void importFile(f); e.target.value = ""; }} />
       <input ref={imageRef} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) insertImage(f); e.target.value = ""; }} />
       {saveError && <div role="alert" className="folio-save-error no-print">Error al guardar: {saveError} · Exporta tu documento para conservar una copia.</div>}
 
@@ -256,7 +259,7 @@ export default function FolioApp() {
           saveTip={status === "error" ? saveError ?? undefined : "Se guarda automáticamente en este dispositivo"}
           menus={view === "editor" ? menus : undefined}
           actions={view === "editor" ? <>
-            <ActionButton onClick={() => window.print()} title="Imprimir o guardar como PDF"><Printer /> PDF</ActionButton>
+            <ActionButton onClick={() => void exportFile("pdf")} title="Descargar en PDF (Imprimir está en Archivo)"><Printer /> PDF</ActionButton>
             <ActionButton primary onClick={() => void exportFile("docx")} title="Exportar como Word (.docx)"><Download /> DOCX</ActionButton>
           </> : <ActionButton onClick={() => setView("editor")} disabled={!active}>Volver al documento</ActionButton>}
         />
@@ -266,7 +269,7 @@ export default function FolioApp() {
         <Library
           app="folio" heading="Documentos" newLabel="Nuevo documento" items={items}
           templates={DOCUMENT_TEMPLATES.map((t) => ({ id: t.id, name: t.name, description: t.description, tag: t.id }))}
-          accept=".docx,.txt,.html,.htm,.atelier" onImport={(f) => void importFile(f)}
+          accept=".docx,.odt,.md,.markdown,.txt,.html,.htm,.atelier" onImport={(f) => void importFile(f)}
           onOpen={(id) => { setActiveId(id); setView("editor"); }} onCreate={create} onDuplicate={duplicate} onRename={(id, title) => update(id, { title })} onDelete={remove}
         />
       ) : <>
@@ -447,11 +450,13 @@ function LinkDialog({ open, editor, onClose }: { open: boolean; editor: Editor |
   );
 }
 
+type ExportType = "docx" | "txt" | "atelier" | "pdf" | "odt" | "md";
+
 type MenuArgs = {
   editor: Editor | null; settings: PageSettings; setPage: (p: Partial<PageSettings>) => void;
   outline: boolean; setOutline: (v: boolean) => void; focus: boolean; setFocus: (v: boolean) => void; setFind: (v: boolean) => void;
   zoom: number; setZoom: (v: number) => void; create: (t?: string) => void; openLibrary: () => void; importDoc: () => void;
-  exportFile: (t: "docx" | "txt" | "atelier") => void; insertImage: () => void; insertLink: () => void; saveNow: () => void; hasDoc: boolean;
+  exportFile: (t: ExportType) => void; insertImage: () => void; insertLink: () => void; saveNow: () => void; hasDoc: boolean;
   openStyles: () => void; paged: boolean; setPaged: (v: boolean) => void; openChrome: () => void; newNote: () => void;
 };
 
@@ -465,13 +470,15 @@ function useFolioMenus(a: MenuArgs): MenuDef[] {
       { sub: "Nuevo desde plantilla", items: DOCUMENT_TEMPLATES.map((t) => ({ label: t.name, run: () => a.create(t.id) })) },
       { label: "Mis documentos…", run: a.openLibrary },
       "-",
-      { label: "Abrir o importar (Atelier, DOCX, TXT, HTML)…", run: a.importDoc },
+      { label: "Abrir o importar (Atelier, Word, ODT, Markdown, texto, HTML)…", run: a.importDoc },
       { label: "Guardar ahora", sc: `${mod}S`, run: a.saveNow },
       { sub: "Exportar", items: [
         { label: "Documento de Atelier (.atelier)", run: () => a.exportFile("atelier"), disabled: !a.hasDoc },
+        { label: "PDF (.pdf)", run: () => a.exportFile("pdf"), disabled: !a.hasDoc },
         { label: "Word (.docx)", run: () => a.exportFile("docx"), disabled: !a.hasDoc },
+        { label: "OpenDocument (.odt)", run: () => a.exportFile("odt"), disabled: !a.hasDoc },
+        { label: "Markdown (.md)", run: () => a.exportFile("md"), disabled: !a.hasDoc },
         { label: "Texto (.txt)", run: () => a.exportFile("txt"), disabled: !a.hasDoc },
-        { label: "PDF (imprimir)", run: () => window.print(), disabled: !a.hasDoc },
       ] },
       "-",
       { label: "Imprimir…", sc: `${mod}P`, run: () => window.print(), disabled: !a.hasDoc },
