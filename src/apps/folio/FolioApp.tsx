@@ -1,0 +1,324 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { EditorContent, useEditor, type Editor } from "@tiptap/react";
+import { Download, FileText, Focus, ListTree, Printer } from "lucide-react";
+import { toast, Toaster } from "sonner";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { ActionButton, AppFrame, AppHeader, SidePanel, StatusBar, ZoomControl, type SaveState } from "@/suite/shell/AppShell";
+import { Library } from "@/suite/shell/Library";
+import { mod, type MenuDef } from "@/suite/shell/menu";
+import { FolioToolbar } from "./components/FolioToolbar";
+import { extractHeadings } from "./components/OutlineSidebar";
+import { FindReplaceBar } from "./components/FindReplaceBar";
+import { createFolioExtensions } from "./lib/editor-extensions";
+import "./folio.css";
+import {
+  createDocumentFromTemplate, DEFAULT_PAGE_SETTINGS, DOCUMENT_TEMPLATES, MARGIN_PX, PAGE_DIMENSIONS_PX, getSheetDimensions, loadDocumentsFromStorage, saveDocumentsToStorage, stripHtmlToText,
+  type FolioDocument, type MarginPreset, type PageSettings, type PageSize,
+} from "./lib/documents";
+
+/**
+ * Folio: procesador de textos de la suite. El estado del texto vive en TipTap y solo se
+ * sustituye al cambiar de documento; el guardado es local (localStorage) con volcado al ocultar
+ * la página. Importar/exportar DOCX carga sus librerías solo cuando se usan.
+ */
+export default function FolioApp() {
+  const [docs, setDocs] = useState<FolioDocument[]>([]);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [view, setView] = useState<"editor" | "library">("editor");
+  const [status, setStatus] = useState<SaveState>("saved");
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [outline, setOutline] = useState(true);
+  const [focus, setFocus] = useState(false);
+  const [find, setFind] = useState(false);
+  const [zoom, setZoom] = useState(100);
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [, setRevision] = useState(0);
+  const live = useRef({ docs, activeId });
+  const activeRef = useRef(activeId);
+  const storageReadable = useRef(false);
+  const importRef = useRef<HTMLInputElement>(null);
+  const imageRef = useRef<HTMLInputElement>(null);
+  const active = docs.find((d) => d.id === activeId);
+
+  const editor = useEditor({
+    extensions: createFolioExtensions(),
+    immediatelyRender: false,
+    content: "<p></p>",
+    editorProps: { attributes: { class: "folio-editor", "aria-label": "Contenido del documento" } },
+    onUpdate: ({ editor: e }) => {
+      const id = activeRef.current;
+      setDocs((p) => p.map((d) => (d.id === id ? { ...d, content: e.getHTML(), updatedAt: new Date().toISOString() } : d)));
+      setRevision((r) => r + 1);
+    },
+    onSelectionUpdate: () => setRevision((r) => r + 1),
+  });
+
+  useEffect(() => {
+    try {
+      const saved = loadDocumentsFromStorage();
+      storageReadable.current = true;
+      setDocs(saved.docs); setActiveId(saved.activeId); activeRef.current = saved.activeId; setLoaded(true);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "No se pudo leer el almacenamiento local";
+      setStatus("error"); setSaveError(message); toast.error(message);
+    }
+  }, []);
+  useEffect(() => {
+    activeRef.current = activeId;
+    if (editor && loaded) { editor.commands.setContent(docs.find((d) => d.id === activeId)?.content ?? "<p></p>", { emitUpdate: false }); setRevision((r) => r + 1); }
+    // El contenido cambia a través de TipTap; solo un cambio de documento lo sustituye.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeId, editor, loaded]);
+  useEffect(() => {
+    live.current = { docs, activeId };
+    if (!loaded) return;
+    setStatus("saving");
+    const t = window.setTimeout(() => {
+      const r = saveDocumentsToStorage(docs, activeId);
+      setStatus(r.ok ? "saved" : "error"); setSaveError(r.ok ? null : (r as { error: string }).error);
+    }, 450);
+    return () => window.clearTimeout(t);
+  }, [docs, activeId, loaded]);
+  useEffect(() => {
+    const flush = () => { if (storageReadable.current) saveDocumentsToStorage(live.current.docs, live.current.activeId); };
+    const hidden = () => { if (document.visibilityState === "hidden") flush(); };
+    window.addEventListener("pagehide", flush); document.addEventListener("visibilitychange", hidden);
+    return () => { window.removeEventListener("pagehide", flush); document.removeEventListener("visibilitychange", hidden); };
+  }, []);
+  const saveNow = () => { if (!storageReadable.current) return; const r = saveDocumentsToStorage(live.current.docs, live.current.activeId); setStatus(r.ok ? "saved" : "error"); };
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      const k = e.key.toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && (k === "h" || k === "f")) { e.preventDefault(); setFind(true); }
+      if ((e.ctrlKey || e.metaKey) && k === "s") { e.preventDefault(); saveNow(); }
+      if ((e.ctrlKey || e.metaKey) && k === "p") { e.preventDefault(); window.print(); }
+      if ((e.ctrlKey || e.metaKey) && k === "k") { e.preventDefault(); setLinkOpen(true); }
+      if (e.key === "Escape") { setFind(false); setFocus(false); }
+    };
+    window.addEventListener("keydown", h); return () => window.removeEventListener("keydown", h);
+  }, []);
+
+  const update = (id: string, patch: Partial<FolioDocument>) => setDocs((p) => p.map((d) => (d.id === id ? { ...d, ...patch, updatedAt: new Date().toISOString() } : d)));
+  const create = (templateId?: string) => { const doc = createDocumentFromTemplate(DOCUMENT_TEMPLATES.find((t) => t.id === templateId)); setDocs((p) => [...p, doc]); setActiveId(doc.id); setView("editor"); };
+  const duplicate = (id: string) => { const s = docs.find((d) => d.id === id); if (!s) return; const doc = { ...createDocumentFromTemplate(), title: `${s.title} — copia`, content: s.content, pageSettings: { ...s.pageSettings } }; setDocs((p) => [...p, doc]); toast.success("Documento duplicado"); };
+  const remove = (id: string) => { const rest = docs.filter((d) => d.id !== id); setDocs(rest); if (activeId === id) setActiveId(rest[0]?.id ?? null); };
+  const importFile = async (file: File) => {
+    try {
+      const { importDocumentFile } = await import("./lib/io");
+      const r = await importDocumentFile(file);
+      const doc = { ...createDocumentFromTemplate(), title: r.title, content: r.content };
+      setDocs((p) => [...p, doc]); setActiveId(doc.id); setView("editor");
+      toast.success("Documento importado");
+      if (/\.docx$/i.test(file.name)) toast.info("El formato complejo de Word puede variar al importarlo.");
+    } catch (err) { toast.error(err instanceof Error ? err.message : "No se pudo importar el documento"); }
+  };
+  const exportFile = async (type: "docx" | "txt") => {
+    if (!active) return;
+    try {
+      const io = await import("./lib/io");
+      const fresh = { ...active, content: editor?.getHTML() ?? active.content };
+      if (type === "docx") { await io.exportDocumentToDocx(fresh); toast.info("DOCX exportado. El formato complejo puede variar."); } else io.exportDocumentToTxt(fresh);
+    } catch { toast.error("No se pudo exportar el documento"); }
+  };
+  const insertImage = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = () => { if (typeof reader.result === "string") editor?.chain().focus().setImage({ src: reader.result, alt: file.name }).run(); };
+    reader.readAsDataURL(file);
+  };
+
+  const settings = active?.pageSettings ?? DEFAULT_PAGE_SETTINGS;
+  const setPage = (p: Partial<PageSettings>) => activeId && update(activeId, { pageSettings: { ...settings, ...p } });
+  useEffect(() => {
+    const style = document.createElement("style");
+    style.textContent = `@media print { @page { size: ${settings.size === "a4" ? "A4" : "letter"} ${settings.orientation}; margin: ${MARGIN_PX[settings.margins].dxa / 1440}in; } }`;
+    document.head.appendChild(style);
+    return () => style.remove();
+  }, [settings.size, settings.orientation, settings.margins]);
+
+  const sheet = getSheetDimensions(settings);
+  const headings = extractHeadings(editor);
+  const text = editor?.getText() ?? "";
+  const words = text.trim() ? text.trim().split(/\s+/).length : 0;
+  const pagesEstimate = Math.max(1, Math.ceil(words / 450));
+  const menus = useFolioMenus({ editor, settings, setPage, outline, setOutline, focus, setFocus, setFind, zoom, setZoom, create, openLibrary: () => setView("library"), importDoc: () => importRef.current?.click(), exportFile, insertImage: () => imageRef.current?.click(), insertLink: () => setLinkOpen(true), saveNow, hasDoc: !!active });
+  const items = useMemo(() => docs.map((d) => ({ id: d.id, title: d.title, updatedAt: d.updatedAt, preview: stripHtmlToText(d.content).slice(0, 300), meta: PAGE_DIMENSIONS_PX[d.pageSettings.size].label.split(" ")[0] })), [docs]);
+
+  return (
+    <AppFrame app="folio" title={view === "editor" ? active?.title : "Documentos"} className={focus ? "is-focus" : undefined}>
+      <Toaster position="bottom-center" richColors closeButton />
+      <input ref={importRef} type="file" accept=".docx,.txt,.html,.htm,.md" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void importFile(f); e.target.value = ""; }} />
+      <input ref={imageRef} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) insertImage(f); e.target.value = ""; }} />
+      {saveError && <div role="alert" className="folio-save-error no-print">Error al guardar: {saveError} · Exporta tu documento para conservar una copia.</div>}
+
+      {!focus && (
+        <AppHeader
+          app="folio"
+          onAppClick={() => setView(view === "library" ? "editor" : "library")}
+          title={view === "editor" ? active?.title ?? "" : "Mis documentos"}
+          onTitle={view === "editor" && activeId ? (title) => update(activeId, { title }) : undefined}
+          titlePlaceholder="Documento sin título"
+          save={view === "editor" ? status : undefined}
+          saveTip={status === "error" ? saveError ?? undefined : "Se guarda automáticamente en este dispositivo"}
+          menus={view === "editor" ? menus : undefined}
+          actions={view === "editor" ? <>
+            <ActionButton onClick={() => window.print()} title="Imprimir o guardar como PDF"><Printer /> PDF</ActionButton>
+            <ActionButton primary onClick={() => void exportFile("docx")} title="Exportar como Word (.docx)"><Download /> DOCX</ActionButton>
+          </> : <ActionButton onClick={() => setView("editor")} disabled={!active}>Volver al documento</ActionButton>}
+        />
+      )}
+
+      {view === "library" ? (
+        <Library
+          app="folio" heading="Documentos" newLabel="Nuevo documento" items={items}
+          templates={DOCUMENT_TEMPLATES.map((t) => ({ id: t.id, name: t.name, description: t.description, tag: t.id }))}
+          accept=".docx,.txt,.html,.htm,.md" onImport={(f) => void importFile(f)}
+          onOpen={(id) => { setActiveId(id); setView("editor"); }} onCreate={create} onDuplicate={duplicate} onRename={(id, title) => update(id, { title })} onDelete={remove}
+        />
+      ) : <>
+        {!focus && <FolioToolbar editor={editor} onFind={() => setFind((v) => !v)} onImage={() => imageRef.current?.click()} onLink={() => setLinkOpen(true)} />}
+        <div className="st-body">
+          {outline && !focus && (
+            <SidePanel title="Índice" actions={<button type="button" className="st-tool" title="Ocultar índice" onClick={() => setOutline(false)}><ListTree /></button>}>
+              {headings.length === 0
+                ? <p className="st-muted px-4 py-3 text-xs leading-relaxed">Usa Título 1, 2 o 3 para crear el índice navegable del documento.</p>
+                : <ul className="folio-outline">{headings.map((h, i) => (
+                    <li key={`${h.pos}-${i}`}><button type="button" className={`lvl-${h.level}`} title={h.text} onClick={() => editor?.chain().focus().setTextSelection(h.pos + 1).scrollIntoView().run()}>{h.text}</button></li>
+                  ))}</ul>}
+            </SidePanel>
+          )}
+          <main className="st-stage folio-print-canvas folio-canvas">
+            {focus && <button type="button" className="st-action folio-exit-focus no-print" onClick={() => setFocus(false)}><Focus size={14} /> Salir de concentración</button>}
+            {active ? (
+              <div className={`folio-print-sheet folio-sheet page-${settings.size} orientation-${settings.orientation}`} style={{ "--sheet-width": `${sheet.width}px`, "--sheet-height": `${sheet.minHeight}px`, "--sheet-padding": `${sheet.padding}px`, "--document-zoom": zoom / 100 } as React.CSSProperties}>
+                <EditorContent editor={editor} />
+              </div>
+            ) : (
+              <div className="st-empty m-10 no-print"><FileText className="mx-auto mb-3" /><p>Abre o crea un documento.</p><div className="mt-4 flex justify-center gap-2"><button type="button" className="st-action is-primary" onClick={() => create()}>Nuevo documento</button><button type="button" className="st-action" onClick={() => setView("library")}>Mis documentos</button></div></div>
+            )}
+          </main>
+        </div>
+        {find && <FindReplaceBar editor={editor} onClose={() => setFind(false)} />}
+        {!focus && (
+          <StatusBar right={<ZoomControl value={zoom} onChange={setZoom} max={180} />}>
+            <strong>{words} {words === 1 ? "palabra" : "palabras"}</strong>
+            <span>{text.length} caracteres</span>
+            <span>≈ {pagesEstimate} {pagesEstimate === 1 ? "página" : "páginas"}</span>
+            <span>{PAGE_DIMENSIONS_PX[settings.size].label.split(" ")[0]} · {settings.orientation === "portrait" ? "Vertical" : "Horizontal"} · Márgenes {MARGIN_PX[settings.margins].label.split(" ")[0].toLowerCase()}</span>
+          </StatusBar>
+        )}
+      </>}
+      <LinkDialog open={linkOpen} editor={editor} onClose={() => setLinkOpen(false)} />
+    </AppFrame>
+  );
+}
+
+function LinkDialog({ open, editor, onClose }: { open: boolean; editor: Editor | null; onClose: () => void }) {
+  const [url, setUrl] = useState("");
+  useEffect(() => { if (open) setUrl((editor?.getAttributes("link").href as string) ?? ""); }, [open, editor]);
+  const apply = () => {
+    const v = url.trim();
+    if (!v) editor?.chain().focus().unsetLink().run();
+    else editor?.chain().focus().extendMarkRange("link").setLink({ href: /^(https?:|mailto:)/i.test(v) ? v : `https://${v}` }).run();
+    onClose();
+  };
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="st-dialog">
+        <DialogTitle>Enlace</DialogTitle>
+        <form onSubmit={(e) => { e.preventDefault(); apply(); }}>
+          <input autoFocus className="st-input w-full" placeholder="https://ejemplo.com" aria-label="Dirección del enlace" value={url} onChange={(e) => setUrl(e.target.value)} />
+          <p className="st-muted mt-2 text-xs">Déjalo vacío para quitar el enlace.</p>
+          <div className="st-dialog-actions"><button type="button" className="st-action" onClick={onClose}>Cancelar</button><button type="submit" className="st-action is-primary">Aplicar</button></div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+type MenuArgs = {
+  editor: Editor | null; settings: PageSettings; setPage: (p: Partial<PageSettings>) => void;
+  outline: boolean; setOutline: (v: boolean) => void; focus: boolean; setFocus: (v: boolean) => void; setFind: (v: boolean) => void;
+  zoom: number; setZoom: (v: number) => void; create: (t?: string) => void; openLibrary: () => void; importDoc: () => void;
+  exportFile: (t: "docx" | "txt") => void; insertImage: () => void; insertLink: () => void; saveNow: () => void; hasDoc: boolean;
+};
+
+function useFolioMenus(a: MenuArgs): MenuDef[] {
+  const e = a.editor;
+  const c = () => e!.chain().focus();
+  const inTable = !!e?.isActive("table");
+  return [
+    { title: "Archivo", items: [
+      { label: "Nuevo documento", run: () => a.create() },
+      { sub: "Nuevo desde plantilla", items: DOCUMENT_TEMPLATES.map((t) => ({ label: t.name, run: () => a.create(t.id) })) },
+      { label: "Mis documentos…", run: a.openLibrary },
+      "-",
+      { label: "Importar DOCX, TXT o HTML…", run: a.importDoc },
+      { label: "Guardar ahora", sc: `${mod}S`, run: a.saveNow },
+      { sub: "Exportar", items: [
+        { label: "Word (.docx)", run: () => a.exportFile("docx"), disabled: !a.hasDoc },
+        { label: "Texto (.txt)", run: () => a.exportFile("txt"), disabled: !a.hasDoc },
+        { label: "PDF (imprimir)", run: () => window.print(), disabled: !a.hasDoc },
+      ] },
+      "-",
+      { label: "Imprimir…", sc: `${mod}P`, run: () => window.print(), disabled: !a.hasDoc },
+    ] },
+    { title: "Edición", items: [
+      { label: "Deshacer", sc: `${mod}Z`, run: () => c().undo().run(), disabled: !e?.can().undo() },
+      { label: "Rehacer", sc: `${mod}Y`, run: () => c().redo().run(), disabled: !e?.can().redo() },
+      "-",
+      { label: "Seleccionar todo", sc: `${mod}A`, run: () => c().selectAll().run() },
+      { label: "Buscar y reemplazar…", sc: `${mod}H`, run: () => a.setFind(true) },
+    ] },
+    { title: "Ver", items: [
+      { label: "Índice", checked: a.outline, run: () => a.setOutline(!a.outline) },
+      { label: "Modo concentración", checked: a.focus, run: () => a.setFocus(!a.focus) },
+      "-",
+      { sub: "Zoom", items: [75, 100, 125, 150].map((z) => ({ label: `${z} %`, checked: a.zoom === z, run: () => a.setZoom(z) })) },
+    ] },
+    { title: "Insertar", items: [
+      { label: "Imagen…", run: a.insertImage },
+      { label: "Tabla 3 × 3", run: () => c().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
+      { label: "Enlace…", sc: `${mod}K`, run: a.insertLink },
+      { label: "Línea divisoria", run: () => c().setHorizontalRule().run() },
+    ] },
+    { title: "Formato", items: [
+      { sub: "Estilo de párrafo", items: [
+        { label: "Normal", run: () => c().setParagraph().run(), checked: e?.isActive("paragraph") },
+        ...([1, 2, 3] as const).map((l) => ({ label: `Título ${l}`, checked: e?.isActive("heading", { level: l }), run: () => c().toggleHeading({ level: l }).run() })),
+        { label: "Cita", checked: e?.isActive("blockquote"), run: () => c().toggleBlockquote().run() },
+      ] },
+      { sub: "Texto", items: [
+        { label: "Negrita", sc: `${mod}B`, checked: e?.isActive("bold"), run: () => c().toggleBold().run() },
+        { label: "Cursiva", sc: `${mod}I`, checked: e?.isActive("italic"), run: () => c().toggleItalic().run() },
+        { label: "Subrayado", sc: `${mod}U`, checked: e?.isActive("underline"), run: () => c().toggleUnderline().run() },
+        { label: "Tachado", checked: e?.isActive("strike"), run: () => c().toggleStrike().run() },
+      ] },
+      { sub: "Alinear", items: (["left", "center", "right", "justify"] as const).map((al) => ({ label: { left: "Izquierda", center: "Centro", right: "Derecha", justify: "Justificado" }[al], checked: e?.isActive({ textAlign: al }), run: () => c().setTextAlign(al).run() })) },
+      { label: "Lista con viñetas", checked: e?.isActive("bulletList"), run: () => c().toggleBulletList().run() },
+      { label: "Lista numerada", checked: e?.isActive("orderedList"), run: () => c().toggleOrderedList().run() },
+      "-",
+      { label: "Borrar formato", run: () => c().unsetAllMarks().clearNodes().run() },
+    ] },
+    { title: "Página", items: [
+      { sub: "Tamaño", items: (Object.keys(PAGE_DIMENSIONS_PX) as PageSize[]).map((k) => ({ label: PAGE_DIMENSIONS_PX[k].label, checked: a.settings.size === k, run: () => a.setPage({ size: k }) })) },
+      { sub: "Orientación", items: [
+        { label: "Vertical", checked: a.settings.orientation === "portrait", run: () => a.setPage({ orientation: "portrait" }) },
+        { label: "Horizontal", checked: a.settings.orientation === "landscape", run: () => a.setPage({ orientation: "landscape" }) },
+      ] },
+      { sub: "Márgenes", items: (Object.keys(MARGIN_PX) as MarginPreset[]).map((k) => ({ label: MARGIN_PX[k].label, checked: a.settings.margins === k, run: () => a.setPage({ margins: k }) })) },
+    ] },
+    { title: "Tabla", items: [
+      { label: "Insertar tabla 3 × 3", run: () => c().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
+      "-",
+      { label: "Fila encima", run: () => c().addRowBefore().run(), disabled: !inTable },
+      { label: "Fila debajo", run: () => c().addRowAfter().run(), disabled: !inTable },
+      { label: "Columna a la izquierda", run: () => c().addColumnBefore().run(), disabled: !inTable },
+      { label: "Columna a la derecha", run: () => c().addColumnAfter().run(), disabled: !inTable },
+      "-",
+      { label: "Eliminar fila", run: () => c().deleteRow().run(), disabled: !inTable },
+      { label: "Eliminar columna", run: () => c().deleteColumn().run(), disabled: !inTable },
+      { label: "Eliminar tabla", run: () => c().deleteTable().run(), disabled: !inTable },
+    ] },
+  ];
+}

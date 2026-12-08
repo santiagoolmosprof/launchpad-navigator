@@ -18,14 +18,9 @@ export type FileCmds = {
   loadSample: () => void;
 };
 
-export type MenuEntry = { label: string; sc?: string; run?: () => void; disabled?: boolean; why?: string; checked?: boolean };
-export type MenuSub = { sub: string; items: MenuItem[] };
-export type MenuItem = MenuEntry | MenuSub | "-";
-export type MenuDef = { title: string; items: MenuItem[] };
-
-export const isSub = (i: MenuItem): i is MenuSub => typeof i === "object" && "sub" in i;
-
-export const mod = typeof navigator !== "undefined" && /Mac|iPad|iPhone/.test(navigator.platform) ? "⌘" : "Ctrl+";
+import { isSub, mod, type MenuDef } from "@/suite/shell/menu";
+export { isSub, mod };
+export type { MenuDef, MenuEntry, MenuItem, MenuSub } from "@/suite/shell/menu";
 
 type MenuState = { ui: UIState; sel: number; past: number; fut: number; clip: number; iso: boolean };
 

@@ -1,0 +1,51 @@
+/* Folio: hoja del documento y tipografía del editor (el marco lo pone la suite). */
+.folio-canvas { padding: 28px 30px 56px; }
+.folio-sheet { width: var(--sheet-width); min-height: var(--sheet-height); padding: var(--sheet-padding); margin: 0 auto; background: var(--paper); color: var(--paper-ink); zoom: var(--document-zoom); border: 1px solid var(--border); box-shadow: 0 1px 3px oklch(0.2 0.02 255 / 0.06), 0 10px 30px oklch(0.2 0.02 255 / 0.06); }
+.is-focus .folio-canvas { padding-top: 56px; }
+.folio-exit-focus { position: fixed; top: 14px; right: 20px; z-index: 20; }
+.folio-save-error { padding: 6px 14px; background: color-mix(in oklab, var(--destructive) 12%, var(--card)); color: var(--destructive); font-size: 12px; border-bottom: 1px solid var(--border); }
+.folio-color { width: 14px; height: 14px; padding: 0; border: 0; background: transparent; cursor: pointer; }
+.folio-outline { padding: 8px; display: flex; flex-direction: column; gap: 1px; }
+.folio-outline button { width: 100%; text-align: left; padding: 5px 8px; border-radius: 5px; font-size: 12px; line-height: 1.45; color: var(--foreground); }
+.folio-outline button:hover { background: var(--accent); }
+.folio-outline .lvl-1 { font-weight: 600; }
+.folio-outline .lvl-2 { padding-left: 18px; }
+.folio-outline .lvl-3 { padding-left: 28px; color: var(--muted-foreground); }
+
+.folio-editor { outline: none; color: var(--paper-ink); font-size: 11pt; line-height: 1.6; word-wrap: break-word; min-height: 840px; }
+.folio-editor h1 { font-family: var(--font-serif); font-size: 2em; font-weight: 600; line-height: 1.25; margin: 0.6em 0 0.4em; }
+.folio-editor > h1:first-child { margin-top: 0; }
+.folio-editor h2 { font-size: 1.4em; font-weight: 600; line-height: 1.3; margin: 1.1em 0 0.35em; }
+.folio-editor h3 { font-size: 1.15em; font-weight: 600; line-height: 1.35; margin: 0.9em 0 0.3em; }
+.folio-editor p { margin: 0 0 0.65em; }
+.folio-editor ul { list-style: disc; padding-left: 1.6em; margin: 0.4em 0 0.75em; }
+.folio-editor ol { list-style: decimal; padding-left: 1.6em; margin: 0.4em 0 0.75em; }
+.folio-editor li { margin: 0.2em 0; }
+.folio-editor li p { margin: 0; }
+.folio-editor blockquote { border-left: 3px solid var(--brand); padding-left: 1em; margin: 0.75em 0; color: var(--muted-foreground); }
+.folio-editor hr { border: none; border-top: 1px solid var(--border); margin: 1.25em 0; }
+.folio-editor a { color: var(--brand); text-decoration: underline; text-underline-offset: 2px; }
+.folio-editor img { max-width: 100%; height: auto; border-radius: 3px; margin: 0.75em 0; }
+.folio-editor img.ProseMirror-selectednode { outline: 2px solid var(--brand); }
+.folio-editor table { border-collapse: collapse; width: 100%; margin: 0.85em 0; table-layout: fixed; overflow: hidden; }
+.folio-editor th, .folio-editor td { border: 1px solid oklch(0.85 0.008 260); padding: 6px 10px; vertical-align: top; min-width: 60px; position: relative; }
+.folio-editor th { background: oklch(0.96 0.005 260); font-weight: 600; text-align: left; }
+.folio-editor table p { margin-bottom: 3px; }
+.folio-editor .selectedCell::after { content: ""; position: absolute; inset: 0; background: var(--brand-soft); pointer-events: none; }
+.folio-editor .column-resize-handle { position: absolute; right: -2px; top: 0; bottom: 0; width: 4px; background: var(--brand); pointer-events: none; }
+.folio-editor mark { border-radius: 2px; padding: 0 1px; }
+.folio-editor .search-match { background: oklch(0.9 0.15 95); }
+
+@media (max-width: 1000px) {
+  .folio-canvas { padding: 14px 10px 30px; }
+  .folio-sheet { width: min(var(--sheet-width), 100%); padding: 48px 40px; }
+}
+@media print {
+  html, body { background: white !important; overflow: visible !important; height: auto !important; }
+  .folio-canvas, .st-body { display: block !important; overflow: visible !important; padding: 0 !important; background: white !important; }
+  .folio-sheet { width: 100% !important; min-height: 0 !important; padding: 0 !important; margin: 0 !important; border: 0 !important; box-shadow: none !important; zoom: 1 !important; }
+  .folio-editor { min-height: 0; }
+  .folio-editor h1, .folio-editor h2, .folio-editor h3 { break-after: avoid; }
+  .folio-editor tr, .folio-editor img { break-inside: avoid; }
+  .folio-editor p { orphans: 2; widows: 2; }
+}

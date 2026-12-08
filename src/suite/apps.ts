@@ -1,6 +1,6 @@
-import { Image, LayoutGrid, PenTool, Presentation, Sheet, type LucideIcon } from "lucide-react";
+import { Clapperboard, FileText, Image, LayoutGrid, PenTool, Presentation, Sheet, type LucideIcon } from "lucide-react";
 
-export type SuiteAppId = "vector" | "mesa" | "hojas" | "diapositivas" | "foto";
+export type SuiteAppId = "vector" | "folio" | "guion" | "mesa" | "hojas" | "diapositivas" | "foto";
 
 export type SuiteApp = {
   id: SuiteAppId;
@@ -30,6 +30,24 @@ export const SUITE_APPS: SuiteApp[] = [
     icon: PenTool,
     path: "/vector",
     color: "oklch(0.72 0.17 50)",
+  },
+  {
+    id: "folio",
+    name: "Folio",
+    kind: "Procesador de textos",
+    description: "Documentos con estilos, tablas, imágenes e índice; importa y exporta Word.",
+    icon: FileText,
+    path: "/folio",
+    color: "oklch(0.52 0.15 255)",
+  },
+  {
+    id: "guion",
+    name: "Guion",
+    kind: "Escritura de guion",
+    description: "Guiones de cine, teatro y audio con formato profesional, tarjetas, informes y desglose de producción.",
+    icon: Clapperboard,
+    path: "/guion",
+    color: "oklch(0.55 0.17 15)",
   },
   {
     id: "mesa",

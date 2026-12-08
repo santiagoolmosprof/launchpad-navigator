@@ -7,6 +7,7 @@
  */
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "./suite/shell/shell.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -45,6 +46,8 @@
   --font-sans: var(--app-sans);
   --font-display: "Fraunces", Georgia, serif;
   --font-ui: "IBM Plex Sans", system-ui, sans-serif;
+  --font-serif: "Source Serif 4", Georgia, serif;
+  --font-script: "Courier Prime", "Courier New", Courier, monospace;
   --font-mono: "IBM Plex Mono", ui-monospace, monospace;
 
   --animate-fade-in: fade-in 0.4s ease-out;
@@ -59,7 +62,7 @@
 
 /* ---------- Tema del menú principal (por defecto) ---------- */
 :root {
-  --app-sans: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+  --app-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
   --radius: 0.75rem;
   --background: oklch(0.985 0 0);
   --foreground: oklch(0.2 0 0);

@@ -1,10 +1,7 @@
-import { Check, Cloud, CloudOff, Loader2, Tablet } from "lucide-react";
-import {
-  Menubar, MenubarContent, MenubarItem, MenubarMenu, MenubarSeparator, MenubarShortcut, MenubarSub, MenubarSubContent, MenubarSubTrigger, MenubarTrigger,
-} from "@/components/ui/menubar";
+import { Download, Tablet } from "lucide-react";
+import { ActionButton, AppHeader } from "@/suite/shell/AppShell";
 import * as A from "./actions";
-import { isSub, useMenus, type FileCmds, type MenuEntry, type MenuItem } from "./menus";
-import { SuiteHomeLink } from "@/suite/SuiteHomeLink";
+import { useMenus, type FileCmds } from "./menus";
 import { toggleSmooth } from "./Canvas";
 import { splitSegment } from "./geom";
 import { find } from "./ops";
@@ -16,42 +13,24 @@ import { Num } from "./ui";
 
 export type { FileCmds } from "./menus";
 
-function Entry({ it }: { it: MenuEntry }) {
-  return (
-    <MenubarItem disabled={it.disabled} onSelect={it.run} title={it.why}>
-      <span className="w-3 shrink-0 text-center">{it.checked ? "✓" : ""}</span>
-      <span className="flex-1">{it.label}{it.disabled && it.why ? <span className="vs-muted block text-[10px]">{it.why}</span> : null}</span>
-      {it.sc && <MenubarShortcut>{it.sc}</MenubarShortcut>}
-    </MenubarItem>
-  );
-}
-
-function Items({ items }: { items: MenuItem[] }) {
-  return (
-    <>
-      {items.map((it, i) =>
-        it === "-" ? <MenubarSeparator key={i} />
-        : isSub(it) ? (
-          <MenubarSub key={it.sub}><MenubarSubTrigger><span className="w-3 shrink-0" />{it.sub}</MenubarSubTrigger><MenubarSubContent><Items items={it.items} /></MenubarSubContent></MenubarSub>
-        ) : <Entry key={it.label} it={it} />,
-      )}
-    </>
-  );
-}
-
 export function MenuBar({ f, onTablet }: { f: FileCmds; onTablet: () => void }) {
   const menus = useMenus(f);
+  const name = useEd((s) => s.doc.name);
+  const fileName = useEd((s) => s.fileName);
+  const save = useEd((s) => s.saveState);
   return (
-    <Menubar className="vs-menubar">
-      <SuiteHomeLink className="mr-1 size-6" />
-      <span className="vs-brand">Vector</span>
-      {menus.map((m) => (
-        <MenubarMenu key={m.title}><MenubarTrigger>{m.title}</MenubarTrigger><MenubarContent><Items items={m.items} /></MenubarContent></MenubarMenu>
-      ))}
-      <button className="vs-mini ml-auto mr-1 inline-flex items-center gap-1 px-2" title="Cambiar a la interfaz de tableta" aria-label="Interfaz de tableta" onClick={onTablet}>
-        <Tablet size={13} /> <span>Tableta</span>
-      </button>
-    </Menubar>
+    <AppHeader
+      app="vector"
+      title={name}
+      menus={menus}
+      save={save === "saving" || save === "saved" || save === "error" ? save : "dirty"}
+      saveLabel={save === "saved" ? "Guardado" : undefined}
+      saveTip={fileName ? `Se autoguarda en este navegador · Ctrl/⌘ S guarda sobre «${fileName}»` : "Se autoguarda en este navegador · Ctrl/⌘ S pide dónde guardar el archivo"}
+      actions={<>
+        <ActionButton title="Cambiar a la interfaz de tableta" onClick={onTablet}><Tablet /> Tableta</ActionButton>
+        <ActionButton primary onClick={f.exportDlg} title="Exportar SVG, PNG, PDF…"><Download /> Exportar</ActionButton>
+      </>}
+    />
   );
 }
 
@@ -115,7 +94,6 @@ export function StatusBar() {
   const fileName = useEd((s) => s.fileName);
   const view = useEd((s) => s.view);
   const cursor = useEd((s) => s.cursor);
-  const save = useEd((s) => s.saveState);
   const doc = useEd((s) => s.doc);
   const ab = doc.artboards.find((a) => a.id === doc.activeArtboard)!;
   return (
@@ -127,9 +105,6 @@ export function StatusBar() {
       <span className="vs-muted font-mono">X {(cursor.x - ab.x).toFixed(1)}  Y {(cursor.y - ab.y).toFixed(1)}</span>
       <span className="flex-1" />
       <span className="vs-muted truncate" title={fileName ? `Ctrl/⌘ S guarda sobre «${fileName}»` : "Sin archivo enlazado: Ctrl/⌘ S pedirá dónde guardar"}>{doc.name}{fileName ? ` · ${fileName}` : ""}</span>
-      <span className={`vs-save is-${save}`}>
-        {save === "saving" ? <><Loader2 size={11} className="animate-spin" /> Guardando…</> : save === "saved" ? <><Check size={11} /> Guardado en este navegador</> : save === "error" ? <><CloudOff size={11} /> Error al autoguardar</> : <><Cloud size={11} /> Cambios sin guardar</>}
-      </span>
     </footer>
   );
 }

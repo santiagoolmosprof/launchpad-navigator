@@ -1,3 +1,4 @@
+import { getApp } from "@/suite/apps";
 import { useEffect, useRef } from "react";
 import * as A from "./actions";
 import { ControlBar, MenuBar, StatusBar, type FileCmds } from "./Bars";
@@ -225,7 +226,7 @@ export default function Editor() {
   };
 
   return (
-    <div className={`vs-app ${tablet ? "is-tablet" : ""}`}>
+    <div className={`vs-app ${tablet ? "is-tablet" : ""}`} style={{ "--app-color": getApp("vector").color } as React.CSSProperties}>
       {tablet ? (
         <TabletShell f={f} onDesktop={() => setTablet(false)} />
       ) : (

@@ -6,6 +6,8 @@ import NotFound from "@/suite/NotFound";
 
 // Cada app se carga solo cuando se abre, para que el menú principal arranque rápido.
 const VectorApp = lazy(() => import("@/apps/vector/VectorApp"));
+const FolioApp = lazy(() => import("@/apps/folio/FolioApp"));
+
 
 function Loading() {
   return <div className="grid h-full place-items-center text-sm text-muted-foreground">Cargando…</div>;
@@ -19,6 +21,8 @@ export default function App() {
           <Routes>
             <Route path="/" element={<Launcher />} />
             <Route path="/vector" element={<VectorApp />} />
+            <Route path="/folio" element={<FolioApp />} />
+
             <Route path="*" element={<NotFound />} />
           </Routes>
         </Suspense>
