@@ -24,6 +24,8 @@ import { readClip } from "@/suite/clipboard";
 import { scriptBlocksToHtml, type ScriptLike } from "@/suite/bridges/script-html";
 import { downloadAtelier, isAtelierName, readAtelierFile } from "@/suite/storage/atelier";
 import { putInbox, takeDocParam, takeInbox } from "@/suite/storage/registry";
+import { flattenEmbeds } from "@/suite/embeds";
+import { EmbedDialog } from "./components/EmbedDialog";
 import "./folio.css";
 import {
   createDocumentFromTemplate, DEFAULT_PAGE_SETTINGS, DOCUMENT_TEMPLATES, generateDocId, MARGIN_PX, PAGE_DIMENSIONS_PX, getSheetDimensions, loadFolioDocuments, saveFolioDocuments, stripHtmlToText,
@@ -61,6 +63,7 @@ export default function FolioApp() {
   const [find, setFind] = useState(false);
   const [zoom, setZoom] = useState(100);
   const [linkOpen, setLinkOpen] = useState(false);
+  const [embedOpen, setEmbedOpen] = useState(false);
   const [paged, setPaged] = useState(() => localStorage.getItem("folio:paged") !== "0");
   const [chromeOpen, setChromeOpen] = useState(false);
   const [stylesOpen, setStylesOpen] = useState(false);
@@ -238,7 +241,9 @@ export default function FolioApp() {
       const io = await import("./lib/io");
       // El DOCX lleva los cambios como revisiones de Word y los comentarios; el resto, el texto final.
       const html = editor?.getHTML() ?? active.content;
-      const fresh = { ...active, content: type === "docx" && editor ? htmlWithComments(editor, active.comments ?? []) : type === "atelier" ? html : finalHtml(html) };
+      const content = type === "docx" && editor ? htmlWithComments(editor, active.comments ?? []) : type === "atelier" ? html : finalHtml(html);
+      // Las incrustaciones viajan como su instantánea (los dibujos, en PNG salvo en Markdown/.atelier).
+      const fresh = { ...active, content: type === "atelier" ? content : await flattenEmbeds(content, type !== "md") };
       if (type === "pdf") { const { exportDocumentToPdf } = await import("./lib/pdf"); await exportDocumentToPdf(fresh); return; }
       if (type === "odt") { const { exportOdt } = await import("./lib/formats"); io.triggerDownload(await exportOdt(fresh), io.safeFilename(fresh.title, "odt")); return; }
       if (type === "md") { const { htmlToMarkdown } = await import("./lib/formats"); io.triggerDownload(new Blob([htmlToMarkdown(fresh.content, fresh.title)], { type: "text/markdown;charset=utf-8" }), io.safeFilename(fresh.title, "md")); return; }
@@ -326,7 +331,7 @@ export default function FolioApp() {
   const text = editor?.getText() ?? "";
   const words = text.trim() ? text.trim().split(/\s+/).length : 0;
   const pagesEstimate = paged ? pageCount(editor) : Math.max(1, Math.ceil(words / 450));
-  const menus = useFolioMenus({ openDictionary: () => setDictOpen(true), tracking, toggleTrack, finalView, setFinalView, review, setReview, newComment, saveVersion: () => { setVersions([...versions, snapshot(`Versión ${versions.length + 1}`)]); setReview("versions"); toast.success("Versión guardada"); }, editor, settings, setPage, outline, setOutline, focus, setFocus, setFind, zoom, setZoom, create, openLibrary: () => setView("library"), importDoc: () => importRef.current?.click(), exportFile, insertImage: () => imageRef.current?.click(), insertLink: () => setLinkOpen(true), saveNow, hasDoc: !!active, openStyles: () => setStylesOpen(true), paged, setPaged, openChrome: () => setChromeOpen(true), newNote: () => setNote({ pos: null, text: "" }) });
+  const menus = useFolioMenus({ openDictionary: () => setDictOpen(true), tracking, toggleTrack, finalView, setFinalView, review, setReview, newComment, saveVersion: () => { setVersions([...versions, snapshot(`Versión ${versions.length + 1}`)]); setReview("versions"); toast.success("Versión guardada"); }, editor, settings, setPage, outline, setOutline, focus, setFocus, setFind, zoom, setZoom, create, openLibrary: () => setView("library"), importDoc: () => importRef.current?.click(), exportFile, insertImage: () => imageRef.current?.click(), insertLink: () => setLinkOpen(true), insertEmbed: () => setEmbedOpen(true), saveNow, hasDoc: !!active, openStyles: () => setStylesOpen(true), paged, setPaged, openChrome: () => setChromeOpen(true), newNote: () => setNote({ pos: null, text: "" }) });
   const items = useMemo(() => docs.map((d) => ({ id: d.id, title: d.title, updatedAt: d.updatedAt, preview: stripHtmlToText(d.content).slice(0, 300), meta: PAGE_DIMENSIONS_PX[d.pageSettings.size].label.split(" ")[0] })), [docs]);
 
   return (
@@ -411,6 +416,7 @@ export default function FolioApp() {
         )}
       </>}
       <LinkDialog open={linkOpen} editor={editor} onClose={() => setLinkOpen(false)} />
+      {embedOpen && editor && <EmbedDialog editor={editor} onClose={() => setEmbedOpen(false)} />}
       <HeaderFooterDialog open={chromeOpen} settings={settings} onClose={() => setChromeOpen(false)} onSave={(p) => { setPage(p); setPaged(true); }} />
       <StylesDialog open={stylesOpen} editor={editor} styles={active?.styles} onClose={() => setStylesOpen(false)} onSave={(st) => activeId && update(activeId, { styles: st })} />
       <SpellMenu editor={editor} />
@@ -565,7 +571,7 @@ type MenuArgs = {
   editor: Editor | null; settings: PageSettings; setPage: (p: Partial<PageSettings>) => void;
   outline: boolean; setOutline: (v: boolean) => void; focus: boolean; setFocus: (v: boolean) => void; setFind: (v: boolean) => void;
   zoom: number; setZoom: (v: number) => void; create: (t?: string) => void; openLibrary: () => void; importDoc: () => void;
-  exportFile: (t: ExportType) => void; insertImage: () => void; insertLink: () => void; saveNow: () => void; hasDoc: boolean;
+  exportFile: (t: ExportType) => void; insertImage: () => void; insertLink: () => void; insertEmbed: () => void; saveNow: () => void; hasDoc: boolean;
   openStyles: () => void; paged: boolean; setPaged: (v: boolean) => void; openChrome: () => void; newNote: () => void;
 };
 
@@ -611,6 +617,7 @@ function useFolioMenus(a: MenuArgs): MenuDef[] {
     ] },
     { title: "Insertar", items: [
       { label: "Imagen…", run: a.insertImage },
+      { label: "Dibujo o escena de la suite…", run: a.insertEmbed, disabled: !e },
       { label: "Tabla 3 × 3", run: () => c().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
       { label: "Enlace…", sc: `${mod}K`, run: a.insertLink },
       { label: "Línea divisoria", run: () => c().setHorizontalRule().run() },

@@ -161,3 +161,29 @@
 .folio-change-actions .st-tool svg, .folio-track-all .st-tool svg { width: 13px; height: 13px; }
 html[data-theme="dark"] .folio-change.is-insertion p { color: oklch(0.75 0.14 150); }
 html[data-theme="dark"] .folio-change.is-deletion p { color: oklch(0.75 0.14 25); }
+
+/* Incrustaciones vivas de la suite (Vector, Guion). */
+.folio-embed { margin: 1em 0; border: 1px solid var(--border); border-radius: 6px; position: relative; }
+.folio-embed-bar { display: flex; align-items: center; gap: 6px; padding: 3px 6px; font: 11px/1.4 var(--app-sans, system-ui, sans-serif); color: var(--muted-foreground); border-bottom: 1px solid var(--border); background: var(--muted); border-radius: 6px 6px 0 0; user-select: none; }
+.folio-embed-label { font-weight: 600; color: var(--foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folio-embed-status { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.folio-embed-bar button { border: 1px solid var(--border); border-radius: 4px; padding: 0 6px; background: var(--background); color: var(--foreground); font-size: 11px; }
+.folio-embed-bar button:hover { background: var(--accent); }
+.folio-embed.is-missing .folio-embed-status { color: oklch(0.55 0.17 40); }
+.folio-embed.is-pinned { border-style: dashed; }
+.folio-embed-body { padding: 8px 10px; }
+.folio-embed-body img { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+.folio-embed-body p { margin: 0; }
+.folio-embed.is-guion .folio-embed-body { font-family: "Courier Prime", "Courier New", monospace; font-size: 11pt; line-height: 1.2; }
+.ProseMirror-selectednode.folio-embed { outline: 2px solid var(--brand, #2563eb); outline-offset: 2px; }
+@media print { .folio-embed { border: 0; } .folio-embed-bar { display: none; } .folio-embed-body { padding: 0; } }
+.folio-embed-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; min-height: 260px; }
+.folio-embed-list, .folio-embed-parts ul { list-style: none; margin: 0; padding: 0; max-height: 340px; overflow: auto; }
+.folio-embed-list button { display: flex; gap: 8px; align-items: center; width: 100%; text-align: left; padding: 6px; border-radius: 6px; }
+.folio-embed-list button:hover { background: var(--accent); }
+.folio-embed-list button.is-on { background: var(--accent); outline: 1px solid var(--brand, #2563eb); }
+.folio-embed-thumb { flex: none; width: 44px; height: 34px; display: grid; place-items: center; border: 1px solid var(--border); border-radius: 4px; background: #fff; color: #666; overflow: hidden; }
+.folio-embed-thumb img { max-width: 100%; max-height: 100%; }
+.folio-embed-thumb svg { width: 16px; height: 16px; }
+.folio-embed-part { display: flex; align-items: center; gap: 6px; padding: 4px 2px; font-size: 12px; min-width: 0; }
+.folio-embed-part .truncate { flex: 1; }

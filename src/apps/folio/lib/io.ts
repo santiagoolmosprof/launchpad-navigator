@@ -48,7 +48,7 @@ export function sanitizeDocumentHtml(html: string): string {
   const parsed = new DOMParser().parseFromString(clean, "text/html");
   // Imported external media must not make background requests or break offline use.
   parsed.querySelectorAll("img").forEach(img => {
-    if (!/^data:image\/(png|jpeg|gif|webp|bmp);base64,/i.test(img.getAttribute("src") ?? "")) img.remove();
+    if (!/^data:image\/((png|jpeg|gif|webp|bmp);base64,|svg\+xml;charset=utf-8,)/i.test(img.getAttribute("src") ?? "")) img.remove();
   });
   return parsed.body.innerHTML;
 }

@@ -17,6 +17,7 @@ import Image from "@tiptap/extension-image";
 import CharacterCount from "@tiptap/extension-character-count";
 import { SCRIPT_TYPES } from "@/suite/bridges/script-html";
 import { Footnote, PageBreak, Pagination, TableOfContents } from "./pagination";
+import { SuiteEmbed } from "./embed";
 import { NamedStyles } from "./styles";
 
 declare module "@tiptap/core" {
@@ -233,6 +234,7 @@ export function createFolioExtensions() {
     Image.configure({ allowBase64: true }),
     CharacterCount,
     ScriptParagraph,
+    SuiteEmbed,
     PageBreak,
     TableOfContents,
     Footnote,
