@@ -9,6 +9,7 @@ import { layoutOf, paginateBlocks, paginateDocument, revisionChangedIds, sceneNu
 import { patchDoc, updateDoc } from "../lib/store";
 import type { BlockType, ScreenplayDocument, ScriptBlock } from "../lib/types";
 import { cleanCharacterName, parseHeading, uid } from "../lib/utils";
+import { Comments, mergeAnchors } from "@/suite/review/comments";
 import { blocksToContent, paginationKey, readBlocks, scriptExtensions, Pagination, type PaginationOptions } from "./schema";
 
 const UPPER = new Set<BlockType>(["sceneHeading", "character", "transition", "shot"]);
@@ -84,7 +85,9 @@ function syncBlocks(editor: Editor, doc: ScreenplayDocument): ScriptBlock[] {
   });
 }
 
-export function ScriptEditor({ doc, zoom, sceneNumbers, onEditor, onPages }: { doc: ScreenplayDocument; zoom: number; sceneNumbers: boolean; onEditor: (e: Editor | null) => void; onPages: (n: number) => void }) {
+export function ScriptEditor({ doc, zoom, sceneNumbers, onEditor, onPages, onComment }: { doc: ScreenplayDocument; zoom: number; sceneNumbers: boolean; onEditor: (e: Editor | null) => void; onPages: (n: number) => void; onComment?: (id: string | null) => void }) {
+  const onCommentRef = useRef(onComment);
+  onCommentRef.current = onComment;
   const pushed = useRef<ScriptBlock[] | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const docRef = useRef(doc);
@@ -124,7 +127,10 @@ export function ScriptEditor({ doc, zoom, sceneNumbers, onEditor, onPages }: { d
   };
 
   const editor = useEditor({
-    extensions: scriptExtensions().map((x) => (x === Pagination ? Pagination.configure({ options: opts }) : x)),
+    extensions: [...scriptExtensions().map((x) => (x === Pagination ? Pagination.configure({ options: opts }) : x)), Comments.configure({
+      onAnchors: (anchors) => updateDoc((d) => { const c = d.comments && mergeAnchors(d.comments, anchors); return c && c !== d.comments ? { ...d, comments: c } : d; }),
+      onActivate: (id) => onCommentRef.current?.(id),
+    })],
     content: blocksToContent(doc.blocks),
     immediatelyRender: false,
     editorProps: {
@@ -183,6 +189,10 @@ export function ScriptEditor({ doc, zoom, sceneNumbers, onEditor, onPages }: { d
     pushed.current = doc.blocks;
     if (!switched) { const p = Math.min(sel, editor.state.doc.content.size - 1); editor.view.dispatch(editor.state.tr.setSelection(TextSelection.near(editor.state.doc.resolve(Math.max(1, p))))); }
   }, [editor, doc.id, doc.blocks]);
+
+  // Comentarios: las anclas se cargan al abrir el guion y cuando cambia la lista (añadir, resolver…).
+  const comments = doc.comments;
+  useEffect(() => { editor?.commands.setComments(comments ?? []); }, [editor, doc.id, comments]);
 
   // Autocompletado: personajes, encabezados (INT./EXT., localizaciones, momento del día) y transiciones.
   useEffect(() => {

@@ -18,7 +18,7 @@ import { downloadAtelier, isAtelierName, readAtelierFile } from "@/suite/storage
 import { putInbox, takeDocParam, takeInbox } from "@/suite/storage/registry";
 import { BoardView, OutlineView, ProfilesView, StatsView } from "./views/PlanViews";
 import { AVView, BreakdownView, ReportsView, ScheduleView, ShotsView, StoryboardView } from "./views/ProduceViews";
-import { jumpToBlock, WriteView, type WriteUI } from "./views/WriteView";
+import { addGuionComment, jumpToBlock, WriteView, type WriteUI } from "./views/WriteView";
 import "./guion.css";
 
 type Mode = "write" | "plan" | "produce";
@@ -80,6 +80,7 @@ export default function GuionApp() {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && e.altKey && e.code === "KeyM") { e.preventDefault(); commentRef.current(); return; }
       if ((e.ctrlKey || e.metaKey) && !e.altKey && (k === "f" || k === "h")) { e.preventDefault(); setUIState((u) => ({ ...u, mode: "write", sub: { ...u.sub, write: "script" } })); setFind(true); }
     };
     window.addEventListener("keydown", key);
@@ -135,7 +136,10 @@ export default function GuionApp() {
   const setEl = (el: BlockType) => { if (editor) { setElement(editor.state, editor.view.dispatch, el); editor.commands.focus(); } };
   const dual = () => { if (!editor) return; const msg = toggleDual(editor.state, editor.view.dispatch); if (msg) toast.info(msg); editor.commands.focus(); };
   const openFind = () => { go("write", "script"); setFind(true); };
-  const menus = useMenus({ doc, editor, ui, setWrite, go, newDoc, dual, openFind, importDoc: () => importRef.current?.click(), openLibrary: () => setLibrary(true), saveVersion: () => setNaming(true), setEl, currentEl, sendToFolio: () => void sendToFolio() });
+  const comment = () => { if (!addGuionComment(editor, () => setWrite({ inspector: true, tab: "comments" }))) toast.info("Selecciona el texto del guion que quieres comentar."); };
+  const commentRef = useRef(comment);
+  commentRef.current = comment;
+  const menus = useMenus({ comment, doc, editor, ui, setWrite, go, newDoc, dual, openFind, importDoc: () => importRef.current?.click(), openLibrary: () => setLibrary(true), saveVersion: () => setNaming(true), setEl, currentEl, sendToFolio: () => void sendToFolio() });
 
   const items = useMemo(() => index.map((e) => ({ id: e.id, title: e.title, updatedAt: e.updatedAt, preview: e.preview, meta: e.meta })), [index]);
 
@@ -238,7 +242,7 @@ function GuionStatus({ doc, pages, el, zoom, setZoom }: { doc: ScreenplayDocumen
 type MenuArgs = {
   doc: ScreenplayDocument | null; editor: Editor | null; ui: ReturnType<typeof loadUI>; setWrite: (p: Partial<WriteUI>) => void;
   go: (m: Mode, sub?: string) => void; newDoc: (k?: string) => void; importDoc: () => void; openLibrary: () => void; saveVersion: () => void;
-  setEl: (el: BlockType) => void; currentEl: BlockType; sendToFolio: () => void; dual: () => void; openFind: () => void;
+  setEl: (el: BlockType) => void; currentEl: BlockType; sendToFolio: () => void; dual: () => void; openFind: () => void; comment: () => void;
 };
 
 /** Ámbitos del buscador: por tipo de elemento y por personaje (sus diálogos). */
@@ -322,6 +326,9 @@ function useMenus(a: MenuArgs): MenuDef[] {
       themeMenu(theme.pref, theme.darkPaper),
     ] },
     { title: "Revisión", items: [
+      { label: "Nuevo comentario", sc: `${mod}Alt+M`, run: a.comment, disabled: !a.editor || a.editor.state.selection.empty, why: "Selecciona texto del guion" },
+      { label: "Comentarios", run: () => { a.go("write", "script"); a.setWrite({ inspector: true, tab: "comments" }); } },
+      "-",
       { label: "Panel de revisión", run: () => { a.go("write", "script"); a.setWrite({ inspector: true, tab: "revision" }); } },
       { label: "Versiones", run: () => { a.go("write", "script"); a.setWrite({ inspector: true, tab: "versions" }); } },
       "-",

@@ -1,5 +1,6 @@
 import { htmlToScriptBlocks, scriptToFolioHtml, SCRIPT_TYPES } from "@/suite/bridges/script-html";
 import { newId, wrapAtelier, type AtelierFile } from "@/suite/storage/atelier";
+import { cleanComments } from "@/suite/review/comments";
 import { blankDocument, guionEntry } from "./store";
 import type { BlockType, ScreenplayDocument, ScriptBlock } from "./types";
 import { uid } from "./utils";
@@ -56,7 +57,8 @@ export function guionFromAtelier(f: AtelierFile): ScreenplayDocument {
     characters: cleanProfiles(p.characters),
     locations: cleanProfiles(p.locations),
     storyboards,
-    history: arr(p.history, isObj).map((h) => ({ id: str(h.id) || uid("version"), name: str(h.name, 300), date: str(h.date, 40), blocks: cleanBlocks(h.blocks) })),
+    history: arr(p.history, isObj).map((h) => ({ id: str(h.id) || uid("version"), name: str(h.name, 300), date: str(h.date, 40), ...(h.auto === true ? { auto: true } : {}), blocks: cleanBlocks(h.blocks) })),
+    comments: cleanComments(p.comments),
     revisions: Array.isArray(p.revisions) && p.revisions.length ? (p.revisions as ScreenplayDocument["revisions"]).map((r) => ({ ...r, baseline: cleanBlocks(r.baseline) })) : base.revisions,
   };
 }

@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
-import { Download, FileText, Focus, ListTree, Printer } from "lucide-react";
+import { Download, FileText, Focus, ListTree, Printer, X } from "lucide-react";
 import { toast, Toaster } from "sonner";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { ActionButton, AppFrame, AppHeader, SidePanel, StatusBar, ZoomControl, type SaveState } from "@/suite/shell/AppShell";
 import { Library } from "@/suite/shell/Library";
 import { mod, type MenuDef } from "@/suite/shell/menu";
 import { themeMenu, useTheme } from "@/suite/theme";
+import { Comments, mergeAnchors, type DocComment } from "@/suite/review/comments";
+import { autoVersion, commentFromSelection, CommentsPanel, VersionsPanel } from "@/suite/review/ReviewPanels";
 import { FolioToolbar } from "./components/FolioToolbar";
 import { extractHeadings } from "./components/OutlineSidebar";
 import { FindReplace } from "@/suite/shell/FindReplace";
@@ -21,8 +23,22 @@ import { putInbox, takeDocParam, takeInbox } from "@/suite/storage/registry";
 import "./folio.css";
 import {
   createDocumentFromTemplate, DEFAULT_PAGE_SETTINGS, DOCUMENT_TEMPLATES, generateDocId, MARGIN_PX, PAGE_DIMENSIONS_PX, getSheetDimensions, loadFolioDocuments, saveFolioDocuments, stripHtmlToText,
-  type FolioDocument, type MarginPreset, type PageSettings, type PageSize,
+  type FolioDocument, type FolioVersion, type MarginPreset, type PageSettings, type PageSize,
 } from "./lib/documents";
+
+/** Texto de un documento línea a línea (un párrafo, título o celda por línea) para comparar versiones. */
+function htmlLines(html: string): string {
+  if (typeof DOMParser === "undefined") return stripHtmlToText(html);
+  const body = new DOMParser().parseFromString(html, "text/html").body;
+  const out: string[] = [];
+  body.querySelectorAll("p, h1, h2, h3, h4, h5, h6, li, td, th, blockquote, pre").forEach((el) => {
+    if (el.querySelector("p, li, td, th, h1, h2, h3, pre")) return;
+    const t = (el.textContent ?? "").replace(/\s+/g, " ").trim();
+    out.push(el.tagName.match(/^H\d$/) ? `# ${t}` : el.tagName === "LI" ? `• ${t}` : t);
+  });
+  return out.join("\n");
+}
+type ReviewTab = "comments" | "versions";
 
 /**
  * Folio: procesador de textos de la suite. El estado del texto vive en TipTap y solo se
@@ -45,6 +61,8 @@ export default function FolioApp() {
   const [chromeOpen, setChromeOpen] = useState(false);
   const [stylesOpen, setStylesOpen] = useState(false);
   const [note, setNote] = useState<{ pos: number | null; text: string } | null>(null);
+  const [review, setReview] = useState<ReviewTab | null>(null);
+  const [activeComment, setActiveComment] = useState<string | null>(null);
   const [, setRevision] = useState(0);
   const live = useRef({ docs, activeId });
   const savedRef = useRef(new Map<string, FolioDocument>());
@@ -58,7 +76,11 @@ export default function FolioApp() {
   const active = docs.find((d) => d.id === activeId);
 
   const editor = useEditor({
-    extensions: createFolioExtensions(),
+    extensions: [...createFolioExtensions(), Comments.configure({
+      // Las anclas se mueven al escribir: se guardan con el documento activo.
+      onAnchors: (anchors) => { const id = activeRef.current; setDocs((p) => p.map((d) => (d.id === id && d.comments ? { ...d, comments: mergeAnchors(d.comments, anchors) } : d))); },
+      onActivate: (id) => { setActiveComment(id); if (id) setReview("comments"); },
+    })],
     immediatelyRender: false,
     content: "<p></p>",
     editorProps: {
@@ -128,7 +150,18 @@ export default function FolioApp() {
   }, []);
   useEffect(() => {
     activeRef.current = activeId;
-    if (editor && loaded) { editor.commands.setContent(docs.find((d) => d.id === activeId)?.content ?? "<p></p>", { emitUpdate: false }); setRevision((r) => r + 1); }
+    if (editor && loaded) {
+      const d = docs.find((x) => x.id === activeId);
+      editor.commands.setContent(d?.content ?? "<p></p>", { emitUpdate: false });
+      editor.commands.setComments(d?.comments ?? []);
+      setActiveComment(null);
+      setRevision((r) => r + 1);
+      // Versión automática al abrir (si la última tiene más de media hora y el texto cambió).
+      if (d) {
+        const next = autoVersion<FolioVersion>(d.versions ?? [], () => ({ id: generateDocId(), name: "Al abrir", date: new Date().toISOString(), auto: true, title: d.title, content: d.content }), (v) => htmlLines(v.content), htmlLines(d.content));
+        if (next) setDocs((p) => p.map((x) => (x.id === d.id ? { ...x, versions: next } : x)));
+      }
+    }
     // El contenido cambia a través de TipTap; solo un cambio de documento lo sustituye.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeId, editor, loaded]);
@@ -160,6 +193,7 @@ export default function FolioApp() {
       if ((e.ctrlKey || e.metaKey) && k === "p") { e.preventDefault(); window.print(); }
       if ((e.ctrlKey || e.metaKey) && k === "k") { e.preventDefault(); setLinkOpen(true); }
       if ((e.ctrlKey || e.metaKey) && e.altKey && (k === "f" || e.code === "KeyF")) { e.preventDefault(); setNote({ pos: null, text: "" }); return; }
+      if ((e.ctrlKey || e.metaKey) && e.altKey && e.code === "KeyM") { e.preventDefault(); newCommentRef.current(); return; }
       if (e.key === "Escape") { setFind(false); setFocus(false); }
     };
     window.addEventListener("keydown", h); return () => window.removeEventListener("keydown", h);
@@ -227,6 +261,35 @@ export default function FolioApp() {
       styleKey: JSON.stringify(active?.styles ?? null),
     });
   });
+  // Revisión: comentarios y versiones (panel común de la suite).
+  const comments = active?.comments ?? [];
+  const setComments = (list: DocComment[]) => {
+    if (!activeId) return;
+    setDocs((p) => p.map((d) => (d.id === activeId ? { ...d, comments: list } : d)));
+    editor?.commands.setComments(list);
+  };
+  const newComment = () => {
+    const c = commentFromSelection(editor);
+    if (!c) { toast.info("Selecciona el texto que quieres comentar."); return; }
+    setComments([...comments, c]);
+    setActiveComment(c.id);
+    editor?.commands.setActiveComment(c.id);
+    setReview("comments");
+  };
+  const newCommentRef = useRef(newComment);
+  newCommentRef.current = newComment;
+  const pickComment = (id: string | null) => { setActiveComment(id); editor?.commands.setActiveComment(id); };
+  const versions = active?.versions ?? [];
+  const setVersions = (list: FolioVersion[]) => activeId && setDocs((p) => p.map((d) => (d.id === activeId ? { ...d, versions: list } : d)));
+  const snapshot = (name: string, auto = false): FolioVersion => ({ id: generateDocId(), name, date: new Date().toISOString(), ...(auto ? { auto } : {}), title: active?.title ?? "", content: editor?.getHTML() ?? active?.content ?? "" });
+  const restoreVersion = (vid: string) => {
+    const v = versions.find((x) => x.id === vid);
+    if (!v || !activeId || !editor) return;
+    setVersions([...versions, snapshot("Antes de restaurar", true)]);
+    editor.commands.setContent(v.content, { emitUpdate: true });
+    editor.commands.setComments(comments);
+    toast.success(`Restaurada «${v.name}»`);
+  };
   const saveNote = (text: string) => {
     if (!editor || !note) return;
     const t = text.trim();
@@ -239,7 +302,7 @@ export default function FolioApp() {
   const text = editor?.getText() ?? "";
   const words = text.trim() ? text.trim().split(/\s+/).length : 0;
   const pagesEstimate = paged ? pageCount(editor) : Math.max(1, Math.ceil(words / 450));
-  const menus = useFolioMenus({ editor, settings, setPage, outline, setOutline, focus, setFocus, setFind, zoom, setZoom, create, openLibrary: () => setView("library"), importDoc: () => importRef.current?.click(), exportFile, insertImage: () => imageRef.current?.click(), insertLink: () => setLinkOpen(true), saveNow, hasDoc: !!active, openStyles: () => setStylesOpen(true), paged, setPaged, openChrome: () => setChromeOpen(true), newNote: () => setNote({ pos: null, text: "" }) });
+  const menus = useFolioMenus({ review, setReview, newComment, saveVersion: () => { setVersions([...versions, snapshot(`Versión ${versions.length + 1}`)]); setReview("versions"); toast.success("Versión guardada"); }, editor, settings, setPage, outline, setOutline, focus, setFocus, setFind, zoom, setZoom, create, openLibrary: () => setView("library"), importDoc: () => importRef.current?.click(), exportFile, insertImage: () => imageRef.current?.click(), insertLink: () => setLinkOpen(true), saveNow, hasDoc: !!active, openStyles: () => setStylesOpen(true), paged, setPaged, openChrome: () => setChromeOpen(true), newNote: () => setNote({ pos: null, text: "" }) });
   const items = useMemo(() => docs.map((d) => ({ id: d.id, title: d.title, updatedAt: d.updatedAt, preview: stripHtmlToText(d.content).slice(0, 300), meta: PAGE_DIMENSIONS_PX[d.pageSettings.size].label.split(" ")[0] })), [docs]);
 
   return (
@@ -296,6 +359,20 @@ export default function FolioApp() {
               <div className="st-empty m-10 no-print"><FileText className="mx-auto mb-3" /><p>Abre o crea un documento.</p><div className="mt-4 flex justify-center gap-2"><button type="button" className="st-action is-primary" onClick={() => create()}>Nuevo documento</button><button type="button" className="st-action" onClick={() => setView("library")}>Mis documentos</button></div></div>
             )}
           </main>
+          {review && !focus && active && (
+            <SidePanel side="right" className="folio-review" title={
+              <span className="st-review-tabs" role="tablist">
+                <button type="button" role="tab" aria-selected={review === "comments"} className={review === "comments" ? "is-on" : ""} onClick={() => setReview("comments")}>Comentarios{comments.filter((c) => !c.resolved).length ? ` · ${comments.filter((c) => !c.resolved).length}` : ""}</button>
+                <button type="button" role="tab" aria-selected={review === "versions"} className={review === "versions" ? "is-on" : ""} onClick={() => setReview("versions")}>Versiones</button>
+              </span>
+            } actions={<button type="button" className="st-tool" title="Cerrar panel" aria-label="Cerrar panel" onClick={() => setReview(null)}><X /></button>}>
+              {review === "comments"
+                ? <CommentsPanel editor={editor} comments={comments} onChange={setComments} active={activeComment} setActive={pickComment} onNew={newComment} />
+                : <VersionsPanel versions={versions} onSave={(name) => { setVersions([...versions, snapshot(name)]); toast.success("Versión guardada"); }} onRestore={restoreVersion}
+                    onDelete={(vid) => setVersions(versions.filter((v) => v.id !== vid))} onRename={(vid, name) => setVersions(versions.map((v) => (v.id === vid ? { ...v, name } : v)))}
+                    textOf={(vid) => htmlLines(versions.find((v) => v.id === vid)?.content ?? "")} currentText={() => htmlLines(editor?.getHTML() ?? "")} />}
+            </SidePanel>
+          )}
         </div>
         {find && <FindReplace editor={editor} onClose={() => setFind(false)} />}
         {!focus && (
@@ -454,6 +531,7 @@ function LinkDialog({ open, editor, onClose }: { open: boolean; editor: Editor |
 type ExportType = "docx" | "txt" | "atelier" | "pdf" | "odt" | "md";
 
 type MenuArgs = {
+  review: ReviewTab | null; setReview: (v: ReviewTab | null) => void; newComment: () => void; saveVersion: () => void;
   editor: Editor | null; settings: PageSettings; setPage: (p: Partial<PageSettings>) => void;
   outline: boolean; setOutline: (v: boolean) => void; focus: boolean; setFocus: (v: boolean) => void; setFind: (v: boolean) => void;
   zoom: number; setZoom: (v: number) => void; create: (t?: string) => void; openLibrary: () => void; importDoc: () => void;
@@ -540,6 +618,13 @@ function useFolioMenus(a: MenuArgs): MenuDef[] {
       "-",
       { label: "Encabezado y pie de página…", run: a.openChrome, disabled: !a.hasDoc },
       { label: "Insertar salto de página", sc: `${mod}Intro`, run: () => c().setPageBreak().run(), disabled: !e },
+    ] },
+    { title: "Revisión", items: [
+      { label: "Nuevo comentario", sc: `${mod}Alt+M`, run: a.newComment, disabled: !e || e.state.selection.empty, why: "Selecciona texto" },
+      { label: "Panel de comentarios", checked: a.review === "comments", run: () => a.setReview(a.review === "comments" ? null : "comments"), disabled: !a.hasDoc },
+      "-",
+      { label: "Guardar versión", run: a.saveVersion, disabled: !a.hasDoc },
+      { label: "Historial de versiones", checked: a.review === "versions", run: () => a.setReview(a.review === "versions" ? null : "versions"), disabled: !a.hasDoc },
     ] },
     { title: "Tabla", items: [
       { label: "Insertar tabla 3 × 3", run: () => c().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },

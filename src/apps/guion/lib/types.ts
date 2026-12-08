@@ -1,3 +1,5 @@
+import type { DocComment } from "@/suite/review/comments";
+
 export type ScriptFormat = "film" | "theatre" | "audio" | "multicam";
 export type PaperSize = "letter" | "a4";
 
@@ -60,6 +62,8 @@ export interface VersionSnapshot {
   id: string;
   name: string;
   date: string;
+  /** Versión guardada automáticamente al abrir el guion. */
+  auto?: boolean;
   blocks: ScriptBlock[];
 }
 
@@ -146,6 +150,8 @@ export interface ScreenplayDocument {
   lockedPageBaseline?: ScriptBlock[];
   lockedSceneBaseline?: ScriptBlock[];
   history: VersionSnapshot[];
+  /** Comentarios anclados al texto (panel de revisión común de la suite). */
+  comments?: DocComment[];
   breakdown: BreakdownTag[];
   shots: Shot[];
   storyboards: Record<string, StoryboardPanel>;

@@ -27,7 +27,8 @@ import {
 } from "docx";
 import { SCRIPT_LAYOUT, scriptToFolioHtml, type ScriptLike } from "@/suite/bridges/script-html";
 import { newId, wrapAtelier, type AtelierFile } from "@/suite/storage/atelier";
-import { DEFAULT_PAGE_SETTINGS, folioEntry, MARGIN_PX, type FolioDocument } from "./documents";
+import { cleanComments } from "@/suite/review/comments";
+import { DEFAULT_PAGE_SETTINGS, folioEntry, generateDocId, MARGIN_PX, type FolioDocument, type FolioVersion } from "./documents";
 import { splitChrome } from "./pagination";
 import { cleanStyles, resolveStyle, STYLE_LIST, type StyleDef } from "./styles";
 
@@ -571,8 +572,23 @@ const cleanSettings = (s: FolioDocument["pageSettings"]): FolioDocument["pageSet
   ...(s.differentFirst === true ? { differentFirst: true } : {}),
 });
 
-export function folioToAtelier(doc: FolioDocument): AtelierFile<{ content: string; pageSettings: FolioDocument["pageSettings"]; styles?: FolioDocument["styles"] }> {
-  return wrapAtelier("folio", { id: doc.id, title: doc.title, createdAt: doc.createdAt, updatedAt: doc.updatedAt, preview: folioEntry(doc).preview }, { content: doc.content, pageSettings: doc.pageSettings, ...(doc.styles ? { styles: doc.styles } : {}) });
+/** Versiones de un .atelier: HTML saneado, como el contenido principal. */
+export function cleanFolioVersions(v: unknown): FolioVersion[] {
+  if (!Array.isArray(v)) return [];
+  const str = (x: unknown, max: number) => (typeof x === "string" ? x.slice(0, max) : "");
+  return v.filter((x) => x && typeof x === "object" && typeof x.content === "string").slice(-100).map((x) => ({
+    id: str(x.id, 80) || generateDocId(), name: str(x.name, 200) || "Versión", date: str(x.date, 40), auto: x.auto === true || undefined,
+    title: str(x.title, 300), content: sanitizeDocumentHtml(x.content) || "<p></p>",
+  }));
+}
+
+export function folioToAtelier(doc: FolioDocument): AtelierFile<{ content: string; pageSettings: FolioDocument["pageSettings"]; styles?: FolioDocument["styles"]; comments?: FolioDocument["comments"]; versions?: FolioDocument["versions"] }> {
+  return wrapAtelier("folio", { id: doc.id, title: doc.title, createdAt: doc.createdAt, updatedAt: doc.updatedAt, preview: folioEntry(doc).preview }, {
+    content: doc.content, pageSettings: doc.pageSettings,
+    ...(doc.styles ? { styles: doc.styles } : {}),
+    ...(doc.comments?.length ? { comments: doc.comments } : {}),
+    ...(doc.versions?.length ? { versions: doc.versions } : {}),
+  });
 }
 
 /**
@@ -582,11 +598,15 @@ export function folioToAtelier(doc: FolioDocument): AtelierFile<{ content: strin
 export function folioFromAtelier(f: AtelierFile): FolioDocument {
   const now = new Date().toISOString();
   if (f.kind === "folio") {
-    const p = f.payload as { content?: unknown; pageSettings?: unknown; styles?: unknown };
+    const p = f.payload as { content?: unknown; pageSettings?: unknown; styles?: unknown; comments?: unknown; versions?: unknown };
     if (typeof p.content !== "string") throw new Error("El documento de Folio está dañado.");
     const styles = cleanStyles(p.styles);
+    const comments = cleanComments(p.comments);
+    const versions = cleanFolioVersions(p.versions);
     return {
       ...(styles ? { styles } : {}),
+      ...(comments.length ? { comments } : {}),
+      ...(versions.length ? { versions } : {}),
       id: f.id, title: f.title || "Documento sin título",
       content: sanitizeDocumentHtml(p.content) || "<p></p>",
       pageSettings: validSettings(p.pageSettings) ? cleanSettings(p.pageSettings) : { ...DEFAULT_PAGE_SETTINGS },

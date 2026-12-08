@@ -4,8 +4,9 @@ import { get, set } from "idb-keyval";
 import { docStore, type SuiteEntry } from "@/suite/storage/registry";
 import type { SaveState } from "@/suite/shell/AppShell";
 import { createSampleDocument } from "./sample";
-import type { BlockType, ScreenplayDocument, ScriptBlock } from "./types";
-import { deriveScenes, uid } from "./utils";
+import { autoVersion } from "@/suite/review/versions";
+import type { BlockType, ScreenplayDocument, ScriptBlock, VersionSnapshot } from "./types";
+import { blocksToText, deriveScenes, uid } from "./utils";
 
 /**
  * Almacén de Guion: los guiones viven en el almacén común de la suite (IndexedDB), con su
@@ -89,7 +90,9 @@ export async function loadLibrary(wanted?: string | null) {
     const lastId = wanted ?? localStorage.getItem("guion:active");
     const id = index.find((e) => e.id === lastId)?.id ?? index[0]?.id;
     const doc = id ? normalize(await guionStore.get(id)) : null;
-    useGuion.setState({ index, doc, loaded: true });
+    const auto = doc && withAutoVersion(doc);
+    useGuion.setState({ index, doc: auto ?? doc, loaded: true });
+    if (auto) schedule();
   } catch (e) {
     useGuion.setState({ loaded: true, save: "error", error: e instanceof Error ? e.message : "No se pudo abrir el almacenamiento" });
   }
@@ -107,7 +110,15 @@ export async function openDoc(id: string) {
   const doc = normalize(await guionStore.get(id));
   if (!doc) return;
   localStorage.setItem("guion:active", id);
-  useGuion.setState({ doc, save: "saved" });
+  const auto = withAutoVersion(doc);
+  useGuion.setState({ doc: auto ?? doc, save: "saved" });
+  if (auto) schedule();
+}
+
+/** Versión automática al abrir (si la última tiene más de media hora y el texto cambió). */
+function withAutoVersion(doc: ScreenplayDocument): ScreenplayDocument | null {
+  const history = autoVersion<VersionSnapshot>(doc.history, () => ({ id: uid("version"), name: "Al abrir", date: new Date().toISOString(), auto: true, blocks: structuredClone(doc.blocks) }), (v) => blocksToText(v.blocks), blocksToText(doc.blocks));
+  return history ? { ...doc, history } : null;
 }
 
 export function blankDocument(title = "Guion sin título", format: ScreenplayDocument["format"] = "film"): ScreenplayDocument {
@@ -201,8 +212,8 @@ export function patchBlock(id: string, patch: Partial<ScriptBlock>) {
   updateDoc((d) => ({ ...d, blocks: d.blocks.map((b) => (b.id === id ? { ...b, ...patch } : b)) }));
 }
 
-export function createSnapshot(name: string) {
-  updateDoc((d) => ({ ...d, history: [...d.history, { id: uid("version"), name, date: new Date().toISOString(), blocks: structuredClone(d.blocks) }] }));
+export function createSnapshot(name: string, auto = false) {
+  updateDoc((d) => ({ ...d, history: [...d.history, { id: uid("version"), name, date: new Date().toISOString(), ...(auto ? { auto } : {}), blocks: structuredClone(d.blocks) }] }));
 }
 
 /** Anota en la actividad diaria las páginas escritas hoy (para la meta diaria). */

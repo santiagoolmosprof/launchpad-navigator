@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Editor } from "@tiptap/react";
 import { History, Lock, Pause, Play, Plus, RotateCcw, Search, Square, Unlock } from "lucide-react";
+import { create } from "zustand";
 import { SidePanel } from "@/suite/shell/AppShell";
+import { commentFromSelection, CommentsPanel, VersionsPanel } from "@/suite/review/ReviewPanels";
 import { ScriptEditor } from "../editor/ScriptEditor";
 import { readBlocks } from "../editor/schema";
 import { exportScreenplayPDF } from "../lib/io";
@@ -22,7 +24,7 @@ export function jumpToBlock(editor: Editor | null, id: string) {
 }
 
 export type WriteUI = { navigator: boolean; inspector: boolean; sceneNumbers: boolean; zoom: number; tab: InspectorTab };
-export type InspectorTab = "scene" | "revision" | "versions" | "voice";
+export type InspectorTab = "scene" | "comments" | "revision" | "versions" | "voice";
 
 export function WriteView({ ui, setUI, editor, setEditor, onPages }: { ui: WriteUI; setUI: (p: Partial<WriteUI>) => void; editor: Editor | null; setEditor: (e: Editor | null) => void; onPages: (n: number) => void }) {
   const doc = useDoc();
@@ -44,21 +46,23 @@ export function WriteView({ ui, setUI, editor, setEditor, onPages }: { ui: Write
   }, [editor]);
 
   const scene = scenes.find((s) => s.id === current) ?? null;
+  const openComments = (doc.comments ?? []).filter((c) => !c.resolved).length;
   return (
     <div className="st-body">
       {ui.navigator && <Navigator scenes={scenes} current={current} onPick={(id) => jumpToBlock(editor, id)} />}
       <main className="st-stage gs-stage" aria-label="Guion">
-        <ScriptEditor doc={doc} zoom={ui.zoom} sceneNumbers={ui.sceneNumbers} onEditor={setEditor} onPages={onPages} />
+        <ScriptEditor doc={doc} zoom={ui.zoom} sceneNumbers={ui.sceneNumbers} onEditor={setEditor} onPages={onPages} onComment={(id) => { useCommentUI.setState({ active: id }); if (id) setUI({ inspector: true, tab: "comments" }); }} />
       </main>
       {ui.inspector && (
         <SidePanel side="right">
           <div className="gs-tabs" role="tablist">
-            {([["scene", "Escena"], ["revision", "Revisión"], ["versions", "Versiones"], ["voice", "Voz"]] as const).map(([id, l]) => (
-              <button key={id} type="button" role="tab" aria-selected={ui.tab === id} className={`gs-tab ${ui.tab === id ? "is-on" : ""}`} onClick={() => setUI({ tab: id })}>{l}</button>
+            {([["scene", "Escena"], ["comments", "Comentarios"], ["revision", "Revisión"], ["versions", "Versiones"], ["voice", "Voz"]] as const).map(([id, l]) => (
+              <button key={id} type="button" role="tab" aria-selected={ui.tab === id} className={`gs-tab ${ui.tab === id ? "is-on" : ""}`} onClick={() => setUI({ tab: id })}>{l}{id === "comments" && openComments > 0 && <span className="gs-tab-badge" aria-label={`${openComments} sin resolver`}>{openComments}</span>}</button>
             ))}
           </div>
           {ui.tab === "scene" && <ScenePane scene={scene} />}
           {ui.tab === "revision" && <RevisionPane doc={doc} />}
+          {ui.tab === "comments" && <GuionComments doc={doc} editor={editor} open={() => setUI({ inspector: true, tab: "comments" })} />}
           {ui.tab === "versions" && <VersionsPane doc={doc} />}
           {ui.tab === "voice" && <VoicePane doc={doc} editor={editor} />}
         </SidePanel>
@@ -149,34 +153,40 @@ function RevisionPane({ doc }: { doc: ScreenplayDocument }) {
   );
 }
 
-function VersionsPane({ doc }: { doc: ScreenplayDocument }) {
-  const [naming, setNaming] = useState(false);
-  const [compare, setCompare] = useState<string | null>(null);
-  const v = doc.history.find((h) => h.id === compare);
-  const diff = useMemo(() => (v ? diffText(blocksToText(v.blocks), blocksToText(doc.blocks)) : []), [v, doc.blocks]);
+/** Comentario activo en Guion (lo comparten el editor, el panel y el menú). */
+export const useCommentUI = create<{ active: string | null }>(() => ({ active: null }));
+const setActiveComment = (editor: Editor | null, id: string | null) => { useCommentUI.setState({ active: id }); editor?.commands.setActiveComment(id); };
+
+/** Nuevo comentario sobre la selección del guion (menú Revisión, Ctrl+Alt+M y botón del panel). */
+export function addGuionComment(editor: Editor | null, open: () => void) {
+  const c = commentFromSelection(editor);
+  if (!c) return false;
+  updateDoc((d) => ({ ...d, comments: [...(d.comments ?? []), c] }));
+  setActiveComment(editor, c.id);
+  open();
+  return true;
+}
+
+function GuionComments({ doc, editor, open }: { doc: ScreenplayDocument; editor: Editor | null; open: () => void }) {
+  const active = useCommentUI((s) => s.active);
   return (
-    <div className="gs-pane">
-      <button type="button" className="st-action is-primary" onClick={() => setNaming(true)}><History /> Guardar versión</button>
-      <div className="gs-list">
-        {[...doc.history].reverse().map((h) => (
-          <div key={h.id} className="gs-row flex-col !items-stretch">
-            <div className="flex items-center gap-2"><strong className="flex-1 font-medium">{h.name}</strong><span className="st-muted text-[11px]">{new Date(h.date).toLocaleDateString("es")}</span></div>
-            <div className="flex gap-1">
-              <button type="button" className="st-tool" onClick={() => setCompare(h.id)}>Comparar</button>
-              <button type="button" className="st-tool" onClick={() => { createSnapshot("Antes de restaurar"); updateDoc((d) => ({ ...d, blocks: structuredClone(h.blocks) })); }}><RotateCcw /> Restaurar</button>
-            </div>
-          </div>
-        ))}
-        {!doc.history.length && <p className="st-muted text-xs">Guarda versiones para comparar borradores o volver a uno anterior.</p>}
-      </div>
-      <PromptDialog open={naming} title="Guardar versión" label="Nombre" initial={`Borrador ${doc.history.length + 1}`} confirm="Guardar" onClose={() => setNaming(false)} onSubmit={createSnapshot} />
-      <Dialog open={!!v} onOpenChange={(o) => !o && setCompare(null)}>
-        <DialogContent className="st-dialog max-h-[85vh] max-w-3xl overflow-auto">
-          <DialogTitle>«{v?.name}» frente al guion actual</DialogTitle>
-          <div className="gs-diff mt-2">{diff.filter((d, i, a) => d.type !== "same" || a[i - 1]?.type !== "same" || a[i + 1]?.type !== "same").map((d, i) => <div key={i} className={d.type}>{d.type === "added" ? "+ " : d.type === "removed" ? "− " : "  "}{d.text}</div>)}</div>
-        </DialogContent>
-      </Dialog>
-    </div>
+    <CommentsPanel editor={editor} comments={doc.comments ?? []} active={active} setActive={(id) => setActiveComment(editor, id)}
+      onChange={(list) => updateDoc((d) => ({ ...d, comments: list }))} onNew={() => addGuionComment(editor, open)} />
+  );
+}
+
+function VersionsPane({ doc }: { doc: ScreenplayDocument }) {
+  const byId = (id: string) => doc.history.find((h) => h.id === id);
+  return (
+    <VersionsPanel
+      versions={doc.history}
+      onSave={(name) => createSnapshot(name)}
+      onRestore={(id) => { const v = byId(id); if (!v) return; createSnapshot("Antes de restaurar", true); updateDoc((d) => ({ ...d, blocks: structuredClone(v.blocks) })); }}
+      onDelete={(id) => updateDoc((d) => ({ ...d, history: d.history.filter((h) => h.id !== id) }))}
+      onRename={(id, name) => updateDoc((d) => ({ ...d, history: d.history.map((h) => (h.id === id ? { ...h, name } : h)) }))}
+      textOf={(id) => blocksToText(byId(id)?.blocks ?? [])}
+      currentText={() => blocksToText(doc.blocks)}
+    />
   );
 }
 

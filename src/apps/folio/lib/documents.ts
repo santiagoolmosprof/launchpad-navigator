@@ -2,6 +2,8 @@ import { get as idbGet, set as idbSet } from "idb-keyval";
 import { newId } from "@/suite/storage/atelier";
 import { docStore } from "@/suite/storage/registry";
 import type { DocStyles } from "./styles";
+import type { DocComment } from "@/suite/review/comments";
+import type { VersionMeta } from "@/suite/review/versions";
 export type PageSize = "a4" | "letter";
 export type PageOrientation = "portrait" | "landscape";
 export type MarginPreset = "normal" | "narrow" | "wide";
@@ -25,9 +27,15 @@ export interface FolioDocument {
   pageSettings: PageSettings;
   /** Estilos con nombre redefinidos en este documento (los que no aparecen usan los de Folio). */
   styles?: DocStyles;
+  /** Comentarios anclados al texto (panel de revisión común de la suite). */
+  comments?: DocComment[];
+  /** Historial de versiones guardadas (manuales y automáticas). */
+  versions?: FolioVersion[];
   createdAt: string;
   updatedAt: string;
 }
+
+export interface FolioVersion extends VersionMeta { title: string; content: string }
 
 export interface DocumentTemplate {
   id: "propuesta" | "carta" | "acta";

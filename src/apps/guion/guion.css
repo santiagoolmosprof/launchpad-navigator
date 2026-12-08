@@ -90,9 +90,10 @@
 .gs-field { display: flex; flex-direction: column; gap: 5px; font-size: 11px; font-weight: 500; color: var(--muted-foreground); }
 .gs-field > .st-input, .gs-field > .st-select, .gs-field > textarea { font-weight: 400; color: var(--foreground); }
 .gs-tabs { display: flex; gap: 2px; padding: 6px; border-bottom: 1px solid var(--border); }
-.gs-tab { flex: 1; height: 26px; border-radius: 5px; font-size: 11.5px; font-weight: 500; color: var(--muted-foreground); }
+.gs-tab { flex: 1 1 auto; height: 26px; padding: 0 5px; white-space: nowrap; border-radius: 5px; font-size: 11px; font-weight: 500; color: var(--muted-foreground); }
 .gs-tab:hover { color: var(--foreground); background: var(--accent); }
 .gs-tab.is-on { background: var(--brand-soft); color: var(--brand); }
+.gs-tab-badge { display: inline-grid; place-items: center; min-width: 15px; height: 15px; margin-left: 3px; padding: 0 4px; border-radius: 8px; background: oklch(0.75 0.15 80); color: oklch(0.2 0.02 80); font-size: 9.5px; font-weight: 700; vertical-align: 1px; }
 .gs-colors { display: flex; gap: 6px; }
 .gs-color { width: 20px; height: 20px; border-radius: 50%; border: 2px solid transparent; }
 .gs-color.is-on { border-color: var(--foreground); }
