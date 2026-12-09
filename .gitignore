@@ -25,3 +25,4 @@ dist-ssr
 backup/
 /*.png
 /atelier-netlify.zip
+/gremio-netlify.zip
