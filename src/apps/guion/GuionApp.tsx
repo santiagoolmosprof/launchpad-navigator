@@ -216,7 +216,7 @@ export default function GuionApp() {
   return (
     <AppFrame app="guion" title={showLibrary ? tt("Guiones") : doc?.title} className={focusing ? "is-focus gs-focus" : undefined}>
       <Toaster position="bottom-center" richColors closeButton />
-      <input ref={importRef} type="file" accept=".atelier,.fountain,.spmd,.fdx,.txt" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void doImport(f); e.target.value = ""; }} />
+      <input ref={importRef} type="file" accept=".gremio,.atelier,.fountain,.spmd,.fdx,.txt" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void doImport(f); e.target.value = ""; }} />
       {focusing && <button type="button" className="st-action gs-exit-focus no-print" onClick={() => setFocus(false)} title={tt("Esc")}><Focus size={14} /> {tt("Salir de concentración")}</button>}
       {!focusing && <AppHeader
         app="guion"
@@ -240,8 +240,8 @@ export default function GuionApp() {
       />}
 
       {showLibrary ? (
-        <Library app="guion" heading={tt("Guiones")} newLabel={tt("Nuevo guion")} items={items} templates={TEMPLATES} thumb="script"
-          accept=".atelier,.fountain,.spmd,.fdx,.txt" onImport={(f) => void doImport(f)}
+        <Library app="guion" heading={tt("Mis guiones")} newLabel={tt("Nuevo guion")} items={items} templates={TEMPLATES} thumb="script"
+          accept=".gremio,.atelier,.fountain,.spmd,.fdx,.txt" onImport={(f) => void doImport(f)}
           onOpen={(id) => { void openDoc(id).then(() => { setLibrary(false); go("write", "script"); }); }}
           onCreate={(t) => void newDoc(t)} onDuplicate={(id) => void duplicateDoc(id)} onRename={(id, t) => void renameDoc(id, t)} onDelete={(id) => void deleteDoc(id)} />
       ) : <>
@@ -354,7 +354,7 @@ function useMenus(a: MenuArgs): MenuDef[] {
       { label: tt("Mis guiones…"), run: a.openLibrary },
       { label: tt("Colaborar…"), run: a.openCollab },
       "-",
-      { label: tt("Abrir o importar (Atelier, Fountain, Final Draft, texto)…"), run: a.importDoc },
+      { label: tt("Abrir o importar (Gremio, Fountain, Final Draft, texto)…"), run: a.importDoc },
       { label: tt("Guardar versión…"), run: a.saveVersion },
       { sub: tt("Exportar"), items: [
         { label: "PDF", run: () => d && void exportScreenplayPDF(d) },
@@ -366,9 +366,9 @@ function useMenus(a: MenuArgs): MenuDef[] {
         { label: tt("Final Draft (.fdx)"), run: () => d && exportFDX(d) },
         { label: tt("Word (.docx)"), run: () => d && void exportScriptDocx(d) },
         "-",
-        { label: tt("Documento de Atelier (.atelier)"), run: () => d && downloadAtelier(guionToAtelier(d)) },
+        { label: tt("Documento de Gremio (.gremio)"), run: () => d && downloadAtelier(guionToAtelier(d)) },
       ] },
-      { label: tt("Enviar a Folio"), run: a.sendToFolio, disabled: !d },
+      { label: tt("Enviar a Pardo"), run: a.sendToFolio, disabled: !d },
     ] },
     { title: tt("Edición"), items: [
       { label: tt("Deshacer"), sc: `${mod}Z`, run: () => a.editor?.chain().focus().undo().run(), disabled: !a.editor?.can().undo() },

@@ -1,23 +1,37 @@
-# Atelier
+# Gremio
 
-Suite de aplicaciones creativas que funcionan en el navegador. El menú principal (`/`) muestra las apps disponibles y las abre.
+Suite de aplicaciones creativas que funcionan en el navegador (antes llamada Atelier). La portada (`/`) muestra los archivos recientes y las apps disponibles y las abre.
+
+Cada app tiene nombre propio; internamente se siguen usando los identificadores antiguos (rutas, carpetas y claves de almacenamiento), así que los datos guardados no se pierden.
 
 ## Apps
 
 | App | Ruta | Carpeta |
 | --- | --- | --- |
-| Vector (editor vectorial) | `/vector` | `src/apps/vector` |
-| Folio (procesador de textos) | `/folio` | `src/apps/folio` |
-| Guion (escritura de guion) | `/guion` | `src/apps/guion` |
+| Gaudí (ilustración vectorial) | `/vector` | `src/apps/vector` |
+| Pardo (procesador de textos) | `/folio` | `src/apps/folio` |
+| Lope (escritura de guion) | `/guion` | `src/apps/guion` |
 
-Las demás apps del menú (Mesa, Hojas, Diapositivas, Foto) aparecen como "Próximamente".
+Las demás apps (Mallo, Cajal, Clara, Goya) aparecen como «Pronto» o «Próximamente».
+
+## Identidad visual
+
+El sistema visual está en `src/suite/brand`:
+
+- `palette.ts`: paleta de cada app en cinco tonos (oscuro, principal, medio, claro y selección), más el marfil y la tinta comunes.
+- `Pattern.tsx`: retícula Bauhaus de módulos con cuartos de círculo, semicírculos y círculos. La misma geometría da el banner multicolor de la portada y los banners monocromos de cada biblioteca.
+- `AppGlyph.tsx`: iconos de las apps, logotipo en minúsculas con punto («gremio.», «lope.») y símbolo de la suite.
+- `TemplateArt.tsx`: miniaturas geométricas de las plantillas.
+- `gremio.css`: cabecera, portada, tarjetas de archivo y bibliotecas. Los colores salen de las variables `--tone-*` de cada app.
+
+Los editores son sobrios: el color de la app solo aparece en botones activos, selecciones y acciones principales. Todos tienen modo claro y oscuro.
 
 ## Estructura común
 
 Todas las apps usan los componentes de `src/suite/shell`, para que se vean y se usen igual:
 
 - `AppFrame`: marco de la app (tema y color de marca).
-- `AppHeader`: botón del menú de Atelier, icono de la app, nombre y título del archivo, estado de guardado, menús (Archivo, Edición…), selector de modos y acciones a la derecha.
+- `AppHeader`: logotipo «gremio.» (vuelve a la portada), icono de la app (abre la biblioteca), nombre y título del archivo, estado de guardado, menús (Archivo, Edición…), selector de modos y acciones a la derecha.
 - `Toolbar`, `ToolGroup`, `ToolButton`: barra de herramientas propia de cada app.
 - `SidePanel`: paneles laterales.
 - `StatusBar`, `ZoomControl`: barra de estado.
@@ -29,7 +43,7 @@ Los menús se describen con los tipos de `src/suite/shell/menu.ts`. Los estilos 
 
 - **Formato `.atelier`** (`src/suite/storage/atelier.ts`): contenedor JSON común con `kind` (folio, guion, vector), `id`, fechas, título y el contenido propio de la app. Es el formato nativo sin pérdidas; cada app sigue exportando sus formatos estándar (DOCX, Fountain, FDX, SVG, PDF).
 - **Almacén común** (`src/suite/storage/registry.ts`): todos los documentos viven en IndexedDB. `docStore(kind)` guarda el contenido en `atelier:<kind>:<id>` y una entrada en el registro `atelier:registry`, que alimenta los recientes y la búsqueda del menú principal. Folio y Guion migran solos sus datos antiguos (sin borrarlos).
-- **Bandeja entre apps**: `putInbox(file)` + navegar a `/<kind>?inbox` entrega un archivo a otra app (abrir un `.atelier` desde el menú principal, «Enviar a Folio»). `/<kind>?doc=<id>` abre un documento concreto.
+- **Bandeja entre apps**: `putInbox(file)` + navegar a `/<kind>?inbox` entrega un archivo a otra app (abrir un `.gremio` desde la portada, «Enviar a Pardo»). `/<kind>?doc=<id>` abre un documento concreto.
 - **Portapapeles** (`src/suite/clipboard.ts`): al copiar se escriben texto, HTML con formato y los datos de la suite (`application/x-atelier+json`, también incrustados en el HTML). Copiar escenas en Guion y pegarlas en Folio, Word o Google Docs conserva el formato de guion; copiarlas de Folio y pegarlas en Guion recupera los elementos.
 - **Guion ↔ Folio** (`src/suite/bridges/script-html.ts`): los elementos de guion son párrafos con `data-script`; Folio los maqueta y los exporta a DOCX con el formato estándar.
 

@@ -17,8 +17,8 @@ export default defineConfig({
       includeAssets: ["favicon.ico", "icons/apple-touch-icon.png", "icons/icon.svg"],
       manifest: {
         id: "/",
-        name: "Atelier — Suite creativa",
-        short_name: "Atelier",
+        name: "Gremio — Suite creativa",
+        short_name: "Gremio",
         description: "Ilustración vectorial, procesador de textos y escritura de guion, conectados y sin conexión.",
         lang: "es",
         start_url: "/",
@@ -26,8 +26,8 @@ export default defineConfig({
         display: "standalone",
         display_override: ["window-controls-overlay", "standalone"],
         orientation: "any",
-        background_color: "#f7f5f1",
-        theme_color: "#1d1b22",
+        background_color: "#F5F2EB",
+        theme_color: "#C46F45",
         categories: ["productivity", "graphics", "design"],
         icons: [
           { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
@@ -36,12 +36,12 @@ export default defineConfig({
           { src: "/icons/icon.svg", sizes: "any", type: "image/svg+xml" },
         ],
         shortcuts: [
-          { name: "Vector", url: "/vector", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
-          { name: "Folio", url: "/folio", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
-          { name: "Guion", url: "/guion", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
+          { name: "Gaudí", url: "/vector", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
+          { name: "Pardo", url: "/folio", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
+          { name: "Lope", url: "/guion", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
         ],
         file_handlers: [
-          { action: "/", accept: { "application/vnd.atelier+json": [".atelier"] } },
+          { action: "/", accept: { "application/vnd.gremio+json": [".gremio"], "application/vnd.atelier+json": [".atelier"] } },
         ],
       },
       workbox: {

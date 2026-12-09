@@ -287,7 +287,7 @@ function CallSheetDialog({ dayId, onClose }: { dayId: string; onClose: () => voi
 /** Botones comunes para llevar una tabla a una hoja de cálculo. */
 export function SheetButtons({ data, filename, book }: { data: SheetData; filename: string; book?: () => SheetData[] }) {
   return <>
-    <button type="button" className="st-action" title={tt("Copiar como tabla para pegar en Excel, Numbers, Sheets o Folio")} onClick={() => void copyTable(data).then(() => toast.success(tt("Tabla copiada")), () => toast.error(tt("No se pudo copiar")))}><ClipboardCopy /> {tt("Copiar tabla")}</button>
+    <button type="button" className="st-action" title={tt("Copiar como tabla para pegar en Excel, Numbers, Sheets o Pardo")} onClick={() => void copyTable(data).then(() => toast.success(tt("Tabla copiada")), () => toast.error(tt("No se pudo copiar")))}><ClipboardCopy /> {tt("Copiar tabla")}</button>
     <button type="button" className="st-action" onClick={() => void downloadXlsx(filename, book ? book() : [data])}><FileSpreadsheet /> {tt("XLSX")}</button>
     <button type="button" className="st-action" onClick={() => downloadCsv(filename, data)}><Download /> CSV</button>
   </>;

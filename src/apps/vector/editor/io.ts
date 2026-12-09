@@ -36,7 +36,7 @@ export async function exportSVGString(doc: Doc, ab: Artboard, background: string
     background ? createElement("rect", { x: ab.x, y: ab.y, width: ab.w, height: ab.h, fill: background }) : null,
     createElement(DocArt, { doc, ctx: { outline: false, interactive: false, zoom: 1 } }),
   );
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<!-- Creado con Vector -->\n${renderToStaticMarkup(el).replace(/ data-[a-z-]+="[^"]*"/g, "")}`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<!-- Creado con Gaudí (Gremio) -->\n${renderToStaticMarkup(el).replace(/ data-[a-z-]+="[^"]*"/g, "")}`;
 }
 
 export type RasterFmt = "png" | "jpeg" | "webp";
@@ -86,7 +86,7 @@ export function selectionDoc(doc: Doc, ids: string[], pad = 0): Doc | null {
 export function validateDoc(x: unknown): Doc {
   const d = x as Doc;
   if (!d || d.version !== 1 || !Array.isArray(d.layers) || !Array.isArray(d.artboards) || !d.artboards.length)
-    throw new Error(tt("El archivo no es un documento de Vector válido."));
+    throw new Error(tt("El archivo no es un documento de Gaudí válido."));
   d.guides ??= [];
   d.swatches ??= [];
   d.symbols ??= [];

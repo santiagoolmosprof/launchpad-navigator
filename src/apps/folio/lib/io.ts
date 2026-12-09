@@ -655,7 +655,7 @@ export function folioFromAtelier(f: AtelierFile): FolioDocument {
   const now = new Date().toISOString();
   if (f.kind === "folio") {
     const p = f.payload as { content?: unknown; pageSettings?: unknown; styles?: unknown; comments?: unknown; versions?: unknown };
-    if (typeof p.content !== "string") throw new Error(tt("El documento de Folio está dañado."));
+    if (typeof p.content !== "string") throw new Error(tt("El documento de Pardo está dañado."));
     const styles = cleanStyles(p.styles);
     const comments = cleanComments(p.comments);
     const versions = cleanFolioVersions(p.versions);
@@ -681,5 +681,5 @@ export function folioFromAtelier(f: AtelierFile): FolioDocument {
       createdAt: now, updatedAt: now,
     };
   }
-  throw new Error(tt("Este archivo es un dibujo de Vector: ábrelo en Vector."));
+  throw new Error(tt("Este archivo es un dibujo de Gaudí: ábrelo en Gaudí."));
 }

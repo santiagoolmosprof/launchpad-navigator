@@ -4,35 +4,36 @@
  * de las apps de escritura y con el oscuro de Vector. --app-color es el color de marca de la app.
  */
 
-/* Tema claro compartido por las apps de documentos (Folio, Guion). */
+/* Tema claro de las apps de documentos (Pardo, Lope): marfil Gremio y el color de la app
+   solo en botones activos, selecciones y acciones principales. */
 [data-app="folio"], [data-app="guion"] {
-  --app-sans: "IBM Plex Sans", system-ui, sans-serif;
+  --app-sans: "Inter", system-ui, sans-serif;
   --radius: 0.375rem;
-  --background: oklch(0.975 0.003 260);
-  --foreground: oklch(0.22 0.01 260);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.22 0.01 260);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.22 0.01 260);
+  --background: #F5F2EB;
+  --foreground: #352F2B;
+  --card: #FDFBF8;
+  --card-foreground: #352F2B;
+  --popover: #FDFCF9;
+  --popover-foreground: #352F2B;
   --primary: var(--brand);
-  --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.955 0.004 260);
-  --secondary-foreground: oklch(0.22 0.01 260);
-  --muted: oklch(0.955 0.004 260);
-  --muted-foreground: oklch(0.5 0.012 260);
-  --accent: oklch(0.94 0.006 260);
-  --accent-foreground: oklch(0.2 0.01 260);
-  --destructive: oklch(0.56 0.2 25);
-  --destructive-foreground: oklch(0.99 0 0);
-  --border: oklch(0.9 0.005 260);
-  --border-strong: oklch(0.8 0.008 260);
-  --input: oklch(0.9 0.005 260);
+  --primary-foreground: #FFFFFF;
+  --secondary: #EEE9E0;
+  --secondary-foreground: #352F2B;
+  --muted: #EEE9E0;
+  --muted-foreground: #7B7068;
+  --accent: #ECE6DB;
+  --accent-foreground: #352F2B;
+  --destructive: #B3412F;
+  --destructive-foreground: #FFFFFF;
+  --border: #E2DBCF;
+  --border-strong: #CBC2B3;
+  --input: #E2DBCF;
   --ring: var(--brand);
-  --panel: oklch(0.99 0.002 260);
-  --panel-deep: oklch(0.965 0.004 260);
-  --stage: oklch(0.935 0.005 260);
-  --paper: oklch(1 0 0);
-  --paper-ink: oklch(0.2 0.01 260);
+  --panel: #FBF9F5;
+  --panel-deep: #F2EEE6;
+  --stage: #E9E4DA;
+  --paper: #FFFFFF;
+  --paper-ink: #2B2522;
   --selection: var(--brand);
   color-scheme: light;
 }
@@ -40,40 +41,43 @@
    "Papel oscuro", que invierte la hoja entera: así los colores que el usuario dio al texto
    se ven con el contraste correcto sin tocar el documento. */
 html[data-theme="dark"]:is([data-app="folio"], [data-app="guion"]) {
-  --background: oklch(0.19 0.005 260);
-  --foreground: oklch(0.92 0.005 260);
-  --card: oklch(0.235 0.006 260);
-  --card-foreground: oklch(0.92 0.005 260);
-  --popover: oklch(0.25 0.006 260);
-  --popover-foreground: oklch(0.92 0.005 260);
-  --secondary: oklch(0.27 0.006 260);
-  --secondary-foreground: oklch(0.92 0.005 260);
-  --muted: oklch(0.27 0.006 260);
-  --muted-foreground: oklch(0.68 0.012 260);
-  --accent: oklch(0.3 0.007 260);
-  --accent-foreground: oklch(0.95 0.005 260);
-  --destructive: oklch(0.64 0.2 25);
-  --border: oklch(0.32 0.006 260);
-  --border-strong: oklch(0.42 0.008 260);
-  --input: oklch(0.32 0.006 260);
-  --panel: oklch(0.215 0.005 260);
-  --panel-deep: oklch(0.175 0.005 260);
-  --stage: oklch(0.15 0.004 260);
+  --background: #1E1B19;
+  --foreground: #EEE8DF;
+  --card: #282421;
+  --card-foreground: #EEE8DF;
+  --popover: #2C2825;
+  --popover-foreground: #EEE8DF;
+  --secondary: #302B27;
+  --secondary-foreground: #EEE8DF;
+  --muted: #302B27;
+  --muted-foreground: #A89D92;
+  --accent: #36302C;
+  --accent-foreground: #F3EEE6;
+  --destructive: #D9705F;
+  --border: #3A3430;
+  --border-strong: #4C4540;
+  --input: #3A3430;
+  --panel: #252220;
+  --panel-deep: #1C1A18;
+  --stage: #171514;
   color-scheme: dark;
 }
-html[data-theme="dark"][data-app="folio"] { --brand: oklch(0.66 0.14 255); --brand-soft: oklch(0.66 0.14 255 / 0.18); }
-html[data-theme="dark"][data-app="guion"] { --brand: oklch(0.66 0.16 15); --brand-soft: oklch(0.66 0.16 15 / 0.18); }
+html[data-theme="dark"][data-app="folio"] { --brand-ink: #A9C1DA; --brand: #83A3C4; --brand-strong: #6085B1; --brand-soft: rgb(131 163 196 / 0.18); }
+html[data-theme="dark"][data-app="guion"] { --brand-ink: #E6A79E; --brand: #D68176; --brand-strong: #C36A5C; --brand-soft: rgb(214 129 118 / 0.18); }
+html[data-theme="dark"][data-app="vector"] { --brand-ink: #EBB68A; --brand: #D58A53; --brand-strong: #C96C3C; --brand-soft: rgb(213 138 83 / 0.18); }
 /* La hoja clara se mantiene con un borde que no deslumbre. */
-html[data-theme="dark"]:is([data-app="folio"], [data-app="guion"]) :is(.folio-sheet, .gs-sheet, .gs-cover, .st-thumb) { --border: oklch(0.32 0.006 260); }
+html[data-theme="dark"]:is([data-app="folio"], [data-app="guion"]) :is(.folio-sheet, .gs-sheet, .gs-cover, .st-thumb) { --border: #3A3430; }
 html[data-paper="dark"] :is(.folio-sheet, .gs-sheet, .gs-cover, .st-thumb, .folio-styles-preview) { filter: invert(0.9) hue-rotate(180deg); }
 html[data-paper="dark"] :is(.folio-sheet, .gs-sheet, .gs-cover, .st-thumb) :is(img, svg, video, iframe, [data-embed]) { filter: invert(1) hue-rotate(180deg); }
 @media print {
   html[data-paper="dark"] :is(.folio-sheet, .gs-sheet, .gs-cover), html[data-paper="dark"] :is(.folio-sheet, .gs-sheet) :is(img, svg) { filter: none !important; }
 }
 
-[data-app="folio"] { --brand: oklch(0.52 0.15 255); --brand-soft: oklch(0.52 0.15 255 / 0.1); }
-[data-app="guion"] { --brand: oklch(0.55 0.17 15); --brand-soft: oklch(0.55 0.17 15 / 0.09); }
-[data-app="vector"] { --brand: oklch(0.72 0.17 50); --brand-soft: oklch(0.72 0.17 50 / 0.15); }
+/* Paleta de cada app (src/suite/brand/palette.ts): oscuro, principal, medio, claro y selección. */
+[data-app="folio"] { --tone-dark: #304E79; --tone-main: #456B9C; --tone-medium: #6085B1; --tone-light: #83A3C4; --tone-sel: #D5DFEA; }
+[data-app="guion"] { --tone-dark: #89392F; --tone-main: #AF4B40; --tone-medium: #C36A5C; --tone-light: #D68176; --tone-sel: #EAD1CA; }
+[data-app="vector"] { --tone-dark: #A44C29; --tone-main: #C96C3C; --tone-medium: #D58A53; --tone-light: #E2A36E; --tone-sel: #EBD5C4; }
+:is([data-app="folio"], [data-app="guion"], [data-app="vector"]) { --brand: var(--tone-main); --brand-strong: var(--tone-dark); --brand-soft: var(--tone-sel); --brand-ink: var(--tone-dark); }
 
 @layer components {
   .st-app { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; background: var(--background); color: var(--foreground); font-family: var(--app-sans); font-size: 13px; }
@@ -111,8 +115,8 @@ html[data-paper="dark"] :is(.folio-sheet, .gs-sheet, .gs-cover, .st-thumb) :is(i
   .st-action { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border-radius: 6px; border: 1px solid var(--border); background: var(--card); color: var(--foreground); font-size: 12px; font-weight: 500; white-space: nowrap; }
   .st-action:hover:not(:disabled) { border-color: var(--border-strong, var(--border)); background: var(--accent); }
   .st-action:disabled { opacity: 0.45; }
-  .st-action.is-primary { background: var(--brand, var(--primary)); border-color: transparent; color: white; }
-  .st-action.is-primary:hover:not(:disabled) { background: var(--brand, var(--primary)); filter: brightness(1.07); }
+  .st-action.is-primary { background: var(--tone-main, var(--brand, var(--primary))); border-color: transparent; color: white; }
+  .st-action.is-primary:hover:not(:disabled) { background: var(--tone-main, var(--brand, var(--primary))); filter: brightness(1.07); }
   .st-action.is-danger { background: var(--destructive); border-color: transparent; color: var(--destructive-foreground); }
   .st-action svg { width: 14px; height: 14px; }
 
@@ -123,7 +127,7 @@ html[data-paper="dark"] :is(.folio-sheet, .gs-sheet, .gs-cover, .st-thumb) :is(i
   .st-tool { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 28px; height: 28px; padding: 0 6px; border-radius: 5px; color: var(--foreground); font-size: 12px; white-space: nowrap; }
   .st-tool:hover:not(:disabled) { background: var(--accent); }
   .st-tool:disabled { opacity: 0.35; }
-  .st-tool.is-on { background: var(--brand-soft, var(--accent)); color: var(--brand, var(--foreground)); }
+  .st-tool.is-on { background: var(--brand-soft, var(--accent)); color: var(--brand-ink, var(--brand, var(--foreground))); }
   .st-tool.is-danger:hover { color: var(--destructive); }
   .st-tool svg { width: 15px; height: 15px; }
   .st-select { height: 28px; border: 1px solid var(--border); border-radius: 5px; background: var(--card); color: var(--foreground); font-size: 12px; padding: 0 6px; }
@@ -299,7 +303,7 @@ html[data-theme="dark"] .st-comment { background: oklch(0.88 0.12 85 / 0.45); }
 .st-review-tabs { display: inline-flex; gap: 2px; margin-left: -8px; }
 .st-review-tabs button { height: 26px; padding: 0 9px; border-radius: 5px; font-size: 11.5px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--muted-foreground); }
 .st-review-tabs button:hover { color: var(--foreground); background: var(--accent); }
-.st-review-tabs button.is-on { background: var(--brand-soft); color: var(--brand); }
+.st-review-tabs button.is-on { background: var(--brand-soft); color: var(--brand-ink, var(--brand)); }
 .st-side.is-right .st-side-body:has(> .st-review) { overflow: hidden; }
 
 /* ---------- Corrector ortográfico ---------- */
@@ -353,6 +357,7 @@ html[data-theme="dark"] .st-comment { background: oklch(0.88 0.12 85 / 0.45); }
   .st-header-actions { gap: 4px; }
   .st-header-actions .st-action { font-size: 0; gap: 0; padding: 0 9px; min-width: 34px; justify-content: center; }
   .st-header-actions .st-action svg { width: 16px; height: 16px; }
+  .st-header-actions .st-action:not(:has(svg)) { font-size: 12px; padding: 0 10px; }
   .st-header-center .st-mode { font-size: 0; gap: 0; padding: 0 10px; }
   .st-header-center .st-mode svg { width: 16px; height: 16px; }
 

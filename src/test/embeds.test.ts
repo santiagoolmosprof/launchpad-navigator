@@ -28,7 +28,7 @@ describe("incrustaciones vivas", () => {
     expect(node.type.name).toBe("suiteEmbed");
     expect(node.attrs).toMatchObject({ kind: "vector", docId: "doc_1", part: "ab_1", title: "Póster", live: true });
     expect(node.attrs.html).toContain("data:image/svg+xml");
-    expect(again.getText()).toContain("[Vector: Póster]");
+    expect(again.getText()).toContain("[Gaudí: Póster]");
   });
 
   it("se inserta a nivel de documento aunque el cursor esté en una lista", () => {

@@ -7,13 +7,13 @@ const Editor = lazy(() => import("./editor/Editor"));
 function Loading() {
   return (
     <div className="vs-app grid place-items-center text-[12px]">
-      <span className="vs-muted">{tt("Cargando Vector…")}</span>
+      <span className="vs-muted">{tt("Cargando Gaudí…")}</span>
     </div>
   );
 }
 
 export default function VectorApp() {
-  useAppTheme("vector", "Vector · Atelier");
+  useAppTheme("vector", "Gaudí — Gremio");
   return (
     <Suspense fallback={<Loading />}>
       <Editor />

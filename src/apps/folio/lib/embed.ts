@@ -17,7 +17,7 @@ declare module "@tiptap/core" {
   }
 }
 
-const LABEL: Record<EmbedKind, string> = { vector: "Vector", guion: "Guion" };
+const LABEL: Record<EmbedKind, string> = { vector: "Gaudí", guion: "Lope" };
 
 /** Solo HTML sencillo: párrafos de guion con su estilo e imágenes en data URL (SVG o mapa de bits). */
 export function cleanEmbedHtml(html: string) {

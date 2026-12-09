@@ -1,12 +1,16 @@
 import { useMemo, useRef, useState } from "react";
-import { Copy, Grid2X2, HardDrive, List, Pencil, Plus, Search, Trash2, Upload } from "lucide-react";
+import { Copy, FolderOpen, Grid2X2, HardDrive, List, Pencil, Plus, Search, Trash2, Upload } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
-import { getApp, type SuiteAppId } from "../apps";
+import { getApp, tonesOf, type SuiteAppId } from "../apps";
+import { AppGlyph, Wordmark } from "../brand/AppGlyph";
+import { CardMenu } from "../brand/CardMenu";
+import { BAND, Pattern } from "../brand/Pattern";
+import { TemplateArt } from "../brand/TemplateArt";
 
-import { tt } from "@/suite/i18n";
-export type LibraryItem = { id: string; title: string; updatedAt: string | number; meta?: string; preview?: string };
-export type LibraryTemplate = { id: string; name: string; description: string; tag?: string };
+import { locale, tt } from "@/suite/i18n";
+export type LibraryItem = { id: string; title: string; updatedAt: string | number; meta?: string; preview?: string; /** Miniatura en imagen (Gaudí). */ thumb?: string };
+export type LibraryTemplate = { id: string; name: string; description: string; tag?: string; /** Miniatura que se usa (por defecto, la del mismo id). */ art?: string };
 
 type Props = {
   app: SuiteAppId;
@@ -21,20 +25,20 @@ type Props = {
   onDuplicate: (id: string) => void;
   onDelete: (id: string) => void;
   onImport?: (file: File) => void;
-  /** Presentación de la miniatura: hoja de texto (por defecto) o guion. */
+  /** Presentación de la miniatura sin imagen: hoja de texto (por defecto) o guion. */
   thumb?: "doc" | "script";
 };
 
 const when = (t: string | number) => {
   const d = new Date(t);
   const diff = (Date.now() - d.getTime()) / 1000;
-  if (diff < 60) return "hace un momento";
-  if (diff < 3600) return `hace ${Math.round(diff / 60)} min`;
-  if (diff < 86400) return `hace ${Math.round(diff / 3600)} h`;
-  return d.toLocaleDateString("es", { day: "numeric", month: "short", year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
+  if (diff < 60) return tt("hace un momento");
+  if (diff < 3600) return tt("hace {0} min", Math.round(diff / 60));
+  if (diff < 86400) return tt("hace {0} h", Math.round(diff / 3600));
+  return d.toLocaleDateString(locale(), { day: "numeric", month: "short", year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
 };
 
-/** Biblioteca de archivos común: misma página de «Mis documentos» en todas las apps de texto. */
+/** Biblioteca de archivos común de Gremio: la misma página de «Mis …» en todas las apps. */
 export function Library({ app, heading, items, templates = [], newLabel = "Nuevo", accept, onOpen, onCreate, onRename, onDuplicate, onDelete, onImport, thumb = "doc" }: Props) {
   const def = getApp(app);
   const [query, setQuery] = useState("");
@@ -49,67 +53,89 @@ export function Library({ app, heading, items, templates = [], newLabel = "Nuevo
     .filter((d) => d.title.toLocaleLowerCase("es").includes(query.toLocaleLowerCase("es")))
     .sort((a, b) => sort === "name" ? a.title.localeCompare(b.title, "es") : sort === "old" ? time(a.updatedAt) - time(b.updatedAt) : time(b.updatedAt) - time(a.updatedAt)), [items, query, sort]);
 
+  const tones = tonesOf(app);
+  const vars = { "--tone-dark": tones.dark, "--tone-main": tones.main, "--tone-medium": tones.medium, "--tone-light": tones.light, "--tone-sel": tones.sel } as React.CSSProperties;
+
   return (
-    <main className="st-library no-print">
+    <main className="st-library gr-lib no-print" style={vars}>
       <div className="st-lib-inner">
-        <div className="st-lib-heading">
+        <section className="gr-app-banner" aria-label={def.name}>
+          <div className="gr-app-banner-id">
+            <span className="gr-app-badge" aria-hidden><AppGlyph app={app} size={30} color="#fff" /></span>
+            <div>
+              <h1 className="gr-app-banner-word"><Wordmark text={def.name} /></h1>
+              <span className="gr-caps">{def.kind}</span>
+            </div>
+          </div>
+          <Pattern palette={app} align="right" className="gr-app-banner-art" />
+        </section>
+
+        <div className="gr-lib-head">
           <div>
-            <span className="st-kicker">{def.name.toUpperCase()} · {def.kind.toUpperCase()}</span>
-            <h1>{heading}</h1>
+            <h2 className="gr-h2">{templates.length > 0 ? tt("Empezar con una plantilla") : heading}</h2>
             <p className="st-muted st-lib-notice"><HardDrive size={13} /> {tt("Guardados en este dispositivo")}</p>
           </div>
           <div className="flex gap-2">
             {onImport && <>
               <input ref={fileRef} type="file" accept={accept} hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) onImport(f); e.target.value = ""; }} />
-              <button type="button" className="st-action" onClick={() => fileRef.current?.click()}><Upload size={14} /> {tt("Importar")}</button>
+              <button type="button" className="st-action gr-btn" onClick={() => fileRef.current?.click()}><Upload size={14} /> {tt("Importar")}</button>
             </>}
-            <button type="button" className="st-action is-primary" onClick={() => onCreate()}><Plus size={14} /> {newLabel}</button>
+            <button type="button" className="st-action is-primary gr-btn" onClick={() => onCreate()}><Plus size={14} /> {newLabel}</button>
           </div>
         </div>
 
         {templates.length > 0 && (
-          <section className="st-lib-section">
-            <h2>{tt("Empezar con una plantilla")}</h2>
-            <div className="st-template-grid">
-              {templates.map((t) => (
-                <button key={t.id} type="button" className="st-template" onClick={() => onCreate(t.id)}>
-                  <span className={cn("st-thumb is-small", thumb === "script" && "is-script")} aria-hidden><span className="st-thumb-tag">{t.tag ?? t.name}</span><i /><i className="short" /><i /><i className="short" /></span>
-                  <span><strong>{t.name}</strong><span className="st-muted">{t.description}</span></span>
-                </button>
-              ))}
-            </div>
-          </section>
+          <div className="gr-template-grid">
+            {templates.map((t) => (
+              <button key={t.id} type="button" className="gr-template" onClick={() => onCreate(t.id)}>
+                <TemplateArt app={app} id={t.art ?? t.id} className="gr-template-art" />
+                <span className="gr-template-body">
+                  <span className="gr-template-tag">{t.tag ?? def.kind}</span>
+                  <strong>{t.name}</strong>
+                  <span className="gr-template-desc">{t.description}</span>
+                </span>
+              </button>
+            ))}
+          </div>
         )}
 
         <div className="st-lib-toolbar">
-          <h2>{tt("Mis archivos")} <span className="st-muted">{items.length}</span></h2>
+          <h2 className="gr-h2">{def.files ?? tt("Mis archivos")} <span className="gr-count">{items.length}</span></h2>
           <div className="st-lib-controls">
             <label className="st-search"><Search size={14} /><input aria-label={tt("Buscar")} placeholder={tt("Buscar…")} value={query} onChange={(e) => setQuery(e.target.value)} /></label>
             <select className="st-select" aria-label={tt("Ordenar")} value={sort} onChange={(e) => setSort(e.target.value as typeof sort)}>
               <option value="recent">{tt("Más recientes")}</option><option value="old">{tt("Más antiguos")}</option><option value="name">{tt("Nombre A–Z")}</option>
             </select>
-            <button type="button" className={cn("st-tool", grid && "is-on")} aria-label={tt("Cuadrícula")} onClick={() => setGrid(true)}><Grid2X2 size={15} /></button>
-            <button type="button" className={cn("st-tool", !grid && "is-on")} aria-label={tt("Lista")} onClick={() => setGrid(false)}><List size={15} /></button>
+            <button type="button" className={cn("st-tool", grid && "is-on")} aria-label={tt("Cuadrícula")} aria-pressed={grid} onClick={() => setGrid(true)}><Grid2X2 size={15} /></button>
+            <button type="button" className={cn("st-tool", !grid && "is-on")} aria-label={tt("Lista")} aria-pressed={!grid} onClick={() => setGrid(false)}><List size={15} /></button>
           </div>
         </div>
 
         {list.length === 0 ? (
-          <div className="st-empty"><p>{items.length ? tt("Ningún archivo coincide con la búsqueda.") : tt("Aún no hay archivos. Crea uno nuevo o empieza con una plantilla.")}</p></div>
+          <div className="st-empty gr-empty"><p>{items.length ? tt("Ningún archivo coincide con la búsqueda.") : tt("Aún no hay archivos. Crea uno nuevo o empieza con una plantilla.")}</p></div>
         ) : (
-          <div className={grid ? "st-doc-grid" : "st-doc-list"}>
+          <div className={grid ? "gr-file-grid" : "gr-file-list"}>
             {list.map((d) => (
-              <article className="st-doc" key={d.id}>
-                <button type="button" className="st-doc-open" onClick={() => onOpen(d.id)} aria-label={tt("Abrir {0}", d.title)}>
-                  <span className={cn("st-thumb", thumb === "script" && "is-script")} aria-hidden>
-                    <strong>{d.title}</strong>
-                    <span>{d.preview?.slice(0, 260)}</span>
+              <article className="gr-file" key={d.id}>
+                <button type="button" className="gr-file-open" onClick={() => onOpen(d.id)} aria-label={tt("Abrir {0}", d.title || tt("Sin título"))}>
+                  <span className="gr-file-preview" aria-hidden>
+                    {d.thumb
+                      ? <img src={d.thumb} alt="" />
+                      : <span className={cn("gr-page", thumb === "script" && "is-script")}><strong>{d.title}</strong><span>{d.preview?.slice(0, 260)}</span></span>}
                   </span>
-                  <span className="st-doc-info"><strong>{d.title || tt("Sin título")}</strong><span className="st-muted">{d.meta ? `${d.meta} · ` : ""}{when(d.updatedAt)}</span></span>
                 </button>
-                <div className="st-doc-actions">
-                  <button type="button" className="st-tool" title={tt("Renombrar")} aria-label={tt("Renombrar {0}", d.title)} onClick={() => { setRenaming(d); setName(d.title); }}><Pencil size={14} /></button>
-                  <button type="button" className="st-tool" title={tt("Duplicar")} aria-label={tt("Duplicar {0}", d.title)} onClick={() => onDuplicate(d.id)}><Copy size={14} /></button>
-                  <button type="button" className="st-tool is-danger" title={tt("Eliminar")} aria-label={tt("Eliminar {0}", d.title)} onClick={() => setDeleting(d)}><Trash2 size={14} /></button>
+                <div className="gr-file-band">
+                  <Pattern cells={BAND} cols={6} rows={1} ghost={{ color: "#fff", opacity: 0.2 }} align="right" className="gr-band-art" />
+                  <span className="gr-file-text">
+                    <strong>{d.title || tt("Sin título")}</strong>
+                    <span>{d.meta ? `${d.meta} · ` : ""}{when(d.updatedAt)}</span>
+                  </span>
+                  <CardMenu label={tt("Opciones de {0}", d.title || tt("Sin título"))} items={[
+                    { label: tt("Abrir"), icon: <FolderOpen size={14} />, run: () => onOpen(d.id) },
+                    { label: tt("Renombrar"), icon: <Pencil size={14} />, run: () => { setRenaming(d); setName(d.title); } },
+                    { label: tt("Duplicar"), icon: <Copy size={14} />, run: () => onDuplicate(d.id) },
+                    { label: tt("Eliminar"), icon: <Trash2 size={14} />, run: () => setDeleting(d), danger: true },
+                  ]} />
                 </div>
               </article>
             ))}

@@ -221,7 +221,7 @@ export async function buildFolioPdf(doc: FolioDocument): Promise<JsPDF> {
 
   const render = (headingPages: number[]) => {
     const pdf = new jsPDF({ unit: "pt", format: fmt, orientation: landscape ? "landscape" : "portrait", compress: true });
-    pdf.setProperties({ title: doc.title, creator: "Atelier Folio" });
+    pdf.setProperties({ title: doc.title, creator: "Gremio · Pardo" });
     const W = pdf.internal.pageSize.getWidth(); const H = pdf.internal.pageSize.getHeight();
     const M = MARGIN_PX[ps.margins].value * 0.75;
     const CW = W - 2 * M; const bottom = H - M;

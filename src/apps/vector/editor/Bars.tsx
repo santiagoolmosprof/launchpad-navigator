@@ -23,6 +23,9 @@ export function MenuBar({ f, onTablet }: { f: FileCmds; onTablet: () => void }) 
     <AppHeader
       app="vector"
       title={name}
+      onTitle={(t) => ed().commit(tt("Renombrar"), (d) => { d.name = t; })}
+      titlePlaceholder={tt("Sin título")}
+      onAppClick={f.recent}
       menus={menus}
       save={save === "saving" || save === "saved" || save === "error" ? save : "dirty"}
       saveLabel={save === "saved" ? tt("Guardado") : undefined}

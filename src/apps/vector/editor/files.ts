@@ -43,7 +43,7 @@ export function ensureDocId(d: Doc) {
 // Al cambiar de documento se olvida el archivo enlazado (openWithPicker/openRecent lo vuelven a enlazar).
 useEd.subscribe((s, p) => { if (s.doc.id !== p.doc.id && handle) linkFile(null); });
 
-const JSON_TYPE = { description: tt("Documento de Vector"), accept: { "application/json": [".json"] } };
+const JSON_TYPE = { description: tt("Documento de Gaudí"), accept: { "application/json": [".json"] } };
 
 async function writeTo(h: Handle, d: Doc) {
   const w = await h.createWritable();
@@ -77,7 +77,7 @@ export async function saveDoc(as = false) {
 export async function openWithPicker(openSvg: (f: File) => Promise<void>): Promise<boolean> {
   if (!W().showOpenFilePicker) return false;
   try {
-    const [h] = await W().showOpenFilePicker!({ types: [{ description: tt("Vector, SVG, PDF o Illustrator"), accept: { "application/json": [".json"], "application/vnd.atelier+json": [".atelier"], "image/svg+xml": [".svg"], "application/pdf": [".pdf", ".ai"] } }] });
+    const [h] = await W().showOpenFilePicker!({ types: [{ description: tt("Gaudí, SVG, PDF o Illustrator"), accept: { "application/json": [".json"], "application/vnd.gremio+json": [".gremio", ".atelier"], "image/svg+xml": [".svg"], "application/pdf": [".pdf", ".ai"] } }] });
     const file = await h.getFile();
     if (isAtelierName(file.name)) {
       const af = parseAtelier(await file.text());
@@ -126,7 +126,7 @@ export async function touchRecent(d: Doc, forceThumb = false) {
   await idbSet(RECENTS, next.slice(0, MAX));
   // Registro común de la suite (recientes del menú principal). Miniaturas pequeñas solamente.
   const now = new Date().toISOString();
-  await upsertEntry({ id: d.id!, kind: "vector", title: d.name, updatedAt: now, thumb: thumb && thumb.length < 80_000 ? thumb : undefined, meta: `${d.artboards.length} ${d.artboards.length === 1 ? "mesa" : "mesas"}` });
+  await upsertEntry({ id: d.id!, kind: "vector", title: d.name, updatedAt: now, thumb: thumb && thumb.length < 80_000 ? thumb : undefined, meta: d.artboards.length === 1 ? tt("1 mesa") : tt("{0} mesas", d.artboards.length) });
 }
 
 export async function openRecent(id: string) {
@@ -136,6 +136,28 @@ export async function openRecent(id: string) {
   const h = (await idbGet(handleKey(id)).catch(() => undefined)) as Handle | undefined;
   linkFile(h ?? null);
   ed().notify(tt("Abierto «{0}».", d.name));
+}
+
+/** Cambia el nombre de un proyecto guardado (y del abierto, si es ese). */
+export async function renameRecent(id: string, name: string) {
+  if (ed().doc.id === id) { ed().commit(tt("Renombrar"), (d) => { d.name = name; }); return; }
+  const d = (await idbGet(docKey(id))) as Doc | undefined;
+  if (!d) return;
+  await touchRecentQuiet({ ...d, name });
+}
+
+/** Duplica un proyecto guardado como uno nuevo con «— copia». */
+export async function duplicateRecent(id: string) {
+  const d = (ed().doc.id === id ? ed().doc : (await idbGet(docKey(id)))) as Doc | undefined;
+  if (!d) return;
+  await touchRecentQuiet({ ...structuredClone(d), id: uid("doc"), name: tt("{0} — copia", d.name) });
+}
+
+/** Guarda un documento entre los recientes sin abrirlo (renombrar, duplicar). */
+async function touchRecentQuiet(d: Doc) {
+  const keep = handle;
+  handle = null;
+  try { await touchRecent(d, true); } finally { handle = keep; }
 }
 
 export async function removeRecent(id: string) {
@@ -155,7 +177,7 @@ export function vectorToAtelier(d: Doc) {
 
 /** Abre un .atelier de Vector (lo valida como cualquier documento de Vector). */
 export function vectorFromAtelier(f: AtelierFile): Doc {
-  if (f.kind !== "vector") throw new Error(tt("Este archivo es de {0}: ábrelo en su app.", f.kind === "folio" ? "Folio" : "Guion"));
+  if (f.kind !== "vector") throw new Error(tt("Este archivo es de {0}: ábrelo en su app.", f.kind === "folio" ? "Pardo" : "Lope"));
   const d = validateDoc(structuredClone(f.payload));
   d.id = f.id;
   d.name = f.title || d.name;

@@ -1,53 +1,55 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUpRight, FolderOpen, Search } from "lucide-react";
+import { ArrowUpRight, FolderOpen, Plus, Search, Trash2 } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
-import { getApp, SUITE_APPS, type SuiteApp } from "./apps";
-import { readAtelierFile, type AtelierKind } from "./storage/atelier";
-import { listEntries, onRegistryChange, openPath, putInbox, type SuiteEntry } from "./storage/registry";
+import { getApp, SUITE_APPS, tonesOf, type SuiteApp } from "./apps";
+import { AppGlyph, Wordmark } from "./brand/AppGlyph";
+import { CardMenu } from "./brand/CardMenu";
+import { BAND, Pattern, TILE } from "./brand/Pattern";
+import { GREMIO_ORANGE, INK, PALETTES } from "./brand/palette";
+import { ATELIER_ACCEPT, readAtelierFile, type AtelierKind } from "./storage/atelier";
+import { listEntries, onRegistryChange, openPath, putInbox, removeEntry, type SuiteEntry } from "./storage/registry";
 import { useAppTheme } from "./useAppTheme";
 import { setThemePref, useTheme, type ThemePref } from "./theme";
 import { Download, Languages, Monitor, Moon, Sun } from "lucide-react";
-import { locale, LOCALES, setLocale, ttc, type Locale } from "./i18n";
+import { locale, LOCALES, setLocale, type Locale } from "./i18n";
 import { promptInstall, usePwa } from "./pwa/pwa";
 
 import { tt } from "@/suite/i18n";
-function AppIcon({ app }: { app: SuiteApp }) {
-  const Icon = app.icon;
-  return (
-    <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-lg" style={{ background: app.color }}>
-      <Icon className="size-5 text-white" strokeWidth={1.75} />
-    </span>
-  );
-}
+const toneVars = (app: SuiteApp) => {
+  const t = tonesOf(app.id);
+  return { "--tone-dark": t.dark, "--tone-main": t.main, "--tone-medium": t.medium, "--tone-light": t.light, "--tone-sel": t.sel } as React.CSSProperties;
+};
 
+/** Bloque de color de una app: patrón al 25 %, icono, nombre y tipo de programa. */
 function AppTile({ app }: { app: SuiteApp }) {
   const inner = (
     <>
-      <div className="flex items-start justify-between">
-        <AppIcon app={app} />
-        {app.path && (
-          <ArrowUpRight className="size-4 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
-        )}
-      </div>
-      <div className="mt-6">
-        <div className="font-medium">{app.name}</div>
-        <div className="mt-0.5 text-sm text-muted-foreground">{app.kind}</div>
-      </div>
+      <Pattern cells={TILE} cols={3} rows={2} ghost={{ color: "#fff", opacity: 0.25 }} align="right" className="gr-tile-art" />
+      <span className="gr-tile-icon" aria-hidden><AppGlyph app={app.id} size={26} color="#fff" /></span>
+      <span className="gr-tile-text">
+        <strong>{app.name}</strong>
+        <span>{app.kind}</span>
+      </span>
+      {app.path ? <ArrowUpRight className="gr-tile-go" size={18} aria-hidden /> : <span className="gr-chip">{tt("Pronto")}</span>}
     </>
   );
-  const base = "group flex h-full flex-col rounded-xl border border-border bg-card p-5 text-left transition-colors";
   return app.path ? (
-    <Link
-      to={app.path}
-      className={`${base} hover:border-foreground/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring`}
-      aria-label={tt("Abrir {0}, {1}", app.name, app.kind)}
-      title={app.description}
-    >
-      {inner}
-    </Link>
+    <Link to={app.path} className="gr-tile" style={toneVars(app)} aria-label={tt("Abrir {0}, {1}", app.name, app.kind)} title={app.description}>{inner}</Link>
   ) : (
-    <div className={`${base} opacity-50`} aria-disabled="true" title={app.description}>
-      {inner}
+    <div className="gr-tile is-soon" style={toneVars(app)} aria-disabled="true" title={app.description}>{inner}</div>
+  );
+}
+
+/** Tarjeta de «Próximamente»: marfil con el color de la app solo en el icono. */
+function SoonTile({ app }: { app?: SuiteApp }) {
+  const color = app ? app.color : INK;
+  return (
+    <div className="gr-soon" aria-disabled="true" title={app?.description}>
+      <span className="gr-soon-icon" style={{ background: color }} aria-hidden>{app ? <AppGlyph app={app.id} size={20} color="#fff" /> : <Plus size={20} color="#fff" />}</span>
+      <span className="gr-tile-text">
+        <strong>{app ? app.name : tt("Extras")}</strong>
+        <span>{app ? app.kind : tt("Complementos y plantillas")}</span>
+      </span>
     </div>
   );
 }
@@ -55,10 +57,10 @@ function AppTile({ app }: { app: SuiteApp }) {
 const when = (t: string) => {
   const d = new Date(t);
   const diff = (Date.now() - d.getTime()) / 1000;
-  if (diff < 60) return "hace un momento";
-  if (diff < 3600) return `hace ${Math.round(diff / 60)} min`;
-  if (diff < 86400) return `hace ${Math.round(diff / 3600)} h`;
-  return d.toLocaleDateString("es", { day: "numeric", month: "short" });
+  if (diff < 60) return tt("hace un momento");
+  if (diff < 3600) return tt("hace {0} min", Math.round(diff / 60));
+  if (diff < 86400) return tt("hace {0} h", Math.round(diff / 3600));
+  return d.toLocaleDateString(locale(), { day: "numeric", month: "short" });
 };
 
 /** Documentos de todas las apps (registro común), con búsqueda y filtro por app. */
@@ -106,45 +108,55 @@ function RecentFiles() {
   }, []);
 
   return (
-    <section aria-labelledby="recent-title" className="mb-14">
-      <div className="mb-4 flex flex-wrap items-center gap-3">
-        <h2 id="recent-title" className="mr-auto text-lg font-medium">{tt("Recientes")}</h2>
-        <label className="flex h-9 items-center gap-2 rounded-lg border border-border bg-card px-3 text-sm">
-          <Search className="size-4 text-muted-foreground" aria-hidden />
-          <input className="w-44 bg-transparent outline-none" placeholder={tt("Buscar en todo…")} aria-label={tt("Buscar en todos los documentos")} value={query} onChange={(e) => setQuery(e.target.value)} />
-        </label>
-        {kinds.length > 1 && (
-          <select className="h-9 rounded-lg border border-border bg-card px-2 text-sm" aria-label={tt("Filtrar por app")} value={kind} onChange={(e) => setKind(e.target.value as AtelierKind | "all")}>
+    <section aria-labelledby="recent-title" className="gr-section">
+      <div className="gr-section-head">
+        <h2 id="recent-title" className="gr-h2">{tt("Recientes")} {entries.length > 0 && <span className="gr-count">{entries.length}</span>}</h2>
+        <div className="gr-controls">
+          <label className="gr-search">
+            <Search size={15} aria-hidden />
+            <input placeholder={tt("Buscar en todo…")} aria-label={tt("Buscar en todos los documentos")} value={query} onChange={(e) => setQuery(e.target.value)} />
+          </label>
+          <select className="gr-select" aria-label={tt("Filtrar por app")} value={kind} onChange={(e) => setKind(e.target.value as AtelierKind | "all")}>
             <option value="all">{tt("Todas las apps")}</option>
             {kinds.map((k) => <option key={k} value={k}>{getApp(k).name}</option>)}
           </select>
-        )}
-        <input ref={fileRef} type="file" accept=".atelier" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void openFile(f); e.target.value = ""; }} />
-        <button type="button" className="flex h-9 items-center gap-2 rounded-lg border border-border bg-card px-3 text-sm hover:border-foreground/25" onClick={() => fileRef.current?.click()}>
-          <FolderOpen className="size-4" aria-hidden /> {tt("Abrir archivo .atelier")}
-        </button>
+          <input ref={fileRef} type="file" accept={ATELIER_ACCEPT} hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void openFile(f); e.target.value = ""; }} />
+          <button type="button" className="gr-btn-dark" onClick={() => fileRef.current?.click()}>
+            <FolderOpen size={15} aria-hidden /> {tt("Abrir archivo .gremio")}
+          </button>
+        </div>
       </div>
-      {error && <p role="alert" className="mb-3 text-sm text-destructive">{error}</p>}
+      {error && <p role="alert" className="gr-error">{error}</p>}
       {list.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-border p-6 text-sm text-muted-foreground">
+        <p className="gr-empty">
           {entries.length ? tt("Ningún documento coincide con la búsqueda.") : tt("Los documentos que crees en cualquier app aparecerán aquí.")}
         </p>
       ) : (
-        <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        <ul className="gr-recent-grid">
           {list.map((e) => {
             const app = getApp(e.kind);
-            const Icon = app.icon;
+            const title = e.title || tt("Sin título");
             return (
-              <li key={`${e.kind}:${e.id}`}>
-                <Link to={openPath(e.kind, e.id)} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3 transition-colors hover:border-foreground/25" aria-label={tt("Abrir {0} en {1}", e.title || "Sin título", app.name)}>
-                  {e.thumb
-                    ? <img src={e.thumb} alt="" className="size-12 shrink-0 rounded-md border border-border bg-white object-contain" />
-                    : <span aria-hidden className="grid size-12 shrink-0 place-items-center rounded-md" style={{ background: app.color }}><Icon className="size-5 text-white" strokeWidth={1.75} /></span>}
-                  <span className="min-w-0">
-                    <span className="block truncate font-medium">{e.title || tt("Sin título")}</span>
-                    <span className="block truncate text-xs text-muted-foreground">{app.name} · {e.meta ? `${e.meta} · ` : ""}{when(e.updatedAt)}</span>
+              <li key={`${e.kind}:${e.id}`} className="gr-file" style={toneVars(app)}>
+                <Link to={openPath(e.kind, e.id)} className="gr-file-open" aria-label={tt("Abrir {0} en {1}", title, app.name)}>
+                  <span className="gr-file-preview" aria-hidden>
+                    {e.thumb
+                      ? <img src={e.thumb} alt="" />
+                      : <span className={`gr-page${e.kind === "guion" ? " is-script" : ""}`}><strong>{e.title}</strong><span>{e.preview?.slice(0, 220)}</span></span>}
                   </span>
                 </Link>
+                <div className="gr-file-band">
+                  <Pattern cells={BAND} cols={6} rows={1} ghost={{ color: "#fff", opacity: 0.2 }} align="right" className="gr-band-art" />
+                  <span className="gr-band-icon" aria-hidden><AppGlyph app={app.id} size={16} color="#fff" /></span>
+                  <span className="gr-file-text">
+                    <strong>{title}</strong>
+                    <span>{app.name} · {e.meta ? `${e.meta} · ` : ""}{when(e.updatedAt)}</span>
+                  </span>
+                  <CardMenu label={tt("Opciones de {0}", title)} items={[
+                    { label: tt("Abrir en {0}", app.name), icon: <ArrowUpRight size={14} />, run: () => navigate(openPath(e.kind, e.id)) },
+                    { label: tt("Quitar de recientes"), icon: <Trash2 size={14} />, run: () => void removeEntry(e.kind, e.id), danger: true },
+                  ]} />
+                </div>
               </li>
             );
           })}
@@ -156,7 +168,7 @@ function RecentFiles() {
 
 function LanguageSwitch() {
   return (
-    <label className="flex h-8 items-center gap-1.5 rounded-lg bg-muted px-2 text-xs text-muted-foreground" title={tt("Idioma")}>
+    <label className="gr-pill" title={tt("Idioma")}>
       <Languages className="size-3.5" aria-hidden />
       <select aria-label={tt("Idioma")} className="bg-transparent text-foreground outline-none" value={locale()} onChange={(e) => setLocale(e.target.value as Locale)}>
         {LOCALES.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
@@ -169,9 +181,9 @@ function InstallButton() {
   const { canInstall } = usePwa();
   if (!canInstall) return null;
   return (
-    <button type="button" onClick={() => void promptInstall()} title={tt("Instala Atelier como app: se abre en su propia ventana y funciona sin conexión.")}
-      className="flex h-8 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-xs hover:border-foreground/25">
-      <Download className="size-3.5" aria-hidden /> {tt("Instalar Atelier")}
+    <button type="button" onClick={() => void promptInstall()} title={tt("Instala Gremio como app: se abre en su propia ventana y funciona sin conexión.")}
+      className="gr-pill is-button">
+      <Download className="size-3.5" aria-hidden /> {tt("Instalar Gremio")}
     </button>
   );
 }
@@ -180,10 +192,10 @@ function ThemeSwitch() {
   const { pref } = useTheme();
   const opts: [ThemePref, string, typeof Sun][] = [["light", tt("Claro"), Sun], ["dark", tt("Oscuro"), Moon], ["system", tt("Según el sistema"), Monitor]];
   return (
-    <div role="radiogroup" aria-label={tt("Tema")} className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5">
+    <div role="radiogroup" aria-label={tt("Tema")} className="gr-pill is-group">
       {opts.map(([v, label, Icon]) => (
         <button key={v} type="button" role="radio" aria-checked={pref === v} title={label} aria-label={label} onClick={() => setThemePref(v)}
-          className={`grid size-7 place-items-center rounded-md ${pref === v ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>
+          className={`gr-seg${pref === v ? " is-on" : ""}`}>
           <Icon className="size-3.5" />
         </button>
       ))}
@@ -192,51 +204,56 @@ function ThemeSwitch() {
 }
 
 export default function Launcher() {
-  useAppTheme("home", "Atelier — Suite creativa");
-  const ready = SUITE_APPS.filter((a) => a.path);
-  const soon = SUITE_APPS.filter((a) => !a.path);
+  useAppTheme("home", tt("Gremio — Suite creativa"));
+  const ready = SUITE_APPS.filter((a) => a.path || a.id === "mesa");
+  const soon = SUITE_APPS.filter((a) => !ready.includes(a));
 
   return (
-    <div className="min-h-full bg-background">
-      <header className="mx-auto flex max-w-5xl items-center justify-between px-6 pt-10">
-        <span className="text-sm font-semibold tracking-tight">{tt("Atelier")}</span>
-        <div className="flex items-center gap-2">
-          <InstallButton />
-          <LanguageSwitch />
-          <ThemeSwitch />
-        </div>
-      </header>
+    <div className="gr-home">
+      <div className="gr-home-inner">
+        <header className="gr-topbar">
+          <span className="gr-topbar-name">{tt("Suite creativa")}</span>
+          <div className="flex items-center gap-2">
+            <InstallButton />
+            <LanguageSwitch />
+            <ThemeSwitch />
+          </div>
+        </header>
 
-      <main className="mx-auto max-w-5xl px-6 pb-16">
-        <h1 className="pt-16 pb-12 text-3xl font-medium tracking-tight">{ttc("portada", "Inicio")}</h1>
+        <section className="gr-hero" aria-label="Gremio">
+          <div className="gr-hero-brand" style={{ background: GREMIO_ORANGE }}>
+            <h1 className="gr-hero-word"><Wordmark text="gremio" /></h1>
+            <p className="gr-hero-sub">{tt("Un taller de apps para dibujar, escribir y producir.")}</p>
+          </div>
+          <div className="gr-hero-art" style={{ background: PALETTES.folio.sel }}>
+            <Pattern multicolor repeat={2} className="gr-hero-pattern" />
+          </div>
+        </section>
 
-        <RecentFiles />
+        <main>
+          <RecentFiles />
 
-        <h2 className="mb-4 text-lg font-medium">{tt("Aplicaciones")}</h2>
-
-        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-          {ready.map((a) => (
-            <li key={a.id}>
-              <AppTile app={a} />
-            </li>
-          ))}
-        </ul>
-
-        {soon.length > 0 && (
-          <section aria-labelledby="soon-title" className="mt-14">
-            <h2 id="soon-title" className="mb-4 text-sm text-muted-foreground">
-              {tt("Próximamente")}
-            </h2>
-            <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-              {soon.map((a) => (
-                <li key={a.id}>
-                  <AppTile app={a} />
-                </li>
-              ))}
+          <section aria-labelledby="apps-title" className="gr-section">
+            <div className="gr-section-head"><h2 id="apps-title" className="gr-h2">{tt("Aplicaciones")}</h2></div>
+            <ul className="gr-tile-grid">
+              {ready.map((a) => <li key={a.id}><AppTile app={a} /></li>)}
             </ul>
           </section>
-        )}
-      </main>
+
+          <section aria-labelledby="soon-title" className="gr-section">
+            <div className="gr-section-head"><h2 id="soon-title" className="gr-h2 is-quiet">{tt("Próximamente")}</h2></div>
+            <ul className="gr-tile-grid">
+              {soon.map((a) => <li key={a.id}><SoonTile app={a} /></li>)}
+              <li><SoonTile /></li>
+            </ul>
+          </section>
+        </main>
+
+        <footer className="gr-footer">
+          <Wordmark text="gremio" className="gr-footer-word" />
+          <span>{tt("Tus archivos se guardan en este dispositivo y funcionan sin conexión.")}</span>
+        </footer>
+      </div>
     </div>
   );
 }

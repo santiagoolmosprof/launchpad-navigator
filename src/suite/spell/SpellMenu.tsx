@@ -71,7 +71,7 @@ export function DictionaryDialog({ open, onClose }: { open: boolean; onClose: ()
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="st-dialog max-w-md">
         <DialogTitle>{tt("Diccionario personal")}</DialogTitle>
-        <DialogDescription>{tt("Palabras que el corrector da por buenas en todas las apps de Atelier (nombres propios, tecnicismos…).")}</DialogDescription>
+        <DialogDescription>{tt("Palabras que el corrector da por buenas en todas las apps de Gremio (nombres propios, tecnicismos…).")}</DialogDescription>
         <div className="flex gap-2">
           <input className="st-input flex-1" value={word} placeholder={tt("Nueva palabra")} aria-label={tt("Nueva palabra")} onChange={(e) => setWord(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") add(); }} />
           <button type="button" className="st-action is-primary" onClick={add}>{tt("Añadir")}</button>

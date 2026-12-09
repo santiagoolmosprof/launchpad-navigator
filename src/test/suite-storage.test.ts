@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it } from "vitest";
 import { clear, set } from "idb-keyval";
-import { parseAtelier, serializeAtelier, wrapAtelier } from "@/suite/storage/atelier";
+import { atelierFilename, isAtelierName, parseAtelier, serializeAtelier, wrapAtelier } from "@/suite/storage/atelier";
 import { docStore, listEntries, putInbox, takeInbox } from "@/suite/storage/registry";
 import { readClip, writeClip } from "@/suite/clipboard";
 import { htmlToScriptBlocks, scriptBlocksToHtml, scriptBlocksToText, scriptToFolioHtml } from "@/suite/bridges/script-html";
@@ -18,14 +18,23 @@ class FakeDT {
   getData(t: string) { return this.data.get(t) ?? ""; }
 }
 
-describe("Formato .atelier", () => {
+describe("Formato .gremio", () => {
   it("ida y vuelta sin pérdidas", () => {
     const f = wrapAtelier("folio", { ...meta("f1", "Informe"), preview: "x" }, { content: "<p>Hola</p>" });
     const back = parseAtelier(serializeAtelier(f));
     expect(back).toEqual(f);
   });
 
-  it("rechaza archivos que no son de Atelier, de versiones futuras o de tipo desconocido", () => {
+  it("abre también los .atelier del nombre anterior y guarda como .gremio", () => {
+    const f = wrapAtelier("vector", meta("v1", "Póster"), { artboards: [] });
+    expect(f.format).toBe("gremio");
+    expect(atelierFilename("Póster")).toBe("Póster.gremio");
+    const legacy = { ...f, format: "atelier", generator: "Atelier" };
+    expect(parseAtelier(JSON.stringify(legacy)).kind).toBe("vector");
+    expect(isAtelierName("viejo.ATELIER") && isAtelierName("nuevo.gremio") && !isAtelierName("x.json")).toBe(true);
+  });
+
+  it("rechaza archivos que no son de Gremio, de versiones futuras o de tipo desconocido", () => {
     expect(() => parseAtelier("{no json")).toThrow(/dañado/);
     expect(() => parseAtelier(JSON.stringify({ hola: 1 }))).toThrow(/no es un documento/);
     const ok = wrapAtelier("guion", meta("g"), { blocks: [] });

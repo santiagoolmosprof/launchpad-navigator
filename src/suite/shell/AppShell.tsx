@@ -1,10 +1,11 @@
-import { AlertCircle, Check, Cloud, LayoutGrid, Loader2 } from "lucide-react";
+import { AlertCircle, Check, Cloud, Loader2 } from "lucide-react";
 import { Link } from "react-router-dom";
 import {
   Menubar, MenubarContent, MenubarItem, MenubarMenu, MenubarSeparator, MenubarShortcut, MenubarSub, MenubarSubContent, MenubarSubTrigger, MenubarTrigger,
 } from "@/components/ui/menubar";
 import { cn } from "@/lib/utils";
 import { getApp, type SuiteAppId } from "../apps";
+import { AppGlyph, Wordmark } from "../brand/AppGlyph";
 import { useAppTheme } from "../useAppTheme";
 import { isSub, type MenuDef, type MenuEntry, type MenuItem } from "./menu";
 
@@ -25,7 +26,7 @@ export type SaveState = "saved" | "saving" | "dirty" | "error";
 
 export function AppFrame({ app, title, className, children }: { app: SuiteAppId; title?: string; className?: string; children: React.ReactNode }) {
   const def = getApp(app);
-  useAppTheme(app, title ? `${title} — ${def.name}` : `${def.name} — Atelier`);
+  useAppTheme(app, title ? `${title} — ${def.name}` : `${def.name} — Gremio`);
   return (
     <div className={cn("st-app", className)} style={{ "--app-color": def.color } as React.CSSProperties}>
       {children}
@@ -86,11 +87,11 @@ type HeaderProps = {
 
 export function AppHeader({ app, title, onTitle, titlePlaceholder = "Sin título", save, saveLabel, saveTip, menus, center, actions, onAppClick }: HeaderProps) {
   const def = getApp(app);
-  const Icon = def.icon;
-  const badge = <span className="st-badge" aria-hidden><Icon size={17} strokeWidth={1.9} /></span>;
+  const badge = <span className="st-badge" aria-hidden><AppGlyph app={app} size={17} color="#fff" /></span>;
   return (
     <header className="st-header no-print">
-      <Link to="/" className="st-launcher" title={tt("Menú de Atelier")} aria-label={tt("Volver al menú de Atelier")}><LayoutGrid size={16} /></Link>
+      <Link to="/" className="st-home" title={tt("Portada de Gremio")} aria-label={tt("Volver a la portada de Gremio")}><Wordmark text="gremio" /></Link>
+      <span className="st-home-sep" aria-hidden />
       {onAppClick ? <button type="button" className="st-badge-btn" onClick={onAppClick} title={tt("Mis archivos de {0}", def.name)} aria-label={tt("Mis archivos de {0}", def.name)}>{badge}</button> : badge}
       <div className="st-header-main">
         <div className="st-title-row">

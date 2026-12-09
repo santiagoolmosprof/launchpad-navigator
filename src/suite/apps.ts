@@ -1,6 +1,7 @@
 import { Clapperboard, FileText, Image, LayoutGrid, PenTool, Presentation, Sheet, type LucideIcon } from "lucide-react";
 
 import { tt } from "@/suite/i18n";
+import { PALETTES, type Tones } from "./brand/palette";
 export type SuiteAppId = "vector" | "folio" | "guion" | "mesa" | "hojas" | "diapositivas" | "foto";
 
 export type SuiteApp = {
@@ -12,8 +13,10 @@ export type SuiteApp = {
   icon: LucideIcon;
   /** Ruta de entrada; ausente si la app aún no existe. */
   path?: string;
-  /** Color de marca (CSS) para el icono en el menú principal. */
+  /** Color principal de la app (su paleta completa está en `tones`). */
   color: string;
+  /** Qué se guarda en la app, para «Mis …» y la ruta de la biblioteca. */
+  files?: string;
 };
 
 /**
@@ -25,63 +28,69 @@ export type SuiteApp = {
 export const SUITE_APPS: SuiteApp[] = [
   {
     id: "vector",
-    name: "Vector",
+    name: "Gaudí",
     kind: tt("Ilustración vectorial"),
     description: tt("Pluma Bézier, formas, texto, capas, buscatrazos, degradados y exportación SVG/PNG."),
     icon: PenTool,
     path: "/vector",
-    color: "oklch(0.72 0.17 50)",
+    files: tt("Mis proyectos"),
+    color: PALETTES.vector.main,
   },
   {
     id: "folio",
-    name: "Folio",
+    name: "Pardo",
     kind: tt("Procesador de textos"),
     description: tt("Documentos con estilos, tablas, imágenes e índice; importa y exporta Word."),
     icon: FileText,
     path: "/folio",
-    color: "oklch(0.52 0.15 255)",
+    files: tt("Mis documentos"),
+    color: PALETTES.folio.main,
   },
   {
     id: "guion",
-    name: "Guion",
+    name: "Lope",
     kind: tt("Escritura de guion"),
     description: tt("Guiones de cine, teatro y audio con formato profesional, tarjetas, informes y desglose de producción."),
     icon: Clapperboard,
     path: "/guion",
-    color: "oklch(0.55 0.17 15)",
+    files: tt("Mis guiones"),
+    color: PALETTES.guion.main,
   },
   {
     id: "mesa",
-    name: "Mesa",
+    name: "Mallo",
     kind: tt("Lienzo infinito"),
     description: tt("Reúne en un tablero los archivos de todas las apps de la suite."),
     icon: LayoutGrid,
-    color: "oklch(0.7 0.12 230)",
+    color: PALETTES.mesa.main,
   },
   {
     id: "hojas",
-    name: "Hojas",
+    name: "Cajal",
     kind: tt("Hojas de cálculo"),
     description: tt("Tablas, fórmulas y gráficos."),
     icon: Sheet,
-    color: "oklch(0.68 0.14 145)",
+    color: PALETTES.hojas.main,
   },
   {
     id: "diapositivas",
-    name: "Diapositivas",
+    name: "Clara",
     kind: tt("Presentaciones"),
     description: tt("Presentaciones con diseños y transiciones."),
     icon: Presentation,
-    color: "oklch(0.68 0.16 20)",
+    color: PALETTES.diapositivas.main,
   },
   {
     id: "foto",
-    name: "Foto",
+    name: "Goya",
     kind: tt("Edición de imagen"),
     description: tt("Retoque de fotos por capas, ajustes y filtros."),
     icon: Image,
-    color: "oklch(0.65 0.16 300)",
+    color: PALETTES.foto.main,
   },
 ];
 
 export const getApp = (id: SuiteAppId) => SUITE_APPS.find((a) => a.id === id)!;
+export const tonesOf = (id: SuiteAppId): Tones => PALETTES[id];
+/** Nombre de la suite. */
+export const SUITE_NAME = "Gremio";

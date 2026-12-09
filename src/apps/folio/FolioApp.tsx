@@ -87,6 +87,9 @@ async function flattenForExport(html: string, type: string): Promise<string> {
  * sustituye al cambiar de documento. Guarda en el almacén común de la suite (IndexedDB), solo
  * los documentos que cambian, con volcado al ocultar la página. Importar/exportar DOCX carga sus librerías solo cuando se usan.
  */
+/** Categoría de cada plantilla de serie, en la etiqueta de su tarjeta. */
+const FOLIO_TAGS: Record<string, string> = { propuesta: tt("Empresa"), carta: tt("Correspondencia"), acta: tt("Reuniones"), academico: tt("Académico"), combinar: tt("Combinación") };
+
 export default function FolioApp() {
   const [docs, setDocs] = useState<FolioDocument[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -499,7 +502,7 @@ export default function FolioApp() {
   return (
     <AppFrame app="folio" title={view === "editor" ? active?.title : tt("Documentos")} className={focus ? "is-focus" : undefined}>
       <Toaster position="bottom-center" richColors closeButton />
-      <input ref={importRef} type="file" accept=".docx,.odt,.md,.markdown,.txt,.html,.htm,.atelier" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void importFile(f); e.target.value = ""; }} />
+      <input ref={importRef} type="file" accept=".docx,.odt,.md,.markdown,.txt,.html,.htm,.gremio,.atelier" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void importFile(f); e.target.value = ""; }} />
       <input ref={imageRef} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) insertImage(f); e.target.value = ""; }} />
       {saveError && <div role="alert" className="folio-save-error no-print">{tt("Error al guardar:")} {saveError} {tt("· Exporta tu documento para conservar una copia.")}</div>}
 
@@ -523,9 +526,9 @@ export default function FolioApp() {
 
       {view === "library" ? (
         <Library
-          app="folio" heading={tt("Documentos")} newLabel={tt("Nuevo documento")} items={items}
-          templates={allTemplates.map((t) => ({ id: t.id, name: t.name, description: t.description, tag: t.user ? "Mía" : t.id }))}
-          accept=".docx,.odt,.md,.markdown,.txt,.html,.htm,.atelier" onImport={(f) => void importFile(f)}
+          app="folio" heading={tt("Mis documentos")} newLabel={tt("Nuevo documento")} items={items}
+          templates={allTemplates.map((t) => ({ id: t.id, name: t.name, description: t.description, tag: t.user ? tt("Mía") : FOLIO_TAGS[t.id] }))}
+          accept=".docx,.odt,.md,.markdown,.txt,.html,.htm,.gremio,.atelier" onImport={(f) => void importFile(f)}
           onOpen={(id) => { setActiveId(id); setView("editor"); }} onCreate={create} onDuplicate={duplicate} onRename={(id, title) => update(id, { title })} onDelete={remove}
         />
       ) : <>
@@ -764,10 +767,10 @@ function useFolioMenus(a: MenuArgs): MenuDef[] {
       { label: tt("Mis documentos…"), run: a.openLibrary },
       { label: tt("Colaborar…"), run: a.openCollab, disabled: !a.hasDoc },
       "-",
-      { label: tt("Abrir o importar (Atelier, Word, ODT, Markdown, texto, HTML)…"), run: a.importDoc },
+      { label: tt("Abrir o importar (Gremio, Word, ODT, Markdown, texto, HTML)…"), run: a.importDoc },
       { label: tt("Guardar ahora"), sc: `${mod}S`, run: a.saveNow },
       { sub: tt("Exportar"), items: [
-        { label: tt("Documento de Atelier (.atelier)"), run: () => a.exportFile("atelier"), disabled: !a.hasDoc },
+        { label: tt("Documento de Gremio (.gremio)"), run: () => a.exportFile("atelier"), disabled: !a.hasDoc },
         { label: tt("PDF (.pdf)"), run: () => a.exportFile("pdf"), disabled: !a.hasDoc },
         { label: tt("Word (.docx)"), run: () => a.exportFile("docx"), disabled: !a.hasDoc },
         { label: tt("OpenDocument (.odt)"), run: () => a.exportFile("odt"), disabled: !a.hasDoc },

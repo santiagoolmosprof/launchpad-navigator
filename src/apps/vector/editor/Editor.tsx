@@ -1,9 +1,10 @@
 import { getApp } from "@/suite/apps";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as A from "./actions";
 import { ControlBar, MenuBar, StatusBar, type FileCmds } from "./Bars";
 import { Canvas } from "./Canvas";
 import { Dialogs } from "./Dialogs";
+import { LibraryView } from "./LibraryView";
 import { autosave, download, exportPDF, exportSVGString, importSVG, loadAutosave, safeName, validateDoc } from "./io";
 import { uid, walk } from "./ops";
 import { exportAtelier, openRecent, openWithPicker, saveDoc, touchRecent, vectorFromAtelier } from "./files";
@@ -29,6 +30,7 @@ export default function Editor() {
   const imgRef = useRef<HTMLInputElement>(null);
   const ui = useEd((s) => s.ui);
   const toast = useEd((s) => s.toast);
+  const [library, setLibrary] = useState(false);
 
   // Carga inicial: archivo enviado desde otra app (bandeja), `?doc=` del menú principal,
   // o el autoguardado (o el ejemplo).
@@ -82,7 +84,7 @@ export default function Editor() {
     save: () => void saveDoc(),
     saveAs: () => void saveDoc(true),
     exportAtelier,
-    recent: () => ed().setUI({ dialog: "recent" }),
+    recent: () => setLibrary(true),
     exportDlg: () => ed().setUI({ dialog: "export" }),
     exportSvgQuick: async () => { const d = ed().doc; const ab = d.artboards.find((a) => a.id === d.activeArtboard)!; download(new Blob([await exportSVGString(d, ab)], { type: "image/svg+xml" }), `${safeName(d.name)}-${safeName(ab.name)}.svg`); },
     exportPdf: async () => {
@@ -242,6 +244,21 @@ export default function Editor() {
     } catch (err) { ed().notify((err as Error).message || tt("No se pudo abrir el archivo."), "error"); }
   };
 
+  /** Abre un archivo elegido por el usuario: .gremio/.atelier, .json de Gaudí, SVG, PDF o AI. */
+  const openAny = async (file: File) => {
+    if (isAtelierName(file.name)) {
+      try {
+        const af = await readAtelierFile(file);
+        if (af.kind !== "vector") { await putInbox(af); window.location.assign(`/${af.kind}?inbox`); return; }
+        ed().loadDoc(vectorFromAtelier(af)); setTimeout(A.fitArtboard, 30); ed().notify(tt("Abierto «{0}».", af.title));
+      } catch (err) { ed().notify((err as Error).message || tt("No se pudo abrir el archivo."), "error"); }
+      return;
+    }
+    if (/\.(svg|pdf|ai)$/i.test(file.name) || file.type === "image/svg+xml" || file.type === "application/pdf") return void openFile(file);
+    try { ed().loadDoc(validateDoc(JSON.parse(await readText(file)))); setTimeout(A.fitArtboard, 30); ed().notify(tt("Abierto «{0}».", file.name)); }
+    catch (err) { ed().notify((err as Error).message || tt("No se pudo abrir el archivo."), "error"); }
+  };
+
   return (
     <div className={`vs-app ${tablet ? "is-tablet" : ""}`} style={{ "--app-color": getApp("vector").color } as React.CSSProperties}>
       {tablet ? (
@@ -258,24 +275,11 @@ export default function Editor() {
           <StatusBar />
         </>
       )}
+      {library && <LibraryView onClose={() => setLibrary(false)} onImport={(file) => void openAny(file)} />}
       <Dialogs />
       {toast && <div role="status" className={`vs-toast ${toast.kind === "error" ? "is-error" : ""}`}>{toast.msg}</div>}
 
-      <input ref={openRef} type="file" accept=".atelier,.json,application/json,.svg,image/svg+xml,.pdf,application/pdf,.ai" hidden onChange={async (e) => {
-        const file = e.target.files?.[0]; e.target.value = "";
-        if (!file) return;
-        if (isAtelierName(file.name)) {
-          try {
-            const af = await readAtelierFile(file);
-            if (af.kind !== "vector") { await putInbox(af); window.location.assign(`/${af.kind}?inbox`); return; }
-            ed().loadDoc(vectorFromAtelier(af)); setTimeout(A.fitArtboard, 30); ed().notify(tt("Abierto «{0}».", af.title));
-          } catch (err) { ed().notify((err as Error).message || tt("No se pudo abrir el archivo."), "error"); }
-          return;
-        }
-        if (/\.(svg|pdf|ai)$/i.test(file.name) || file.type === "image/svg+xml" || file.type === "application/pdf") return void openFile(file);
-        try { ed().loadDoc(validateDoc(JSON.parse(await readText(file)))); setTimeout(A.fitArtboard, 30); ed().notify(tt("Abierto «{0}».", file.name)); }
-        catch (err) { ed().notify((err as Error).message || tt("No se pudo abrir el archivo."), "error"); }
-      }} />
+      <input ref={openRef} type="file" accept=".gremio,.atelier,.json,application/json,.svg,image/svg+xml,.pdf,application/pdf,.ai" hidden onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) void openAny(file); }} />
       <input ref={svgRef} type="file" accept=".svg,image/svg+xml" hidden onChange={async (e) => {
         const file = e.target.files?.[0]; e.target.value = "";
         if (!file) return;

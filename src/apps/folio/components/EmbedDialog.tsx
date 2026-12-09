@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { buildSnapshot, embeddableEntries, embedParts, type EmbedKind, type EmbedPart } from "@/suite/embeds";
 import type { SuiteEntry } from "@/suite/storage/registry";
+import { getApp } from "@/suite/apps";
 
 import { tt } from "@/suite/i18n";
 /** Elegir un dibujo de Vector o un guion (o una escena) para incrustarlo en el documento. */
@@ -40,9 +41,9 @@ export function EmbedDialog({ editor, onClose }: { editor: Editor; onClose: () =
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="st-dialog max-w-2xl">
         <DialogTitle>{tt("Incrustar desde la suite")}</DialogTitle>
-        <DialogDescription>{tt("Un dibujo de Vector o un guion de Guion. La copia del documento se actualiza sola cuando se guarda el original, y puedes fijarla.")}</DialogDescription>
+        <DialogDescription>{tt("Un dibujo de Gaudí o un guion de Lope. La copia del documento se actualiza sola cuando se guarda el original, y puedes fijarla.")}</DialogDescription>
         {entries == null ? <p className="st-muted text-xs">{tt("Cargando…")}</p> : !entries.length ? (
-          <p className="st-muted text-xs">{tt("Aún no hay dibujos ni guiones guardados en este navegador. Crea uno en Vector o en Guion y vuelve aquí.")}</p>
+          <p className="st-muted text-xs">{tt("Aún no hay dibujos ni guiones guardados en este navegador. Crea uno en Gaudí o en Lope y vuelve aquí.")}</p>
         ) : (
           <div className="folio-embed-pick">
             <ul className="folio-embed-list" aria-label={tt("Documentos")}>
@@ -50,7 +51,7 @@ export function EmbedDialog({ editor, onClose }: { editor: Editor; onClose: () =
                 <li key={`${e.kind}:${e.id}`}>
                   <button type="button" className={picked?.id === e.id && picked.kind === e.kind ? "is-on" : ""} onClick={() => setPicked(e)}>
                     <span className="folio-embed-thumb">{e.thumb ? <img src={e.thumb} alt="" /> : e.kind === "vector" ? <PenTool /> : <Clapperboard />}</span>
-                    <span className="min-w-0"><strong className="block truncate">{e.title || tt("Sin título")}</strong><span className="st-muted text-[11px]">{e.kind === "vector" ? tt("Vector") : tt("Guion")}{e.meta ? ` · ${e.meta}` : ""}</span></span>
+                    <span className="min-w-0"><strong className="block truncate">{e.title || tt("Sin título")}</strong><span className="st-muted text-[11px]">{getApp(e.kind).name}{e.meta ? ` · ${e.meta}` : ""}</span></span>
                   </button>
                 </li>
               ))}

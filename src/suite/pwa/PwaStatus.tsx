@@ -17,11 +17,11 @@ export function PwaStatus() {
           {needRefresh ? (
             <>
               <Download className="size-4 shrink-0" aria-hidden />
-              <span>{tt("Hay una versión nueva de Atelier.")}</span>
+              <span>{tt("Hay una versión nueva de Gremio.")}</span>
               <button type="button" className="pwa-btn" onClick={applyUpdate}>{tt("Actualizar")}</button>
             </>
           ) : (
-            <span>{tt("Atelier está lista para usarse sin conexión.")}</span>
+            <span>{tt("Gremio está lista para usarse sin conexión.")}</span>
           )}
           <button type="button" className="pwa-x" aria-label={tt("Cerrar")} onClick={dismissPwa}><X className="size-3.5" /></button>
         </div>

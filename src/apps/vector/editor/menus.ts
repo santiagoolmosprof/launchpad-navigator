@@ -41,7 +41,7 @@ export function buildMenus(f: FileCmds, { ui, sel, past, fut, clip, iso }: MenuS
       items: [
         { label: tt("Nuevo…"), sc: `Alt+${mod}N`, run: f.newDoc },
         { label: tt("Abrir (.json, .svg, .pdf, .ai)…"), sc: `${mod}O`, run: f.open },
-        { label: tt("Documentos recientes…"), run: f.recent },
+        { label: tt("Mis proyectos…"), run: f.recent },
         { label: tt("Cargar póster de ejemplo"), run: f.loadSample },
         "-",
         { label: tt("Importar SVG…"), sc: `Shift+${mod}I`, run: f.importSvg },
@@ -51,7 +51,7 @@ export function buildMenus(f: FileCmds, { ui, sel, past, fut, clip, iso }: MenuS
         { label: tt("Guardar como…"), sc: `Shift+${mod}S`, run: f.saveAs },
         { label: tt("Exportar…"), sc: `Alt+${mod}E`, run: f.exportDlg },
         { label: tt("Exportar SVG rápido"), run: f.exportSvgQuick },
-        { label: tt("Exportar documento de Atelier (.atelier)"), run: f.exportAtelier },
+        { label: tt("Exportar documento de Gremio (.gremio)"), run: f.exportAtelier },
         { label: tt("Exportar PDF (todas las mesas)"), run: f.exportPdf },
       ],
     },
