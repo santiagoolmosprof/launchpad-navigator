@@ -11,7 +11,7 @@ import type { BlockType, ScreenplayDocument, ScriptBlock } from "../lib/types";
 import { cleanCharacterName, parseHeading, uid } from "../lib/utils";
 import { Comments, mergeAnchors } from "@/suite/review/comments";
 import { SpellCheck } from "@/suite/spell/extension";
-import { blocksToContent, paginationKey, readBlocks, scriptExtensions, Pagination, type PaginationOptions } from "./schema";
+import { blocksToContent, setFormatSource, paginationKey, readBlocks, scriptExtensions, Pagination, type PaginationOptions } from "./schema";
 import Collaboration from "@tiptap/extension-collaboration";
 import CollaborationCaret from "@tiptap/extension-collaboration-caret";
 import { UndoRedo } from "@tiptap/extensions";
@@ -117,7 +117,9 @@ export function ScriptEditor({ doc, zoom, sceneNumbers, onEditor, onPages, onCom
     changed: revisionChangedIds(doc),
     showSceneNumbers: sceneNumbers,
     showPages: true,
+    format: doc.format,
   }), [doc, sceneNumbers]);
+  setFormatSource(() => docRef.current.format);
 
   const push = (e: Editor) => {
     clearTimeout(timer.current);

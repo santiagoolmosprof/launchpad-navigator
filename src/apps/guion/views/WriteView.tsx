@@ -101,6 +101,7 @@ function Navigator({ scenes, current, onPick }: { scenes: Scene[]; current: stri
 }
 
 function ScenePane({ scene }: { scene: Scene | null }) {
+  const format = useDoc().format;
   if (!scene) return <div className="gs-pane st-muted text-xs">Coloca el cursor dentro de una escena para ver y editar su sinopsis, acto y color.</div>;
   const h = scene.heading;
   return (
@@ -108,7 +109,7 @@ function ScenePane({ scene }: { scene: Scene | null }) {
       <div>
         <div className="st-section-title">Escena {scene.number}</div>
         <div className="mt-1 font-semibold" style={{ fontFamily: "var(--font-script)" }}>{h.text}</div>
-        <div className="st-muted mt-1 text-xs">Página {scene.pageLabel} · {scene.duration} · {scene.intExt} · {scene.dayNight}</div>
+        <div className="st-muted mt-1 text-xs">Página {scene.pageLabel} · {scene.duration}{format !== "comic" && format !== "theatre" && ` · ${scene.intExt} · ${scene.dayNight}`}</div>
       </div>
       <label className="gs-field">Sinopsis<textarea className="st-input" rows={4} value={h.synopsis ?? ""} placeholder="De qué trata la escena" onChange={(e) => patchBlock(h.id, { synopsis: e.target.value })} /></label>
       <label className="gs-field">Acto

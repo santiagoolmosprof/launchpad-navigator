@@ -49,7 +49,7 @@ export function guionFromAtelier(f: AtelierFile): ScreenplayDocument {
   const base = blankDocument(f.title);
   const storyboards: ScreenplayDocument["storyboards"] = {};
   if (isObj(p.storyboards)) for (const [k, s] of Object.entries(p.storyboards)) if (isObj(s)) storyboards[k] = { shotId: str(s.shotId), caption: str(s.caption), image: safeImage(s.image) };
-  const format = ["film", "theatre", "audio", "multicam"].includes(String(p.format)) ? (p.format as ScreenplayDocument["format"]) : "film";
+  const format = ["film", "theatre", "audio", "multicam", "comic"].includes(String(p.format)) ? (p.format as ScreenplayDocument["format"]) : "film";
   return {
     ...base,
     ...(p as Partial<ScreenplayDocument>),

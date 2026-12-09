@@ -1,4 +1,5 @@
-import type { BlockType, ScreenplayDocument, ScriptBlock } from './types';
+import type { BlockType, ScreenplayDocument, ScriptBlock, ScriptFormat } from './types';
+import { elementBox, isHidden } from './formats';
 
 export interface PageLine {
   blockId: string;
@@ -18,20 +19,22 @@ export interface PageLine {
 export interface ScriptPage { label: string; lines: PageLine[]; changed: boolean }
 
 /** Medidas de página: líneas por página y diálogo a doble espacio (formato multicámara). */
-export interface Layout { lines: number; double: boolean }
+export interface Layout { lines: number; double: boolean; format?: ScriptFormat }
 export const PAGE_LINES = 55;
 export const LETTER: Layout = { lines: PAGE_LINES, double: false };
 export const A4_LINES = 59;
 export function layoutOf(doc: Pick<ScreenplayDocument, 'paper' | 'format'>): Layout {
-  return { lines: doc.paper === 'a4' ? A4_LINES : PAGE_LINES, double: doc.format === 'multicam' };
+  return { lines: doc.paper === 'a4' ? A4_LINES : PAGE_LINES, double: doc.format === 'multicam', format: doc.format };
 }
 
 const hidden = new Set<BlockType>(['section', 'synopsis', 'note']);
-const spaced = new Set<BlockType>(['sceneHeading', 'action', 'character', 'transition', 'shot', 'sound', 'music']);
+const spaced = new Set<BlockType>(['sceneHeading', 'action', 'character', 'transition', 'shot', 'sound', 'music', 'panel', 'caption', 'sfx', 'section']);
 const SPEECH = new Set<BlockType>(['parenthetical', 'dialogue']);
 
 /** Ancho de línea (en caracteres de Courier 12 pt) de cada elemento. El editor usa los mismos anchos en ch. */
-export function blockWidth(type: BlockType, dual = false): number {
+export function blockWidth(type: BlockType, dual = false, format?: ScriptFormat): number {
+  const box = dual ? undefined : elementBox(format, type);
+  if (box) return box.width;
   if (dual) return type === 'dialogue' ? 27 : type === 'parenthetical' ? 20 : type === 'character' ? 20 : 27;
   return type === 'dialogue' ? 35 : type === 'parenthetical' ? 25 : type === 'character' ? 38 : type === 'transition' ? 20 : 60;
 }
@@ -43,8 +46,8 @@ export const DUAL_INDENT: Record<'l' | 'r', Partial<Record<BlockType, number>>> 
 };
 
 /** Líneas de un bloque con la posición (en el texto) donde empieza cada una. */
-export function wrapBlockOffsets(block: Pick<ScriptBlock, 'type' | 'text'>, dual = false): { text: string; start: number }[] {
-  const width = blockWidth(block.type, dual);
+export function wrapBlockOffsets(block: Pick<ScriptBlock, 'type' | 'text'>, dual = false, format?: ScriptFormat): { text: string; start: number }[] {
+  const width = blockWidth(block.type, dual, format);
   const result: { text: string; start: number }[] = [];
   let base = 0;
   for (const paragraph of block.text.split('\n')) {
@@ -65,8 +68,8 @@ export function wrapBlockOffsets(block: Pick<ScriptBlock, 'type' | 'text'>, dual
   return result;
 }
 
-export function wrapBlock(block: Pick<ScriptBlock, 'type' | 'text'>, dual = false): string[] {
-  return wrapBlockOffsets(block, dual).map(l => l.text);
+export function wrapBlock(block: Pick<ScriptBlock, 'type' | 'text'>, dual = false, format?: ScriptFormat): string[] {
+  return wrapBlockOffsets(block, dual, format).map(l => l.text);
 }
 
 /** Final (exclusivo) de la intervención que empieza en el personaje `i`. */
@@ -100,6 +103,8 @@ function suffix(index: number): string {
 // Pure fixed-width pagination: the underlying blocks are never split or mutated.
 export function paginateBlocks(blocks: ScriptBlock[], layout: Layout = LETTER): ScriptPage[] {
   const MAX = layout.lines;
+  const fmt = layout.format;
+  const hiddenHere = (t: BlockType) => isHidden(fmt, t);
   const pages: ScriptPage[] = [{ label: '1', lines: [], changed: false }];
   let page = pages[0]!;
   let character = '';
@@ -111,7 +116,7 @@ export function paginateBlocks(blocks: ScriptBlock[], layout: Layout = LETTER): 
     page.lines.push({ blockId: block.id, type: block.type, text, first, ...(continuation ? { continuation: true } : {}), ...(at ?? { line: -1 }), ...(col ? { col } : {}) });
   };
   for (let index = 0; index < blocks.length; index += 1) {
-    const block = blocks[index]; if (!block || hidden.has(block.type)) continue;
+    const block = blocks[index]; if (!block || hiddenHere(block.type)) continue;
     if (col && !SPEECH.has(block.type)) col = null;
 
     // Columna derecha de un diálogo simultáneo: se coloca junto a la izquierda, en las mismas filas.
@@ -121,7 +126,7 @@ export function paginateBlocks(blocks: ScriptBlock[], layout: Layout = LETTER): 
       const rights: PageLine[] = [];
       for (let k = index; k < end; k += 1) {
         const b = blocks[k]!;
-        if (hidden.has(b.type)) continue;
+        if (hiddenHere(b.type)) continue;
         wrapBlockOffsets(b, true).forEach((w, i) => {
           rights.push({ blockId: b.id, type: b.type, text: w.text, first: i === 0, line: i, start: w.start, col: 'r' });
           if (layout.double && b.type === 'dialogue') rights.push({ blockId: b.id, type: b.type, text: '', first: false, line: -1, col: 'r' });
@@ -155,7 +160,7 @@ export function paginateBlocks(blocks: ScriptBlock[], layout: Layout = LETTER): 
       if (next?.type === 'character' && next.dual) { col = 'l'; leftChar = block.id; }
     }
     const dual = col === 'l';
-    const wrapped = wrapBlockOffsets(block, dual);
+    const wrapped = wrapBlockOffsets(block, dual, fmt);
     const lines = wrapped.map(l => l.text);
     const double = layout.double && block.type === 'dialogue';
     const rowsOf = (n: number) => (double ? n * 2 : n);
@@ -163,8 +168,8 @@ export function paginateBlocks(blocks: ScriptBlock[], layout: Layout = LETTER): 
     const spacing = spaced.has(block.type) && page.lines.length > 0 ? 1 : 0;
     // Keep scene headings and character / parenthetical cues with their following text.
     let reserve = 0;
-    if (block.type === 'sceneHeading') reserve = 2;
-    if (block.type === 'character') reserve = following?.type === 'parenthetical' ? wrapBlock(following, dual).length + 1 : 1;
+    if (block.type === 'sceneHeading' || block.type === 'section' || block.type === 'panel') reserve = 2;
+    if (block.type === 'character') reserve = following?.type === 'parenthetical' ? wrapBlock(following, dual, fmt).length + 1 : 1;
     if (block.type === 'parenthetical') reserve = 1;
     // El diálogo puede partirse con (MORE) si caben al menos dos líneas; el resto de elementos necesita cuatro.
     const minLines = block.type === 'dialogue' ? rowsOf(Math.min(lines.length, lines.length > 2 ? 3 : 2)) : Math.min(lines.length, 4);

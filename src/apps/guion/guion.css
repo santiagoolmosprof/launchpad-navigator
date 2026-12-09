@@ -189,3 +189,65 @@ html[data-theme="dark"] .gs-diff .removed { background: oklch(0.42 0.08 25); }
 .gs-focus .gs-editor > .gs-el { transition: opacity 0.25s; }
 .gs-focus .gs-editor > .gs-el:not(.has-focus) { opacity: 0.32; }
 .gs-focus .gs-editor > .gs-el.gs-sceneHeading:not(.has-focus) { opacity: 0.55; }
+
+/* Teatro: acto y escena centrados, personaje centrado, parlamento a todo el ancho y acotaciones en cursiva y sangradas. */
+.format-theatre .gs-section:not(.gs-margin) { text-align: center; text-transform: uppercase; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; margin-top: var(--line); }
+.format-theatre .gs-sceneHeading { text-align: center; }
+.format-theatre .gs-action { --ind: 15ch; margin-left: 15ch; width: 45ch; font-style: italic; }
+.format-theatre .gs-character { --ind: 0ch; margin-left: 0; width: 60ch; text-align: center; }
+.format-theatre .gs-parenthetical { --ind: 8ch; margin-left: 8ch; width: 44ch; font-style: italic; }
+.format-theatre .gs-dialogue { --ind: 0ch; margin-left: 0; width: 60ch; }
+
+/* Cómic: páginas y viñetas numeradas; globos, cartelas y onomatopeyas con su número en el margen. */
+.gs-panel, .gs-caption, .gs-sfx { margin-top: var(--line); }
+.format-comic .gs-sceneHeading { text-decoration: underline; text-underline-offset: 3px; }
+.gs-panel { text-transform: uppercase; font-weight: 700; }
+.format-comic .gs-character { --ind: 10ch; margin-left: 10ch; width: 50ch; }
+.format-comic .gs-parenthetical, .format-comic .gs-dialogue { --ind: 10ch; margin-left: 10ch; width: 50ch; }
+.gs-caption { --ind: 10ch; margin-left: 10ch; width: 50ch; }
+.gs-sfx { --ind: 10ch; margin-left: 10ch; width: 50ch; text-transform: uppercase; font-weight: 700; }
+.format-comic .gs-el[data-margin]::before { content: attr(data-margin); position: absolute; right: calc(100% + 10px); top: 0; font-family: var(--app-sans); font-size: 9.5px; letter-spacing: 0.04em; color: var(--muted-foreground); white-space: nowrap; line-height: var(--line); text-transform: none; font-weight: 500; font-style: normal; text-decoration: none; }
+.format-comic .gs-sceneHeading[data-margin]::before, .format-comic .gs-panel[data-margin]::before { color: var(--brand); }
+.format-comic .gs-editor .gs-el.is-empty[data-margin]::before { content: attr(data-placeholder); right: auto; font-family: var(--font-script); font-size: 16px; letter-spacing: 0; color: oklch(0.7 0.01 260); }
+
+/* Beat board */
+.gs-beats-scroll { overflow: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-deep); max-height: calc(100vh - 230px); }
+.gs-beats { position: relative; user-select: none; }
+.gs-beat-part { position: absolute; top: 0; bottom: 0; border-right: 1px dashed var(--border); }
+.gs-beat-part:last-of-type { border-right: 0; }
+.gs-beat-part span { position: sticky; top: 0; display: block; padding: 8px 12px; font-size: 10.5px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted-foreground); }
+.gs-beats-empty { position: absolute; left: 0; right: 0; top: 45%; text-align: center; font-size: 13px; color: var(--muted-foreground); pointer-events: none; }
+.gs-beat { position: absolute; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-top: 4px solid var(--card-color); border-radius: 8px; box-shadow: 0 1px 3px oklch(0 0 0 / 0.08); font-size: 12px; }
+.gs-beat.is-dragging { box-shadow: 0 10px 28px oklch(0 0 0 / 0.18); z-index: 5; opacity: 0.95; }
+.gs-beat header { display: flex; align-items: center; gap: 6px; padding: 6px 8px 2px; cursor: grab; touch-action: none; }
+.gs-beat header input { flex: 1; min-width: 0; border: 0; background: transparent; font: inherit; font-weight: 600; color: var(--foreground); outline: none; }
+.gs-beat-dot { width: 12px; height: 12px; border-radius: 50%; border: 0; flex: none; cursor: pointer; }
+.gs-beat textarea { border: 0; background: transparent; resize: vertical; font: inherit; color: var(--muted-foreground); padding: 2px 8px; outline: none; line-height: 1.45; user-select: text; }
+.gs-beat footer { display: flex; align-items: center; gap: 2px; padding: 2px 4px 4px 8px; border-top: 1px solid var(--border); }
+.gs-beat footer select { flex: 1; min-width: 0; border: 0; background: transparent; font-size: 11px; color: var(--muted-foreground); outline: none; }
+
+/* Línea de tiempo */
+.gs-tl { display: flex; border: 1px solid var(--border); border-radius: 10px; background: var(--card); overflow: hidden; --row: 30px; }
+.gs-tl-labels { flex: none; width: 190px; border-right: 1px solid var(--border); background: var(--panel-deep); }
+.gs-tl-h, .gs-tl-label { height: var(--row); display: flex; align-items: center; gap: 6px; padding: 0 8px; border-bottom: 1px solid var(--border); font-size: 11.5px; }
+.gs-tl-h { font-size: 10.5px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted-foreground); }
+.gs-tl-label input[type="color"] { width: 16px; height: 16px; padding: 0; border: 0; background: none; flex: none; cursor: pointer; }
+.gs-tl-label input:not([type]) { flex: 1; min-width: 0; border: 0; background: transparent; font: inherit; font-weight: 600; color: var(--foreground); outline: none; }
+.gs-tl-label.is-cast { color: var(--muted-foreground); text-transform: uppercase; font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; line-height: var(--row); }
+.gs-tl-label.is-hint { color: var(--muted-foreground); font-style: italic; }
+.gs-tl-scroll { flex: 1; overflow-x: auto; }
+.gs-tl-grid { position: relative; }
+.gs-tl-row { position: relative; height: var(--row); border-bottom: 1px solid var(--border); }
+.gs-tl-row > * { position: absolute; top: 0; height: 100%; }
+.gs-tl-act { display: flex; align-items: center; padding: 0 6px; font-size: 10.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted-foreground); border-right: 1px solid var(--border-strong); overflow: hidden; white-space: nowrap; }
+.gs-tl-scene { border: 0; border-right: 1px solid var(--border); border-top: 3px solid var(--card-color); background: transparent; font-family: var(--app-mono, ui-monospace, monospace); font-size: 10.5px; color: var(--foreground); cursor: pointer; overflow: hidden; }
+.gs-tl-scene:hover { background: var(--brand-soft); }
+.gs-tl-time { border: 0; border-right: 1px solid var(--border); background: transparent; font-size: 10px; text-align: center; color: var(--foreground); outline: none; padding: 0 2px; }
+.gs-tl-time:focus { background: var(--brand-soft); }
+.gs-tl-cell { border: 0; border-right: 1px solid var(--border); background: transparent; cursor: pointer; padding: 0; }
+.gs-tl-cell:hover { background: color-mix(in oklab, var(--plot) 18%, transparent); }
+.gs-tl-cell.is-on { background: var(--plot); }
+.gs-tl-row.is-cast { height: var(--row); }
+.gs-tl-dot { display: flex; align-items: center; justify-content: center; }
+.gs-tl-dot::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--muted-foreground); opacity: 0.7; }
+.gs-beat-grip { width: 14px; height: 14px; flex: none; color: var(--muted-foreground); margin-left: -4px; }

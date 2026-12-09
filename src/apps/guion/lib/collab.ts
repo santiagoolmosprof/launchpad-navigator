@@ -21,7 +21,7 @@ export const useGuionCollab = create<{ session: CollabSession | null; ready: boo
 const KEYS = [
   "title", "author", "format", "paper", "ideas", "characters", "locations", "revisions", "activeRevisionId",
   "pagesLocked", "sceneNumbersLocked", "lockedPageBaseline", "lockedSceneBaseline", "comments", "breakdown",
-  "shots", "storyboards", "days", "avRows",
+  "shots", "storyboards", "days", "avRows", "beats", "plotlines",
 ] as const;
 type Extras = Omit<ScriptBlock, "id" | "type" | "text" | "dual">;
 type Shared = Pick<ScreenplayDocument, (typeof KEYS)[number]> & { blockExtras: Record<string, Extras> };

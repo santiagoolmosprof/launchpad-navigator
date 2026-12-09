@@ -125,6 +125,8 @@ export function blankDocument(title = "Guion sin título", format: ScreenplayDoc
   const now = new Date().toISOString();
   const first: ScriptBlock[] = format === "theatre"
     ? [{ id: uid("b"), type: "section", text: "ACTO I" }, { id: uid("b"), type: "sceneHeading", text: "ESCENA 1" }, { id: uid("b"), type: "action", text: "" }]
+    : format === "comic"
+    ? [{ id: uid("b"), type: "sceneHeading", text: "PÁGINA 1" }, { id: uid("b"), type: "panel", text: "VIÑETA 1" }, { id: uid("b"), type: "action", text: "" }]
     : [{ id: uid("b"), type: "sceneHeading", text: "INT. " }, { id: uid("b"), type: "action", text: "" }];
   return {
     id: uid("guion"), createdAt: now, updatedAt: now, version: 1, title, author: "", format,
@@ -156,6 +158,7 @@ export async function createDoc(kind?: string) {
   const doc = kind === "sample" ? { ...createSampleDocument(), id: uid("guion") }
     : kind === "theatre" ? blankDocument("Obra sin título", "theatre")
     : kind === "audio" ? blankDocument("Pieza de audio sin título", "audio")
+    : kind === "comic" ? blankDocument("Cómic sin título", "comic")
     : kind === "tv-hour" ? tvDocument("hour")
     : kind === "multicam" ? tvDocument("multicam")
     : blankDocument();
@@ -244,6 +247,9 @@ export const SCRIPT_ELEMENTS: { type: BlockType; label: string; key?: string }[]
   { type: "lyrics", label: "Letra de canción" },
   { type: "sound", label: "Sonido" },
   { type: "music", label: "Música" },
+  { type: "panel", label: "Viñeta" },
+  { type: "caption", label: "Cartela" },
+  { type: "sfx", label: "Onomatopeya" },
   { type: "section", label: "Acto / sección", key: "8" },
   { type: "synopsis", label: "Sinopsis" },
   { type: "note", label: "Nota", key: "9" },

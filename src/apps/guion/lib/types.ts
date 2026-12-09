@@ -1,6 +1,6 @@
 import type { DocComment } from "@/suite/review/comments";
 
-export type ScriptFormat = "film" | "theatre" | "audio" | "multicam";
+export type ScriptFormat = "film" | "theatre" | "audio" | "multicam" | "comic";
 export type PaperSize = "letter" | "a4";
 
 export type BlockType =
@@ -18,7 +18,11 @@ export type BlockType =
   | "note"
   | "pageBreak"
   | "sound"
-  | "music";
+  | "music"
+  /** Cómic: viñeta, cartela (texto de narrador) y onomatopeya. */
+  | "panel"
+  | "caption"
+  | "sfx";
 
 export interface ScriptBlock {
   id: string;
@@ -28,6 +32,10 @@ export interface ScriptBlock {
   synopsis?: string;
   color?: string;
   omitted?: boolean;
+  /** Tramas a las que pertenece la escena (solo en encabezados; línea de tiempo). */
+  threads?: string[];
+  /** Momento de la historia en que ocurre la escena («Día 3», «1987»…), para la cronología. */
+  storyTime?: string;
   /** Personaje que habla a la vez que el anterior (diálogo simultáneo, columna derecha). */
   dual?: boolean;
   changed?: boolean;
@@ -40,6 +48,24 @@ export interface IdeaCard {
   synopsis: string;
   color: string;
   act: string;
+}
+
+/** Tarjeta del beat board: libre en el lienzo, opcionalmente ligada a una escena. */
+export interface Beat {
+  id: string;
+  title: string;
+  text: string;
+  color: string;
+  x: number;
+  y: number;
+  sceneId?: string;
+}
+
+/** Trama o línea argumental (trama A, B, C…) de la línea de tiempo. */
+export interface Plotline {
+  id: string;
+  name: string;
+  color: string;
 }
 
 export interface Profile {
@@ -168,6 +194,10 @@ export interface ScreenplayDocument {
   avRows: AVRow[];
   dailyGoal: number;
   activity: ActivityDay[];
+  /** Beat board: tarjetas libres sobre un lienzo. */
+  beats?: Beat[];
+  /** Tramas de la línea de tiempo. */
+  plotlines?: Plotline[];
   /** Guion compartido para escribir a la vez (sala de colaboración). */
   collab?: { room: string; server?: string; host?: boolean };
 }

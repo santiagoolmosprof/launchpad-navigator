@@ -8,7 +8,8 @@ import { Library } from "@/suite/shell/Library";
 import { mod, type MenuDef } from "@/suite/shell/menu";
 import { themeMenu, useTheme } from "@/suite/theme";
 import { DictionaryDialog, useSpellMenuItems } from "@/suite/spell/SpellMenu";
-import { KEY_ELEMENTS, setElement, toggleDual } from "./editor/schema";
+import { setElement, toggleDual } from "./editor/schema";
+import { availableIn, keyElements, renumberComic } from "./lib/formats";
 import { FindReplace, type FindScope } from "@/suite/shell/FindReplace";
 import { exportFDX, exportFountain, exportScreenplayPDF, importScript } from "./lib/io";
 import { addImportedDoc, blankDocument, createDoc, createSnapshot, deleteDoc, duplicateDoc, elementLabel, flush, loadLibrary, openDoc, patchDoc, recordActivity, renameDoc, SCRIPT_ELEMENTS, useGuion, useScenes } from "./lib/store";
@@ -22,6 +23,7 @@ import { useCollabSession } from "@/suite/collab/useCollab";
 import { CollabBadge, CollabDialog } from "@/suite/collab/CollabDialog";
 import { startGuionCollab } from "./lib/collab";
 import { BoardView, OutlineView, ProfilesView, StatsView } from "./views/PlanViews";
+import { BeatBoardView, TimelineView } from "./views/StoryViews";
 import { AVView, BreakdownView, DoodView, ReportsView, ScheduleView, ShotsView, StoryboardView } from "./views/ProduceViews";
 import { addGuionComment, jumpToBlock, WriteView, type WriteUI } from "./views/WriteView";
 import "./guion.css";
@@ -29,7 +31,7 @@ import "./guion.css";
 type Mode = "write" | "plan" | "produce";
 const SUBVIEWS: Record<Mode, { id: string; label: string }[]> = {
   write: [{ id: "script", label: "Guion" }, { id: "av", label: "Dos columnas (AV)" }],
-  plan: [{ id: "board", label: "Tarjetas" }, { id: "outline", label: "Escaleta" }, { id: "characters", label: "Personajes" }, { id: "locations", label: "Localizaciones" }, { id: "stats", label: "Estadísticas" }],
+  plan: [{ id: "board", label: "Tarjetas" }, { id: "beats", label: "Beat board" }, { id: "timeline", label: "Línea de tiempo" }, { id: "outline", label: "Escaleta" }, { id: "characters", label: "Personajes" }, { id: "locations", label: "Localizaciones" }, { id: "stats", label: "Estadísticas" }],
   produce: [{ id: "breakdown", label: "Desglose" }, { id: "shots", label: "Planos" }, { id: "storyboard", label: "Storyboard" }, { id: "schedule", label: "Plan de rodaje" }, { id: "dood", label: "DOOD" }, { id: "reports", label: "Informes" }],
 };
 const TEMPLATES = [
@@ -38,6 +40,7 @@ const TEMPLATES = [
   { id: "multicam", name: "Comedia multicámara", description: "Sitcom en dos actos: diálogo a doble espacio y acción en mayúsculas.", tag: "TV" },
   { id: "theatre", name: "Obra de teatro", description: "Actos y escenas con acotaciones y diálogo.", tag: "Teatro" },
   { id: "audio", name: "Audio o pódcast", description: "Elementos de sonido y música para ficción sonora.", tag: "Audio" },
+  { id: "comic", name: "Cómic o novela gráfica", description: "Páginas y viñetas numeradas solas, globos, cartelas y onomatopeyas.", tag: "Cómic" },
   { id: "sample", name: "Ejemplo: La última luz", description: "Un guion completo con tarjetas, planos y plan de rodaje para explorar.", tag: "Ejemplo" },
 ];
 
@@ -248,10 +251,10 @@ export default function GuionApp() {
             </ToolGroup>
             <ToolGroup>
               <select className="st-select w-36" aria-label="Elemento" title="Elemento del párrafo (Tab cambia, Intro pasa al siguiente)" value={currentEl} onChange={(e) => setEl(e.target.value as BlockType)}>
-                {SCRIPT_ELEMENTS.map((x) => <option key={x.type} value={x.type}>{x.label}</option>)}
+                {SCRIPT_ELEMENTS.filter((x) => availableIn(doc?.format, x.type)).map((x) => <option key={x.type} value={x.type}>{x.label}</option>)}
               </select>
-              {(["sceneHeading", "action", "character", "parenthetical", "dialogue", "transition"] as BlockType[]).map((t) => (
-                <ToolButton key={t} active={currentEl === t} title={`${elementLabel(t)} (${mod}Alt+${KEY_ELEMENTS.indexOf(t) + 1})`} onMouseDown={(e) => e.preventDefault()} onClick={() => setEl(t)}>{elementLabel(t)}</ToolButton>
+              {keyElements(doc?.format).slice(0, 6).map((t) => (
+                <ToolButton key={t} active={currentEl === t} title={`${elementLabel(t)} (${mod}Alt+${keyElements(doc?.format).indexOf(t) + 1})`} onMouseDown={(e) => e.preventDefault()} onClick={() => setEl(t)}>{elementLabel(t)}</ToolButton>
               ))}
             </ToolGroup>
             <span className="flex-1" />
@@ -265,6 +268,8 @@ export default function GuionApp() {
         {find && ui.mode === "write" && sub === "script" && <FindReplace editor={editor} onClose={() => { setFind(false); editor?.commands.focus(); }} scopes={findScopes(editor)} />}
         {ui.mode === "write" && sub === "av" && <AVView />}
         {ui.mode === "plan" && sub === "board" && <BoardView onOpenScene={openScene} />}
+        {ui.mode === "plan" && sub === "beats" && <BeatBoardView onOpenScene={openScene} />}
+        {ui.mode === "plan" && sub === "timeline" && <TimelineView onOpenScene={openScene} />}
         {ui.mode === "plan" && sub === "outline" && <OutlineView onOpenScene={openScene} />}
         {ui.mode === "plan" && sub === "characters" && <ProfilesView kind="characters" />}
         {ui.mode === "plan" && sub === "locations" && <ProfilesView kind="locations" />}
@@ -369,12 +374,12 @@ function useMenus(a: MenuArgs): MenuDef[] {
       { label: "Renombrar personaje…", run: () => a.go("plan", "characters") },
     ] },
     { title: "Elemento", items: [
-      ...SCRIPT_ELEMENTS.map((e) => ({ label: e.label, checked: a.currentEl === e.type, sc: e.key ? `${mod}Alt+${KEY_ELEMENTS.indexOf(e.type) + 1}` : undefined, run: () => { a.go("write", "script"); setTimeout(() => a.setEl(e.type)); }, disabled: !a.editor })),
+      ...SCRIPT_ELEMENTS.filter((e) => availableIn(d?.format, e.type)).map((e) => ({ label: e.label, checked: a.currentEl === e.type, sc: keyElements(d?.format).includes(e.type) ? `${mod}Alt+${keyElements(d?.format).indexOf(e.type) + 1}` : undefined, run: () => { a.go("write", "script"); setTimeout(() => a.setEl(e.type)); }, disabled: !a.editor })),
       "-",
       { label: "Diálogo simultáneo", sc: `${mod}Shift+D`, run: a.dual, disabled: !a.editor },
     ] },
     { title: "Formato", items: [
-      ...([["film", "Cine (estándar)"], ["multicam", "Comedia multicámara"], ["theatre", "Teatro"], ["audio", "Audio o pódcast"]] as const).map(([f, label]) => ({ label, checked: d?.format === f, run: () => patchDoc({ format: f }), disabled: !d })),
+      ...([["film", "Cine (estándar)"], ["multicam", "Comedia multicámara"], ["theatre", "Teatro"], ["audio", "Audio o pódcast"], ["comic", "Cómic"]] as const).map(([f, label]) => ({ label, checked: d?.format === f, run: () => d && patchDoc({ format: f, ...(f === "comic" ? { blocks: renumberComic(d.blocks) } : {}) }), disabled: !d })),
       "-",
       { label: "Papel carta (EE. UU.)", checked: (d?.paper ?? "letter") === "letter", run: () => patchDoc({ paper: "letter" }), disabled: !d },
       { label: "Papel A4", checked: d?.paper === "a4", run: () => patchDoc({ paper: "a4" }), disabled: !d },

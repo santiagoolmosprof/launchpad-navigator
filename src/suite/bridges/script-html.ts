@@ -8,7 +8,7 @@
  */
 export type ScriptElementType =
   | "sceneHeading" | "action" | "character" | "parenthetical" | "dialogue" | "transition" | "shot"
-  | "centered" | "lyrics" | "section" | "synopsis" | "note" | "pageBreak" | "sound" | "music";
+  | "centered" | "lyrics" | "section" | "synopsis" | "note" | "pageBreak" | "sound" | "music" | "panel" | "caption" | "sfx";
 
 export type ScriptLike = { type: ScriptElementType | string; text: string };
 
@@ -26,9 +26,12 @@ export const SCRIPT_LAYOUT: Record<string, ScriptLayout> = {
   lyrics: { left: 1.5, right: 1.5, italic: true },
   sound: { left: 0.5, right: 0, upper: true, before: 1 },
   music: { left: 0.5, right: 0, italic: true, before: 1 },
+  panel: { left: 0.5, right: 0, upper: true, bold: true, before: 1 },
+  caption: { left: 1.5, right: 0, before: 1 },
+  sfx: { left: 1.5, right: 0, upper: true, bold: true, before: 1 },
 };
 
-export const SCRIPT_TYPES = new Set<string>(["sceneHeading", "action", "character", "parenthetical", "dialogue", "transition", "shot", "centered", "lyrics", "section", "synopsis", "note", "pageBreak", "sound", "music"]);
+export const SCRIPT_TYPES = new Set<string>(["sceneHeading", "action", "character", "parenthetical", "dialogue", "transition", "shot", "centered", "lyrics", "section", "synopsis", "note", "pageBreak", "sound", "music", "panel", "caption", "sfx"]);
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const lines = (s: string) => esc(s).replace(/\n/g, "<br>");

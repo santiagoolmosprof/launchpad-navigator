@@ -1,5 +1,6 @@
 import { DUAL_INDENT, layoutOf, paginateDocument, revisionChangedIds, sceneNumberMap, type PageLine } from "./paginate";
 import { blankDocument } from "./store";
+import { comicNumbering, elementBox } from "./formats";
 import type { BlockType, ScreenplayDocument, ScriptBlock } from "./types";
 import { downloadText, uid } from "./utils";
 
@@ -43,9 +44,30 @@ export async function exportScreenplayPDF(doc: ScreenplayDocument, { changedOnly
     pdf.text(`${rev && !isFirstRound ? `Revisión ${rev.name} (${revDate}) · ` : ""}${new Date().toLocaleDateString("es-ES")}`, 1.5 * IN, H - 1 * IN);
   }
 
+  const comic = doc.format === "comic" ? comicNumbering(doc.blocks) : null;
   const draw = (l: PageLine, y: number) => {
     if (!l.text) return;
     const b = byId.get(l.blockId);
+    const box = l.col ? undefined : elementBox(doc.format, l.type);
+    if (box) {
+      // Teatro y cómic: medidas propias del formato.
+      const text = box.upper ? l.text.toUpperCase() : l.text;
+      pdf.setFont("courier", box.bold && box.italic ? "bolditalic" : box.bold ? "bold" : box.italic ? "italic" : "normal");
+      const left = 1.5 * IN + box.indent * 7.2;
+      const x = box.align === "center" ? left + (box.width * 7.2) / 2 : box.align === "right" ? left + box.width * 7.2 : left;
+      pdf.text(text, x, y, box.align ? { align: box.align } : undefined);
+      if (box.underline) { const w = pdf.getTextWidth(text); const x0 = box.align === "center" ? x - w / 2 : x; pdf.line(x0, y + 2, x0 + w, y + 2); }
+      pdf.setFont("helvetica", "normal"); pdf.setFontSize(7);
+      if (comic && l.first) {
+        const n = comic.balloons.get(l.blockId);
+        const panels = comic.panels.get(l.blockId);
+        const tag = n !== undefined ? (l.type === "caption" ? `${n} · CARTELA` : l.type === "sfx" ? `${n} · SFX` : String(n)) : panels !== undefined ? `${panels} ${panels === 1 ? "viñeta" : "viñetas"}` : "";
+        if (tag) pdf.text(tag, left - 6, y - 1, { align: "right" });
+      }
+      pdf.setFont("courier", "normal"); pdf.setFontSize(12);
+      if (b && !isFirstRound && changed.has(b.id) && l.first) pdf.text("*", RIGHT + 0.45 * IN, y);
+      return;
+    }
     const upper = UPPER.has(l.type) || (multicam && l.type === "action");
     const text = upper ? l.text.toUpperCase() : l.text;
     pdf.setFont("courier", l.type === "sceneHeading" ? "bold" : l.type === "lyrics" || l.type === "sound" || l.type === "music" ? "italic" : "normal");
@@ -64,7 +86,7 @@ export async function exportScreenplayPDF(doc: ScreenplayDocument, { changedOnly
       const n = scenes.get(l.blockId);
       if (n) { pdf.text(n, 1.4 * IN - pdf.getTextWidth(n) - 6, y); pdf.text(n, RIGHT + 0.1 * IN, y); }
     }
-    if (b && changed.has(b.id) && l.first) pdf.text("*", RIGHT + 0.45 * IN, y);
+    if (b && !isFirstRound && changed.has(b.id) && l.first) pdf.text("*", RIGHT + 0.45 * IN, y);
   };
 
   pages.forEach((page, pi) => {
@@ -175,7 +197,7 @@ export function parseFountain(src: string): { title: string; author: string; blo
 
 /* ---------- Final Draft (.fdx) ---------- */
 
-const FDX_TYPES: [BlockType, string][] = [["sceneHeading", "Scene Heading"], ["action", "Action"], ["character", "Character"], ["parenthetical", "Parenthetical"], ["dialogue", "Dialogue"], ["transition", "Transition"], ["shot", "Shot"], ["centered", "General"], ["lyrics", "Lyrics"], ["section", "New Act"], ["note", "General"], ["sound", "Action"], ["music", "Action"], ["synopsis", "General"]];
+const FDX_TYPES: [BlockType, string][] = [["sceneHeading", "Scene Heading"], ["action", "Action"], ["character", "Character"], ["parenthetical", "Parenthetical"], ["dialogue", "Dialogue"], ["transition", "Transition"], ["shot", "Shot"], ["centered", "General"], ["lyrics", "Lyrics"], ["section", "New Act"], ["note", "General"], ["sound", "Action"], ["music", "Action"], ["synopsis", "General"], ["panel", "Shot"], ["caption", "General"], ["sfx", "Action"]];
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 
@@ -214,7 +236,7 @@ export function exportFDX(doc: ScreenplayDocument) {
 export function parseFDX(xml: string): { title: string; author: string; blocks: ScriptBlock[] } {
   const dom = new DOMParser().parseFromString(xml, "application/xml");
   if (dom.querySelector("parsererror")) throw new Error("El archivo .fdx no es un XML válido.");
-  const rev = new Map<string, BlockType>(FDX_TYPES.filter(([t]) => !["note", "sound", "music", "synopsis", "centered"].includes(t)).map(([t, f]) => [f, t]));
+  const rev = new Map<string, BlockType>(FDX_TYPES.filter(([t]) => !["note", "sound", "music", "synopsis", "centered", "panel", "caption", "sfx"].includes(t)).map(([t, f]) => [f, t]));
   rev.set("General", "action");
   const content = dom.querySelector("FinalDraft > Content");
   const read = (p: Element): ScriptBlock => {

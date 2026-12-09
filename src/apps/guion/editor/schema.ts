@@ -6,7 +6,8 @@ import type { Node as PMNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { DUAL_INDENT, lineBlockIds, speechEnd, speechRows, type ScriptPage } from "../lib/paginate";
-import type { BlockType, ScriptBlock } from "../lib/types";
+import type { BlockType, ScriptBlock, ScriptFormat } from "../lib/types";
+import { comicNumbering, isHidden, keyElements, nextOnEnter, tabNext } from "../lib/formats";
 import { uid } from "../lib/utils";
 
 /**
@@ -19,8 +20,13 @@ import { uid } from "../lib/utils";
 export const NEXT_ON_ENTER: Partial<Record<BlockType, BlockType>> = {
   sceneHeading: "action", action: "action", character: "dialogue", parenthetical: "dialogue", dialogue: "action",
   transition: "sceneHeading", shot: "action", centered: "action", lyrics: "lyrics", sound: "action", music: "action",
-  section: "sceneHeading", synopsis: "action", note: "action", pageBreak: "action",
+  section: "sceneHeading", synopsis: "action", note: "action", pageBreak: "action", panel: "action", caption: "action", sfx: "action",
 };
+
+/** Formato del guion abierto (el editor lo consulta al pulsar Intro, Tab o los atajos). */
+let formatSource: () => ScriptFormat | undefined = () => undefined;
+export function setFormatSource(fn: () => ScriptFormat | undefined) { formatSource = fn; }
+export const currentFormat = () => formatSource();
 const TAB_NEXT: Partial<Record<BlockType, BlockType>> = { action: "character", character: "action", dialogue: "parenthetical", parenthetical: "dialogue", sceneHeading: "action", transition: "action" };
 const TAB_PREV: Partial<Record<BlockType, BlockType>> = { action: "sceneHeading", character: "action", dialogue: "character", parenthetical: "dialogue", transition: "character", sceneHeading: "transition" };
 export const KEY_ELEMENTS: BlockType[] = ["sceneHeading", "action", "character", "parenthetical", "dialogue", "transition", "shot", "section", "note"];
@@ -28,6 +34,7 @@ export const KEY_ELEMENTS: BlockType[] = ["sceneHeading", "action", "character",
 export const PLACEHOLDERS: Partial<Record<BlockType, string>> = {
   sceneHeading: "INT. LUGAR - DÍA", action: "Describe lo que se ve y se oye…", character: "NOMBRE", parenthetical: "(acotación)",
   dialogue: "Diálogo…", transition: "CORTE A:", shot: "PLANO", centered: "Texto centrado", lyrics: "Letra de la canción", section: "ACTO", synopsis: "Sinopsis de la escena", note: "Nota", sound: "Sonido", music: "Música",
+  panel: "VIÑETA", caption: "Texto de la cartela", sfx: "¡BOOM!",
 };
 
 export const ScriptBlockNode = Node.create({
@@ -112,21 +119,21 @@ export const ScriptKeys = Extension.create({
           return true;
         }
         const atEnd = $from.parentOffset === node.content.size;
-        return splitTo(state, view.dispatch, atEnd ? NEXT_ON_ENTER[el] ?? "action" : el);
+        return splitTo(state, view.dispatch, atEnd ? nextOnEnter(formatSource(), el) ?? NEXT_ON_ENTER[el] ?? "action" : el);
       },
       "Shift-Enter": () => this.editor.commands.insertContent("\n"),
       Tab: () => {
         const { state, view } = this.editor;
         const el = state.selection.$from.parent.attrs.el as BlockType;
-        return setElement(state, view.dispatch, TAB_NEXT[el] ?? "action");
+        return setElement(state, view.dispatch, tabNext(formatSource(), el, false) ?? TAB_NEXT[el] ?? "action");
       },
       "Shift-Tab": () => {
         const { state, view } = this.editor;
         const el = state.selection.$from.parent.attrs.el as BlockType;
-        return setElement(state, view.dispatch, TAB_PREV[el] ?? "action");
+        return setElement(state, view.dispatch, tabNext(formatSource(), el, true) ?? TAB_PREV[el] ?? "action");
       },
     };
-    KEY_ELEMENTS.forEach((el, i) => { shortcuts[`Mod-Alt-${i + 1}`] = () => setElement(this.editor.state, this.editor.view.dispatch, el); });
+    KEY_ELEMENTS.forEach((_el, i) => { shortcuts[`Mod-Alt-${i + 1}`] = () => setElement(this.editor.state, this.editor.view.dispatch, keyElements(formatSource())[i] ?? "action"); });
     return shortcuts;
   },
 });
@@ -145,9 +152,27 @@ const housekeeping = new Plugin({
       const id = n.attrs.id as string | null;
       if (!id || seen.has(id)) { const nid = uid("b"); tr.setNodeMarkup(pos, undefined, { ...n.attrs, id: nid }); seen.add(nid); } else seen.add(id);
     });
+    const format = formatSource();
+    // Cómic: páginas y viñetas se numeran solas («PÁGINA 3», «VIÑETA 2»).
+    if (format === "comic") {
+      const list: { id: string; type: BlockType; text: string; pos: number }[] = [];
+      tr.doc.forEach((n, pos) => list.push({ id: `${pos}`, type: n.attrs.el as BlockType, text: n.textContent, pos }));
+      const { rename } = comicNumbering(list);
+      // De atrás adelante para que las posiciones sigan valiendo.
+      for (const b of [...list].reverse()) {
+        const want = rename.get(b.id);
+        if (want === undefined) continue;
+        const node = tr.doc.nodeAt(b.pos)!;
+        // Solo cambia el prefijo («PÁGINA 2»); lo escrito detrás se queda donde está.
+        const oldHead = /^\s*\S+\s*\d*/.exec(node.textContent)?.[0] ?? "";
+        const newHead = /^\S+ \d+/.exec(want)![0];
+        if (!node.textContent) tr.insertText(newHead, b.pos + 1);
+        else tr.insertText(newHead, b.pos + 1, b.pos + 1 + oldHead.length);
+      }
+    }
     const { $from } = state.selection;
     const cur = $from.depth ? $from.parent : null;
-    if (cur?.attrs.el === "action") {
+    if (cur?.attrs.el === "action" && format !== "comic" && format !== "theatre") {
       const t = cur.textContent;
       if (HEADING_RE.test(t)) tr.setNodeMarkup($from.before(), undefined, { ...cur.attrs, el: "sceneHeading", id: tr.doc.nodeAt($from.before())?.attrs.id ?? cur.attrs.id });
       else if (TRANSITION_RE.test(t)) tr.setNodeMarkup($from.before(), undefined, { ...cur.attrs, el: "transition", id: tr.doc.nodeAt($from.before())?.attrs.id ?? cur.attrs.id });
@@ -165,11 +190,13 @@ export type PaginationOptions = {
   /** Líneas por página (55 en Letter, 59 en A4) y diálogo a doble espacio (multicámara). */
   lines: number;
   double: boolean;
+  /** Formato del guion (teatro y cómic cambian la maquetación y la numeración). */
+  format?: ScriptFormat;
   /** Revisión en curso (a partir de la segunda): sus páginas cambiadas llevan su nombre. */
   revision?: { name: string; date: string } | null;
 };
 export const paginationKey = new PluginKey<{ deco: DecorationSet; pages: ScriptPage[] }>("guion-pagination");
-const HIDDEN = new Set<BlockType>(["section", "synopsis", "note", "pageBreak"]);
+const HIDDEN_ALWAYS = new Set<BlockType>(["synopsis", "note", "pageBreak"]);
 
 function el(tag: string, cls: string, text?: string) { const e = document.createElement(tag); e.className = cls; if (text) e.textContent = text; return e; }
 
@@ -189,6 +216,7 @@ function breakWidget(endFill: number, label: string | null, more: boolean, contd
 }
 
 function buildDecorations(doc: PMNode, opts: PaginationOptions) {
+  const HIDDEN = { has: (t: BlockType) => HIDDEN_ALWAYS.has(t) || isHidden(opts.format, t) };
   const blocks = readBlocks(doc);
   const pos = new Map(blocks.map((b) => [b.id, b]));
   const indexOf = new Map(blocks.map((b, i) => [b.id, i]));
@@ -214,6 +242,17 @@ function buildDecorations(doc: PMNode, opts: PaginationOptions) {
     if (lastR) dualStyle.set(lastR.id, `${dualStyle.get(lastR.id) ?? ""} margin-bottom: calc(${Math.max(0, L - R)} * var(--line));`);
   });
   const topIds = new Set<string>();
+  // Cómic: viñetas por página y número de bocadillo, en el margen.
+  const comic = opts.format === "comic" ? (() => {
+    const { panels, balloons } = comicNumbering(blocks);
+    const margin = new Map<string, string>();
+    panels.forEach((n, id) => margin.set(id, `${n} ${n === 1 ? "viñeta" : "viñetas"}`));
+    for (const b of blocks) {
+      const n = balloons.get(b.id);
+      if (n !== undefined) margin.set(b.id, b.type === "caption" ? `${n} · CARTELA` : b.type === "sfx" ? `${n} · SFX` : String(n));
+    }
+    return { margin };
+  })() : null;
   const revLabel = opts.revision ? `Rev. ${opts.revision.name} (${opts.revision.date})` : null;
   const pageRev = (p: ScriptPage) => (revLabel && p.lines.some((l) => lineBlockIds(l).some((id) => opts.changed.has(id))) ? revLabel : null);
   pages.forEach((page, i) => {
@@ -247,12 +286,13 @@ function buildDecorations(doc: PMNode, opts: PaginationOptions) {
     if (topIds.has(b.id) || b === blocks[0]) cls.push("gs-top");
     if (opts.changed.has(b.id)) cls.push("is-changed");
     if (HIDDEN.has(b.type)) cls.push("gs-margin");
+    const margin = comic?.margin.get(b.id);
     const dual = dualCls.get(b.id);
     if (dual) cls.push(dual);
     const style = dualStyle.get(b.id);
     const ind = dual ? DUAL_INDENT[dual.endsWith("l") ? "l" : "r"][b.type] : undefined;
-    if (cls.length || style) decos.push(Decoration.node(b.pos, b.pos + b.size, { class: cls.join(" "), ...(style || ind !== undefined ? { style: `${style ?? ""}${ind !== undefined ? ` --ind: ${ind}ch;` : ""}` } : {}) }));
-    if (b.type === "sceneHeading" && opts.showSceneNumbers) {
+    if (cls.length || style || margin) decos.push(Decoration.node(b.pos, b.pos + b.size, { class: cls.join(" "), ...(margin ? { "data-margin": margin } : {}), ...(style || ind !== undefined ? { style: `${style ?? ""}${ind !== undefined ? ` --ind: ${ind}ch;` : ""}` } : {}) }));
+    if (b.type === "sceneHeading" && opts.showSceneNumbers && opts.format !== "comic") {
       const n = opts.sceneNumbers.get(b.id);
       if (n) decos.push(Decoration.widget(b.pos + 1, () => { const s = el("span", "gs-scene-num"); s.contentEditable = "false"; s.dataset.n = n; return s; }, { side: -1, key: `sn-${b.id}-${n}`, ignoreSelection: true }));
     }
