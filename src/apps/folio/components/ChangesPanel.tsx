@@ -3,6 +3,7 @@ import type { Editor } from "@tiptap/react";
 import { Check, CheckCheck, X, XCircle } from "lucide-react";
 import { listChanges, type TrackedChange } from "../lib/track-changes";
 
+import { tt } from "@/suite/i18n";
 const when = (iso: string) => {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? "" : d.toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -24,35 +25,35 @@ export function ChangesPanel({ editor, enabled, onToggle, final, setFinal }: { e
       <div className="st-review-bar">
         <label className="folio-track-switch">
           <input type="checkbox" role="switch" checked={enabled} onChange={onToggle} />
-          <span>Control de cambios</span>
+          <span>{tt("Control de cambios")}</span>
         </label>
-        <label className="st-muted ml-auto flex items-center gap-1 text-xs" title="Muestra el texto como quedaría si se aceptan todos los cambios">
-          <input type="checkbox" checked={final} onChange={(e) => setFinal(e.target.checked)} /> Vista final
+        <label className="st-muted ml-auto flex items-center gap-1 text-xs" title={tt("Muestra el texto como quedaría si se aceptan todos los cambios")}>
+          <input type="checkbox" checked={final} onChange={(e) => setFinal(e.target.checked)} /> {tt("Vista final")}
         </label>
       </div>
       {changes.length > 0 && (
         <div className="folio-track-all">
-          <button type="button" className="st-tool" onClick={() => editor?.commands.acceptChange()}><CheckCheck /> Aceptar todos</button>
-          <button type="button" className="st-tool" onClick={() => editor?.commands.rejectChange()}><XCircle /> Rechazar todos</button>
+          <button type="button" className="st-tool" onClick={() => editor?.commands.acceptChange()}><CheckCheck /> {tt("Aceptar todos")}</button>
+          <button type="button" className="st-tool" onClick={() => editor?.commands.rejectChange()}><XCircle /> {tt("Rechazar todos")}</button>
         </div>
       )}
       <div className="st-review-list">
         {changes.map((c) => (
           <article key={c.id} className={`folio-change is-${c.kind}`} onClick={() => go(c)}>
             <header>
-              <span className="folio-change-kind">{c.kind === "insertion" ? "Inserción" : "Eliminación"}</span>
+              <span className="folio-change-kind">{c.kind === "insertion" ? tt("Inserción") : tt("Eliminación")}</span>
               <span className="st-muted">{c.author} · {when(c.date)}</span>
             </header>
             <p>{c.text.length > 160 ? `${c.text.slice(0, 160)}…` : c.text}</p>
             <div className="folio-change-actions">
-              <button type="button" className="st-tool" onClick={(e) => { e.stopPropagation(); editor?.commands.acceptChange(c.id); }}><Check /> Aceptar</button>
-              <button type="button" className="st-tool" onClick={(e) => { e.stopPropagation(); editor?.commands.rejectChange(c.id); }}><X /> Rechazar</button>
+              <button type="button" className="st-tool" onClick={(e) => { e.stopPropagation(); editor?.commands.acceptChange(c.id); }}><Check /> {tt("Aceptar")}</button>
+              <button type="button" className="st-tool" onClick={(e) => { e.stopPropagation(); editor?.commands.rejectChange(c.id); }}><X /> {tt("Rechazar")}</button>
             </div>
           </article>
         ))}
         {!changes.length && (
           <p className="st-muted st-review-empty">
-            {enabled ? "Lo que escribas o borres quedará marcado con tu nombre para revisarlo después." : "Activa el control de cambios para que las ediciones queden marcadas en lugar de aplicarse directamente (Ctrl+Mayús+E)."}
+            {enabled ? tt("Lo que escribas o borres quedará marcado con tu nombre para revisarlo después.") : tt("Activa el control de cambios para que las ediciones queden marcadas en lugar de aplicarse directamente (Ctrl+Mayús+E).")}
           </p>
         )}
       </div>

@@ -3,6 +3,7 @@ import DOMPurify from "dompurify";
 import { buildSnapshot, sourceEntry, type EmbedKind, type EmbedRef, type EmbedSnapshot } from "@/suite/embeds";
 import { onRegistryChange, openPath } from "@/suite/storage/registry";
 
+import { tt } from "@/suite/i18n";
 /**
  * Incrustación viva de otra app de la suite (dibujo de Vector o escena de Guion).
  * En el HTML es un `<figure data-suite-embed>` con la instantánea dentro; en el editor, una vista
@@ -108,8 +109,8 @@ export const SuiteEmbed = Node.create({
         b.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); run(); });
         return b;
       };
-      const open = button("Abrir", "Abrir el original en su app", () => window.open(openPath(node.attrs.kind, node.attrs.docId), "_blank"));
-      const refreshBtn = button("Actualizar", "Traer ahora la versión guardada del original", () => void refresh(true));
+      const open = button(tt("Abrir"), tt("Abrir el original en su app"), () => window.open(openPath(node.attrs.kind, node.attrs.docId), "_blank"));
+      const refreshBtn = button(tt("Actualizar"), tt("Traer ahora la versión guardada del original"), () => void refresh(true));
       const pin = button("", "", () => setAttrs({ live: !node.attrs.live }));
       bar.append(label, status, refreshBtn, pin, open);
       const body = document.createElement("div");
@@ -119,9 +120,9 @@ export const SuiteEmbed = Node.create({
       let shownHtml = "";
       const paint = () => {
         const a = node.attrs;
-        label.textContent = `${LABEL[a.kind as EmbedKind]} · ${a.title || "Sin título"}`;
-        pin.textContent = a.live ? "Fijar" : "Seguir cambios";
-        pin.title = a.live ? "Dejar de actualizar con los cambios del original" : "Volver a actualizar con los cambios del original";
+        label.textContent = `${LABEL[a.kind as EmbedKind]} · ${a.title || tt("Sin título")}`;
+        pin.textContent = a.live ? tt("Fijar") : tt("Seguir cambios");
+        pin.title = a.live ? tt("Dejar de actualizar con los cambios del original") : tt("Volver a actualizar con los cambios del original");
         dom.classList.toggle("is-pinned", !a.live);
         if (!status.dataset.missing) status.textContent = a.live ? `En vivo · ${when(a.updatedAt)}` : `Fijado · ${when(a.updatedAt)}`;
         if (a.html !== shownHtml) { shownHtml = a.html; body.innerHTML = cleanEmbedHtml(a.html); }
@@ -149,7 +150,7 @@ export const SuiteEmbed = Node.create({
           delete status.dataset.missing; dom.classList.remove("is-missing");
           if (!force && entry.updatedAt === node.attrs.updatedAt) { paint(); return; }
           const snap = await buildSnapshot(ref, entry.updatedAt);
-          if (!snap) { status.dataset.missing = "1"; status.textContent = ref.kind === "guion" ? "La escena ya no existe en el guion" : "La mesa ya no existe en el dibujo"; return; }
+          if (!snap) { status.dataset.missing = "1"; status.textContent = ref.kind === "guion" ? tt("La escena ya no existe en el guion") : tt("La mesa ya no existe en el dibujo"); return; }
           if (snap.html !== node.attrs.html || snap.title !== node.attrs.title || snap.updatedAt !== node.attrs.updatedAt) setAttrs({ ...snap });
         } catch { /* sin acceso al almacén: se queda la instantánea */ } finally { busy = false; }
       };

@@ -1,4 +1,5 @@
-/**
+
+import { tt } from "@/suite/i18n";/**
  * Citas y bibliografía. Cada documento guarda sus fuentes y un estilo (APA 7, Chicago autor-fecha,
  * MLA 9 o IEEE). Las citas del texto y la bibliografía se recalculan solas cuando cambian las fuentes,
  * el estilo o el orden de las citas (IEEE numera por orden de aparición).
@@ -32,8 +33,8 @@ export interface Source {
 /** Trozo de texto de una referencia (en cursiva o no). */
 export interface Seg { t: string; i?: boolean }
 
-export const STYLE_NAMES: Record<CiteStyle, string> = { apa: "APA 7.ª ed.", chicago: "Chicago (autor-fecha)", mla: "MLA 9.ª ed.", ieee: "IEEE (numérico)" };
-export const TYPE_NAMES: Record<SourceType, string> = { book: "Libro", article: "Artículo de revista", chapter: "Capítulo de libro", web: "Página web", thesis: "Tesis", report: "Informe" };
+export const STYLE_NAMES: Record<CiteStyle, string> = { apa: tt("APA 7.ª ed."), chicago: tt("Chicago (autor-fecha)"), mla: tt("MLA 9.ª ed."), ieee: tt("IEEE (numérico)") };
+export const TYPE_NAMES: Record<SourceType, string> = { book: tt("Libro"), article: tt("Artículo de revista"), chapter: tt("Capítulo de libro"), web: tt("Página web"), thesis: tt("Tesis"), report: tt("Informe") };
 export const BIB_TITLE: Record<CiteStyle, string> = { apa: "Referencias", chicago: "Bibliografía", mla: "Obras citadas", ieee: "Referencias" };
 
 const initials = (given: string) => given.split(/[\s-]+/).filter(Boolean).map((g) => `${g[0]!.toUpperCase()}.`).join(" ");

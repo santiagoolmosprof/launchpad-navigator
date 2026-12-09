@@ -4,10 +4,11 @@ import { selectionBounds } from "./ops";
 import { ed, useEd } from "./store";
 import { HexInput, Num } from "./ui";
 
+import { tt } from "@/suite/i18n";
 const Actions = ({ close, run, label, busy, disabled }: { close: () => void; run: () => void; label: string; busy?: boolean; disabled?: boolean }) => (
   <div className="flex justify-end gap-2 pt-1">
-    <button className="vs-btn" onClick={close}>Cancelar</button>
-    <button className="vs-btn is-primary" disabled={busy || disabled} onClick={run}>{busy ? "Procesando…" : label}</button>
+    <button className="vs-btn" onClick={close}>{tt("Cancelar")}</button>
+    <button className="vs-btn is-primary" disabled={busy || disabled} onClick={run}>{busy ? tt("Procesando…") : label}</button>
   </div>
 );
 
@@ -29,36 +30,36 @@ export function RepeatDlg({ close }: { close: () => void }) {
     repeatSel(mode === "radial" ? { mode, count, radius, rotate } : mode === "grid" ? { mode, rows, cols, gx, gy } : { mode, axis, gap });
     close();
   };
-  if (!sel.length) return <p className="text-[12px]">Selecciona primero los objetos que quieres repetir.</p>;
+  if (!sel.length) return <p className="text-[12px]">{tt("Selecciona primero los objetos que quieres repetir.")}</p>;
   return (
     <div className="space-y-3 text-[12px]">
       <div className="flex gap-1">
-        {([["radial", "Radial"], ["grid", "Cuadrícula"], ["mirror", "Espejo"]] as const).map(([m, l]) => <button key={m} className={`vs-seg ${mode === m ? "is-active" : ""}`} onClick={() => setMode(m)}>{l}</button>)}
+        {([["radial", tt("Radial")], ["grid", tt("Cuadrícula")], ["mirror", tt("Espejo")]] as const).map(([m, l]) => <button key={m} className={`vs-seg ${mode === m ? "is-active" : ""}`} onClick={() => setMode(m)}>{l}</button>)}
       </div>
       {mode === "radial" && (
         <div className="flex flex-wrap items-center gap-2">
-          <Num label="Copias" value={count} min={2} max={360} precision={0} width={110} onChange={(v) => setCount(Math.round(v))} />
-          <Num label="Radio" value={radius} min={0} width={120} suffix="pt" onChange={setRadius} />
-          <label className="flex items-center gap-1"><input type="checkbox" checked={rotate} onChange={(e) => setRotate(e.target.checked)} /> Girar las copias</label>
-          <p className="vs-muted w-full text-[11px]">Las copias giran alrededor de un punto situado a «Radio» por debajo del centro de la selección.</p>
+          <Num label={tt("Copias")} value={count} min={2} max={360} precision={0} width={110} onChange={(v) => setCount(Math.round(v))} />
+          <Num label={tt("Radio")} value={radius} min={0} width={120} suffix="pt" onChange={setRadius} />
+          <label className="flex items-center gap-1"><input type="checkbox" checked={rotate} onChange={(e) => setRotate(e.target.checked)} /> {tt("Girar las copias")}</label>
+          <p className="vs-muted w-full text-[11px]">{tt("Las copias giran alrededor de un punto situado a «Radio» por debajo del centro de la selección.")}</p>
         </div>
       )}
       {mode === "grid" && (
         <div className="grid grid-cols-2 gap-2">
-          <Num label="Filas" value={rows} min={1} max={100} precision={0} width={120} onChange={(v) => setRows(Math.round(v))} />
-          <Num label="Columnas" value={cols} min={1} max={100} precision={0} width={120} onChange={(v) => setCols(Math.round(v))} />
-          <Num label="Hueco X" value={gx} width={120} suffix="pt" onChange={setGx} />
-          <Num label="Hueco Y" value={gy} width={120} suffix="pt" onChange={setGy} />
+          <Num label={tt("Filas")} value={rows} min={1} max={100} precision={0} width={120} onChange={(v) => setRows(Math.round(v))} />
+          <Num label={tt("Columnas")} value={cols} min={1} max={100} precision={0} width={120} onChange={(v) => setCols(Math.round(v))} />
+          <Num label={tt("Hueco X")} value={gx} width={120} suffix="pt" onChange={setGx} />
+          <Num label={tt("Hueco Y")} value={gy} width={120} suffix="pt" onChange={setGy} />
         </div>
       )}
       {mode === "mirror" && (
         <div className="flex flex-wrap items-center gap-2">
-          <button className={`vs-seg ${axis === "v" ? "is-active" : ""}`} onClick={() => setAxis("v")}>Eje vertical (a la derecha)</button>
-          <button className={`vs-seg ${axis === "h" ? "is-active" : ""}`} onClick={() => setAxis("h")}>Eje horizontal (debajo)</button>
-          <Num label="Separación" value={gap} width={130} suffix="pt" onChange={setGap} />
+          <button className={`vs-seg ${axis === "v" ? "is-active" : ""}`} onClick={() => setAxis("v")}>{tt("Eje vertical (a la derecha)")}</button>
+          <button className={`vs-seg ${axis === "h" ? "is-active" : ""}`} onClick={() => setAxis("h")}>{tt("Eje horizontal (debajo)")}</button>
+          <Num label={tt("Separación")} value={gap} width={130} suffix="pt" onChange={setGap} />
         </div>
       )}
-      <Actions close={close} run={run} label="Repetir" />
+      <Actions close={close} run={run} label={tt("Repetir")} />
     </div>
   );
 }
@@ -68,10 +69,10 @@ export function BlendDlg({ close }: { close: () => void }) {
   const sel = useEd((s) => s.selection);
   return (
     <div className="space-y-3 text-[12px]">
-      <p className="vs-muted">Crea formas intermedias entre los dos objetos seleccionados, mezclando su forma, color, grosor de trazo y opacidad.</p>
-      {sel.length !== 2 && <p className="text-destructive">Selecciona exactamente dos formas o trazados.</p>}
-      <Num label="Pasos" value={steps} min={1} max={200} precision={0} width={120} onChange={(v) => setSteps(Math.round(v))} />
-      <Actions close={close} run={() => { blendSel(steps); close(); }} label="Fusionar" disabled={sel.length !== 2} />
+      <p className="vs-muted">{tt("Crea formas intermedias entre los dos objetos seleccionados, mezclando su forma, color, grosor de trazo y opacidad.")}</p>
+      {sel.length !== 2 && <p className="text-destructive">{tt("Selecciona exactamente dos formas o trazados.")}</p>}
+      <Num label={tt("Pasos")} value={steps} min={1} max={200} precision={0} width={120} onChange={(v) => setSteps(Math.round(v))} />
+      <Actions close={close} run={() => { blendSel(steps); close(); }} label={tt("Fusionar")} disabled={sel.length !== 2} />
     </div>
   );
 }
@@ -93,7 +94,7 @@ export function RecolorDlg({ close }: { close: () => void }) {
   const run = () => { recolor(Object.fromEntries(colors.map((c) => [c, target(c)]).filter(([a, b]) => a !== b))); close(); };
   return (
     <div className="space-y-3 text-[12px]">
-      <p className="vs-muted">{sel.length ? "Colores de la selección" : "Colores de todo el documento"} ({colors.length}). Cambia cualquiera y se sustituye en todos los objetos a la vez.</p>
+      <p className="vs-muted">{sel.length ? tt("Colores de la selección") : tt("Colores de todo el documento")} ({colors.length}{tt("). Cambia cualquiera y se sustituye en todos los objetos a la vez.")}</p>
       <div className="max-h-[40vh] space-y-1 overflow-auto pr-1">
         {colors.map((c) => (
           <div key={c} className="flex items-center gap-2">
@@ -104,15 +105,15 @@ export function RecolorDlg({ close }: { close: () => void }) {
           </div>
         ))}
       </div>
-      <Num label="Girar tono" value={hue} min={-180} max={180} suffix="°" width={140} onChange={setHue} />
+      <Num label={tt("Girar tono")} value={hue} min={-180} max={180} suffix="°" width={140} onChange={setHue} />
       <div className="flex flex-wrap gap-1">
-        <button className="vs-seg" onClick={() => quick((h, _s, l) => [h, 0, l])}>Escala de grises</button>
-        <button className="vs-seg" onClick={() => quick((h, s, l) => [h + 180, s, l])}>Complementarios</button>
-        <button className="vs-seg" onClick={() => quick((h, s, l) => [h, s, 1 - l])}>Invertir luz</button>
-        <button className="vs-seg" onClick={() => quick((h, s, l) => [h, Math.min(1, s * 1.3), l])}>Más saturado</button>
-        <button className="vs-seg" onClick={() => { setMap({}); setHue(0); }}>Restablecer</button>
+        <button className="vs-seg" onClick={() => quick((h, _s, l) => [h, 0, l])}>{tt("Escala de grises")}</button>
+        <button className="vs-seg" onClick={() => quick((h, s, l) => [h + 180, s, l])}>{tt("Complementarios")}</button>
+        <button className="vs-seg" onClick={() => quick((h, s, l) => [h, s, 1 - l])}>{tt("Invertir luz")}</button>
+        <button className="vs-seg" onClick={() => quick((h, s, l) => [h, Math.min(1, s * 1.3), l])}>{tt("Más saturado")}</button>
+        <button className="vs-seg" onClick={() => { setMap({}); setHue(0); }}>{tt("Restablecer")}</button>
       </div>
-      <Actions close={close} run={run} label="Aplicar" />
+      <Actions close={close} run={run} label={tt("Aplicar")} />
     </div>
   );
 }
@@ -132,21 +133,21 @@ export function TraceDlg({ close }: { close: () => void }) {
   };
   return (
     <div className="space-y-3 text-[12px]">
-      <p className="vs-muted">Convierte una imagen (foto, dibujo escaneado, logotipo) en trazados vectoriales de colores.</p>
-      {!isImg && <p className="text-destructive">Selecciona una imagen colocada (Archivo › Colocar imagen).</p>}
+      <p className="vs-muted">{tt("Convierte una imagen (foto, dibujo escaneado, logotipo) en trazados vectoriales de colores.")}</p>
+      {!isImg && <p className="text-destructive">{tt("Selecciona una imagen colocada (Archivo › Colocar imagen).")}</p>}
       <div className="flex flex-wrap gap-1">
-        <button className="vs-seg" onClick={() => { setColors(2); setDetail(6); setSmooth(0); }}>Blanco y negro</button>
-        <button className="vs-seg" onClick={() => { setColors(6); setDetail(5); setSmooth(2); }}>Logotipo</button>
-        <button className="vs-seg" onClick={() => { setColors(16); setDetail(8); setSmooth(1); }}>Ilustración</button>
-        <button className="vs-seg" onClick={() => { setColors(32); setDetail(10); setSmooth(0); setIgnoreWhite(false); }}>Foto (detallada)</button>
+        <button className="vs-seg" onClick={() => { setColors(2); setDetail(6); setSmooth(0); }}>{tt("Blanco y negro")}</button>
+        <button className="vs-seg" onClick={() => { setColors(6); setDetail(5); setSmooth(2); }}>{tt("Logotipo")}</button>
+        <button className="vs-seg" onClick={() => { setColors(16); setDetail(8); setSmooth(1); }}>{tt("Ilustración")}</button>
+        <button className="vs-seg" onClick={() => { setColors(32); setDetail(10); setSmooth(0); setIgnoreWhite(false); }}>{tt("Foto (detallada)")}</button>
       </div>
       <div className="grid grid-cols-2 gap-2">
-        <Num label="Colores" value={colors} min={2} max={32} precision={0} width={130} onChange={(v) => setColors(Math.round(v))} />
-        <Num label="Detalle" value={detail} min={0} max={10} precision={0} width={130} onChange={(v) => setDetail(Math.round(v))} />
-        <Num label="Suavizado" value={smooth} min={0} max={5} precision={0} width={130} onChange={(v) => setSmooth(Math.round(v))} />
-        <label className="flex items-center gap-1"><input type="checkbox" checked={ignoreWhite} onChange={(e) => setIgnoreWhite(e.target.checked)} /> Ignorar el blanco</label>
+        <Num label={tt("Colores")} value={colors} min={2} max={32} precision={0} width={130} onChange={(v) => setColors(Math.round(v))} />
+        <Num label={tt("Detalle")} value={detail} min={0} max={10} precision={0} width={130} onChange={(v) => setDetail(Math.round(v))} />
+        <Num label={tt("Suavizado")} value={smooth} min={0} max={5} precision={0} width={130} onChange={(v) => setSmooth(Math.round(v))} />
+        <label className="flex items-center gap-1"><input type="checkbox" checked={ignoreWhite} onChange={(e) => setIgnoreWhite(e.target.checked)} /> {tt("Ignorar el blanco")}</label>
       </div>
-      <Actions close={close} run={() => void run()} label="Vectorizar" busy={busy} disabled={!isImg} />
+      <Actions close={close} run={() => void run()} label={tt("Vectorizar")} busy={busy} disabled={!isImg} />
     </div>
   );
 }

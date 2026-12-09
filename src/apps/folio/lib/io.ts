@@ -37,6 +37,7 @@ import { DEFAULT_PAGE_SETTINGS, folioEntry, generateDocId, MARGIN_PX, type Folio
 import { splitChrome } from "./pagination";
 import { cleanStyles, resolveStyle, STYLE_LIST, type StyleDef } from "./styles";
 
+import { tt } from "@/suite/i18n";
 export interface ImportResult {
   title: string;
   content: string;
@@ -105,7 +106,7 @@ export async function importDocumentFile(file: File): Promise<ImportResult> {
     return { title, content: html || "<p></p>", warnings: [] };
   }
 
-  throw new Error("Formato no compatible. Usa archivos .docx, .txt o .html.");
+  throw new Error(tt("Formato no compatible. Usa archivos .docx, .txt o .html."));
 }
 
 export function triggerDownload(blob: Blob, filename: string) {
@@ -242,7 +243,7 @@ function extractInlineChildren(node: Node, style: RunStyle = {}): InlineRun[] {
     const m = /^data:image\/png;base64,(.*)$/.exec(el.getAttribute("src") ?? "");
     if (m) {
       const bin = atob(m[1]!); const data = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) data[i] = bin.charCodeAt(i);
-      out.push(new ImageRun({ type: "png", data, transformation: { width: Number(el.getAttribute("width")) || 40, height: Number(el.getAttribute("height")) || 16 }, altText: { title: "Ecuación", description: el.getAttribute("alt") ?? "", name: "Ecuación" } }));
+      out.push(new ImageRun({ type: "png", data, transformation: { width: Number(el.getAttribute("width")) || 40, height: Number(el.getAttribute("height")) || 16 }, altText: { title: tt("Ecuación"), description: el.getAttribute("alt") ?? "", name: "Ecuación" } }));
     }
     return out;
   }
@@ -402,7 +403,7 @@ export async function exportDocumentToDocx(doc: FolioDocument) {
         type = "png";
       }
       bitmap.close();
-      children.push(new Paragraph({children: [new ImageRun({type, data: imageData, transformation: {width, height}, altText: {title: el.getAttribute("alt") ?? "Imagen", description: el.getAttribute("alt") ?? "Imagen del documento", name: "Imagen"}})]}));
+      children.push(new Paragraph({children: [new ImageRun({type, data: imageData, transformation: {width, height}, altText: {title: el.getAttribute("alt") ?? tt("Imagen"), description: el.getAttribute("alt") ?? tt("Imagen del documento"), name: "Imagen"}})]}));
       return;
     }
     if (tag === "blockquote" && el.querySelector(":scope > p")) {
@@ -654,7 +655,7 @@ export function folioFromAtelier(f: AtelierFile): FolioDocument {
   const now = new Date().toISOString();
   if (f.kind === "folio") {
     const p = f.payload as { content?: unknown; pageSettings?: unknown; styles?: unknown; comments?: unknown; versions?: unknown };
-    if (typeof p.content !== "string") throw new Error("El documento de Folio está dañado.");
+    if (typeof p.content !== "string") throw new Error(tt("El documento de Folio está dañado."));
     const styles = cleanStyles(p.styles);
     const comments = cleanComments(p.comments);
     const versions = cleanFolioVersions(p.versions);
@@ -663,7 +664,7 @@ export function folioFromAtelier(f: AtelierFile): FolioDocument {
       ...(comments.length ? { comments } : {}),
       ...(versions.length ? { versions } : {}),
       ...((p as { trackChanges?: unknown }).trackChanges === true ? { trackChanges: true } : {}),
-      id: f.id, title: f.title || "Documento sin título",
+      id: f.id, title: f.title || tt("Documento sin título"),
       content: sanitizeDocumentHtml(p.content) || "<p></p>",
       pageSettings: validSettings(p.pageSettings) ? cleanSettings(p.pageSettings) : { ...DEFAULT_PAGE_SETTINGS },
       createdAt: f.createdAt, updatedAt: f.updatedAt,
@@ -671,14 +672,14 @@ export function folioFromAtelier(f: AtelierFile): FolioDocument {
   }
   if (f.kind === "guion") {
     const p = f.payload as { blocks?: unknown; author?: unknown };
-    if (!Array.isArray(p.blocks)) throw new Error("El guion está dañado.");
+    if (!Array.isArray(p.blocks)) throw new Error(tt("El guion está dañado."));
     const blocks = p.blocks.filter((b): b is ScriptLike => !!b && typeof b === "object" && typeof (b as ScriptLike).type === "string" && typeof (b as ScriptLike).text === "string");
     return {
-      id: newId("folio"), title: f.title || "Guion",
+      id: newId("folio"), title: f.title || tt("Guion"),
       content: sanitizeDocumentHtml(scriptToFolioHtml(f.title, typeof p.author === "string" ? p.author : "", blocks)),
       pageSettings: { size: "letter", orientation: "portrait", margins: "normal" },
       createdAt: now, updatedAt: now,
     };
   }
-  throw new Error("Este archivo es un dibujo de Vector: ábrelo en Vector.");
+  throw new Error(tt("Este archivo es un dibujo de Vector: ábrelo en Vector."));
 }

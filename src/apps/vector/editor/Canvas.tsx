@@ -15,6 +15,7 @@ import { ed, useEd } from "./store";
 import type { Artboard, Doc, Node, PathNode, Pt, Rect, Style } from "./types";
 import { isStyled } from "./types";
 
+import { tt } from "@/suite/i18n";
 type XY = { x: number; y: number };
 type Gesture =
   | { k: "pan"; sx: number; sy: number; px: number; py: number }
@@ -390,7 +391,7 @@ export function Canvas() {
         void scissorsClick(w);
         return;
       case "shapebuilder": {
-        if (!sb) { st.notify("Selecciona dos o más formas cerradas superpuestas.", "error"); return; }
+        if (!sb) { st.notify(tt("Selecciona dos o más formas cerradas superpuestas."), "error"); return; }
         const i = regionAt(sb.regions, w.x, w.y);
         if (i < 0) return;
         g.current = { k: "sb", picked: [i], remove: AL(e) };
@@ -418,7 +419,7 @@ export function Canvas() {
         // Herramienta Anchura: arrastra sobre un trazado para ensancharlo o estrecharlo en ese punto.
         const n = leaf ? find(doc, leaf)?.node : null;
         if (!n || n.type !== "path" || n.style.stroke.type === "none" || isEffectivelyLocked(doc, n.id)) {
-          if (n && n.type !== "path") st.notify("La herramienta Anchura funciona con trazados: convierte la forma en trazado (Objeto › Convertir forma en trazado).", "error");
+          if (n && n.type !== "path") st.notify(tt("La herramienta Anchura funciona con trazados: convierte la forma en trazado (Objeto › Convertir forma en trazado)."), "error");
           return;
         }
         st.select([n.id]);
@@ -441,12 +442,12 @@ export function Canvas() {
       case "eyedropper": {
         if (!leaf) return;
         const src = find(doc, leaf)?.node;
-        if (!src || !isStyled(src)) return st.notify("Ese objeto no tiene apariencia copiable.", "error");
+        if (!src || !isStyled(src)) return st.notify(tt("Ese objeto no tiene apariencia copiable."), "error");
         const s: Style = deepClone(src.style);
         const targets = st.selection;
         if (!targets.length) {
           useEd.setState({ defaultStyle: s });
-          st.notify("Apariencia copiada como estilo por defecto.");
+          st.notify(tt("Apariencia copiada como estilo por defecto."));
           return;
         }
         st.commit("Cuentagotas", (d) => {
@@ -718,7 +719,7 @@ export function Canvas() {
       if (t.max >= 2 && !t.moved && Date.now() - t.t < 350) {
         pinch.current = null;
         if (t.max === 2) ed().undo(); else ed().redo();
-        ed().notify(t.max === 2 ? "Deshacer" : "Rehacer");
+        ed().notify(t.max === 2 ? tt("Deshacer") : tt("Rehacer"));
         return;
       }
     }
@@ -964,8 +965,8 @@ export function Canvas() {
     >
       {iso && (
         <div className="vs-iso-bar absolute left-1/2 top-7 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full border border-border bg-[var(--panel)] px-3 py-1 text-[12px] shadow" onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
-          <span className="vs-muted">Aislado:</span><strong className="max-w-[220px] truncate">{iso.name}</strong>
-          <button className="vs-btn" onClick={() => exitIsolation()}>Salir</button>
+          <span className="vs-muted">{tt("Aislado:")}</span><strong className="max-w-[220px] truncate">{iso.name}</strong>
+          <button className="vs-btn" onClick={() => exitIsolation()}>{tt("Salir")}</button>
         </div>
       )}
       <svg className="absolute inset-0 h-full w-full select-none" style={{ "--outline-ink": "var(--foreground-art)" } as React.CSSProperties}>
@@ -1073,7 +1074,7 @@ export function Canvas() {
                   <>
                     <line x1={w / 2} x2={w / 2} y1={0} y2={-22} stroke={selColor} pointerEvents="none" />
                     <circle data-handle="rot" cx={w / 2} cy={-24} r={5} fill="var(--panel)" stroke={selColor} style={{ cursor: "grab" }}>
-                      <title>Rotar (Shift: pasos de 15°)</title>
+                      <title>{tt("Rotar (Shift: pasos de 15°)")}</title>
                     </circle>
                     {HANDLES.map((k) => (
                       <rect key={k} data-handle={k} x={pos[k].x - 4} y={pos[k].y - 4} width={8} height={8} fill="var(--panel)" stroke={selColor} style={{ cursor: `${cur[k]}-resize` }} />
@@ -1102,7 +1103,7 @@ export function Canvas() {
                       {showH && (pt.hix || pt.hiy) ? (<><line x1={a.x} y1={a.y} x2={hi.x} y2={hi.y} stroke={selColor} pointerEvents="none" /><circle data-anchor={`${node.id}:${si}:${pi}:in`} cx={hi.x} cy={hi.y} r={4} fill={selColor} style={{ cursor: "move" }} /></>) : null}
                       {showH && (pt.hox || pt.hoy) ? (<><line x1={a.x} y1={a.y} x2={ho.x} y2={ho.y} stroke={selColor} pointerEvents="none" /><circle data-anchor={`${node.id}:${si}:${pi}:out`} cx={ho.x} cy={ho.y} r={4} fill={selColor} style={{ cursor: "move" }} /></>) : null}
                       <rect data-anchor={`${node.id}:${si}:${pi}:pt`} x={a.x - 4} y={a.y - 4} width={8} height={8} fill={selA ? selColor : "var(--panel)"} stroke={selColor} style={{ cursor: "move" }}>
-                        <title>Nodo · Alt+clic: suave/esquina · Doble clic en el trazado: añadir nodo</title>
+                        <title>{tt("Nodo · Alt+clic: suave/esquina · Doble clic en el trazado: añadir nodo")}</title>
                       </rect>
                     </g>
                   );
@@ -1121,7 +1122,7 @@ export function Canvas() {
             if (fl.type === "free")
               return (
                 <g>
-                  {fl.points.map((q, i) => { const c = L(q.x, q.y); return <circle key={i} data-grad={`f${i}`} cx={c.x} cy={c.y} r={7} fill={q.color} stroke="var(--panel)" strokeWidth={2} style={{ cursor: "move" }}><title>Punto de color {i + 1}</title></circle>; })}
+                  {fl.points.map((q, i) => { const c = L(q.x, q.y); return <circle key={i} data-grad={`f${i}`} cx={c.x} cy={c.y} r={7} fill={q.color} stroke="var(--panel)" strokeWidth={2} style={{ cursor: "move" }}><title>{tt("Punto de color")} {i + 1}</title></circle>; })}
                 </g>
               );
             if (fl.type !== "linear" && fl.type !== "radial" && fl.type !== "conic") return null;
@@ -1134,8 +1135,8 @@ export function Canvas() {
               <g>
                 <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="var(--panel)" strokeWidth={3} />
                 <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={selColor} strokeWidth={1} />
-                <circle data-grad="a" cx={a.x} cy={a.y} r={6} fill={fl.stops[0]?.color} stroke="var(--panel)" strokeWidth={2} style={{ cursor: "move" }}><title>{fl.type === "linear" ? "Origen del degradado" : "Centro"}</title></circle>
-                <rect data-grad="b" x={b.x - 6} y={b.y - 6} width={12} height={12} fill={fl.stops.at(-1)?.color} stroke="var(--panel)" strokeWidth={2} style={{ cursor: "move" }}><title>{fl.type === "linear" ? "Final del degradado" : fl.type === "radial" ? "Radio" : "Ángulo"}</title></rect>
+                <circle data-grad="a" cx={a.x} cy={a.y} r={6} fill={fl.stops[0]?.color} stroke="var(--panel)" strokeWidth={2} style={{ cursor: "move" }}><title>{fl.type === "linear" ? tt("Origen del degradado") : tt("Centro")}</title></circle>
+                <rect data-grad="b" x={b.x - 6} y={b.y - 6} width={12} height={12} fill={fl.stops.at(-1)?.color} stroke="var(--panel)" strokeWidth={2} style={{ cursor: "move" }}><title>{fl.type === "linear" ? tt("Final del degradado") : fl.type === "radial" ? tt("Radio") : tt("Ángulo")}</title></rect>
               </g>
             );
           })()}
@@ -1181,7 +1182,7 @@ export function Canvas() {
       </svg>
       {editingText && <TextEditor id={editingText} />}
       {activeLayer?.locked && (tool !== "select" && tool !== "direct" && tool !== "hand" && tool !== "zoom") && (
-        <div className="vs-chip absolute bottom-3 left-1/2 -translate-x-1/2">La capa activa «{activeLayer.name}» está bloqueada</div>
+        <div className="vs-chip absolute bottom-3 left-1/2 -translate-x-1/2">{tt("La capa activa «")}{activeLayer.name}{tt("» está bloqueada")}</div>
       )}
     </div>
   );
@@ -1295,7 +1296,7 @@ function TextEditor({ id }: { id: string }) {
     <style>{`[data-node-id="${id}"]{visibility:hidden}`}</style>
     <textarea
       ref={ref}
-      aria-label="Editar texto"
+      aria-label={tt("Editar texto")}
       className="vs-text-editor absolute"
       value={n.text}
       spellCheck={false}

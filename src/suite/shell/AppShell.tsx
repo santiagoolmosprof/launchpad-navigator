@@ -8,6 +8,7 @@ import { getApp, type SuiteAppId } from "../apps";
 import { useAppTheme } from "../useAppTheme";
 import { isSub, type MenuDef, type MenuEntry, type MenuItem } from "./menu";
 
+import { tt } from "@/suite/i18n";
 /**
  * Estructura común de todas las apps de Atelier:
  *
@@ -56,9 +57,9 @@ export function MenuItems({ items }: { items: MenuItem[] }) {
 }
 
 export function SaveIndicator({ state, label, tip }: { state: SaveState; label?: string; tip?: string }) {
-  const text = label ?? (state === "saving" ? "Guardando…" : state === "saved" ? "Guardado" : state === "error" ? "Error al guardar" : "Sin guardar");
+  const text = label ?? (state === "saving" ? tt("Guardando…") : state === "saved" ? tt("Guardado") : state === "error" ? tt("Error al guardar") : tt("Sin guardar"));
   return (
-    <span className={`st-save is-${state}`} title={tip ?? "Se guarda automáticamente en este dispositivo"} role="status">
+    <span className={`st-save is-${state}`} title={tip ?? tt("Se guarda automáticamente en este dispositivo")} role="status">
       {state === "saving" ? <Loader2 size={12} className="animate-spin" /> : state === "saved" ? <Check size={12} /> : state === "error" ? <AlertCircle size={12} /> : <Cloud size={12} />}
       <span>{text}</span>
     </span>
@@ -89,14 +90,14 @@ export function AppHeader({ app, title, onTitle, titlePlaceholder = "Sin título
   const badge = <span className="st-badge" aria-hidden><Icon size={17} strokeWidth={1.9} /></span>;
   return (
     <header className="st-header no-print">
-      <Link to="/" className="st-launcher" title="Menú de Atelier" aria-label="Volver al menú de Atelier"><LayoutGrid size={16} /></Link>
-      {onAppClick ? <button type="button" className="st-badge-btn" onClick={onAppClick} title={`Mis archivos de ${def.name}`} aria-label={`Mis archivos de ${def.name}`}>{badge}</button> : badge}
+      <Link to="/" className="st-launcher" title={tt("Menú de Atelier")} aria-label={tt("Volver al menú de Atelier")}><LayoutGrid size={16} /></Link>
+      {onAppClick ? <button type="button" className="st-badge-btn" onClick={onAppClick} title={tt("Mis archivos de {0}", def.name)} aria-label={tt("Mis archivos de {0}", def.name)}>{badge}</button> : badge}
       <div className="st-header-main">
         <div className="st-title-row">
           <span className="st-app-name">{def.name}</span>
           {title !== undefined && <span className="st-title-sep">/</span>}
           {title !== undefined && (onTitle
-            ? <input className="st-title" aria-label="Nombre del archivo" value={title} placeholder={titlePlaceholder} size={Math.max(8, Math.min(48, (title || titlePlaceholder).length + 1))} onChange={(e) => onTitle(e.target.value)} />
+            ? <input className="st-title" aria-label={tt("Nombre del archivo")} value={title} placeholder={titlePlaceholder} size={Math.max(8, Math.min(48, (title || titlePlaceholder).length + 1))} onChange={(e) => onTitle(e.target.value)} />
             : <span className="st-title is-static">{title || titlePlaceholder}</span>)}
           {save && <SaveIndicator state={save} label={saveLabel} tip={saveTip} />}
         </div>
@@ -163,9 +164,9 @@ export function StatusBar({ children, right }: { children?: React.ReactNode; rig
 export function ZoomControl({ value, onChange, min = 50, max = 200, step = 10 }: { value: number; onChange: (v: number) => void; min?: number; max?: number; step?: number }) {
   return (
     <span className="st-zoom">
-      <button type="button" aria-label="Reducir zoom" onClick={() => onChange(Math.max(min, value - step))}>−</button>
-      <button type="button" className="st-zoom-val" title="Restablecer al 100 %" onClick={() => onChange(100)}>{value}%</button>
-      <button type="button" aria-label="Aumentar zoom" onClick={() => onChange(Math.min(max, value + step))}>+</button>
+      <button type="button" aria-label={tt("Reducir zoom")} onClick={() => onChange(Math.max(min, value - step))}>−</button>
+      <button type="button" className="st-zoom-val" title={tt("Restablecer al 100 %")} onClick={() => onChange(100)}>{value}%</button>
+      <button type="button" aria-label={tt("Aumentar zoom")} onClick={() => onChange(Math.min(max, value + step))}>+</button>
     </span>
   );
 }

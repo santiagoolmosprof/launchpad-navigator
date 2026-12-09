@@ -11,13 +11,14 @@ import { symbolContent } from "./symbols";
 import { isStyled } from "./types";
 import { profileOutline } from "./widthProfile";
 
+import { tt } from "@/suite/i18n";
 export let viewportEl: HTMLElement | null = null;
 export const setViewportEl = (el: HTMLElement | null) => (viewportEl = el);
 
 const sel = () => ed().selection;
 const need = (n = 1) => {
   if (sel().length < n) {
-    ed().notify(n === 1 ? "Selecciona al menos un objeto." : `Selecciona al menos ${n} objetos.`, "error");
+    ed().notify(n === 1 ? tt("Selecciona al menos un objeto.") : tt("Selecciona al menos {0} objetos.", n), "error");
     return false;
   }
   return true;
@@ -80,7 +81,7 @@ export function isoGroup(doc: Doc): GroupNode | null {
 }
 export function enterIsolation(id: string) {
   const n = find(ed().doc, id)?.node;
-  if (n?.type !== "group") return ed().notify("Selecciona un grupo para aislarlo.", "error");
+  if (n?.type !== "group") return ed().notify(tt("Selecciona un grupo para aislarlo."), "error");
   useEd.setState({ isolate: id, selection: [], anchorSel: [] });
 }
 export function isolateSel() {
@@ -104,12 +105,12 @@ export function makeOpacityMask() {
     if (g?.type === "group") { g.omask = true; g.name = "Máscara de opacidad"; }
   });
   if (id) ed().select([id]);
-  ed().notify("El objeto superior es ahora la máscara: lo claro deja ver, lo oscuro oculta. Doble clic para editarla.");
+  ed().notify(tt("El objeto superior es ahora la máscara: lo claro deja ver, lo oscuro oculta. Doble clic para editarla."));
 }
 export function releaseOpacityMask() {
   const { doc } = ed();
   const ids = sel().filter((id) => { const n = find(doc, id)?.node; return n?.type === "group" && n.omask; });
-  if (!ids.length) return ed().notify("Selecciona un grupo con máscara de opacidad.", "error");
+  if (!ids.length) return ed().notify(tt("Selecciona un grupo con máscara de opacidad."), "error");
   let out: string[] = [];
   ed().commit("Liberar máscara de opacidad", (d) => { for (const id of ids) out = out.concat(ungroup(d as Doc, id)); });
   ed().select(out);
@@ -119,7 +120,7 @@ export function releaseOpacityMask() {
 export function editMask(gid?: string) {
   const id = gid ?? sel()[0];
   const n = id ? find(ed().doc, id)?.node : null;
-  if (n?.type !== "group" || !(n.clip || n.omask) || n.children.length < 2) return ed().notify("Selecciona un grupo de recorte o con máscara de opacidad.", "error");
+  if (n?.type !== "group" || !(n.clip || n.omask) || n.children.length < 2) return ed().notify(tt("Selecciona un grupo de recorte o con máscara de opacidad."), "error");
   enterIsolation(n.id);
   ed().select([n.children[n.children.length - 1].id]);
 }
@@ -128,7 +129,7 @@ export function editMask(gid?: string) {
 export function cropImage() {
   const id = sel()[0];
   const f = id ? find(ed().doc, id) : null;
-  if (!f || f.node.type !== "image") return ed().notify("Selecciona una imagen.", "error");
+  if (!f || f.node.type !== "image") return ed().notify(tt("Selecciona una imagen."), "error");
   const parent = f.ancestors.at(-1);
   if (parent?.type === "group" && parent.clip) return editMask(parent.id);
   const img = f.node;
@@ -144,7 +145,7 @@ export function cropImage() {
   if (!gid) return;
   enterIsolation(gid);
   ed().select([rid]);
-  ed().notify("Ajusta el marco de recorte con sus tiradores. Esc o doble clic fuera para terminar.");
+  ed().notify(tt("Ajusta el marco de recorte con sus tiradores. Esc o doble clic fuera para terminar."));
 }
 
 /** Recorta los píxeles de una imagen dentro de un grupo de recorte rectangular (sin girar) y quita el grupo. */
@@ -154,19 +155,19 @@ export async function applyCrop() {
   const cands = [sel()[0], ed().isolate, sel()[0] ? find(doc, sel()[0])?.ancestors.at(-1)?.id : undefined];
   const g = cands.map((id) => (id ? find(doc, id)?.node : null)).find((n) => n?.type === "group" && n.clip) ?? null;
   const ok = g?.type === "group" && g.clip && g.children.length === 2 && g.children[0].type === "image" && g.children[1].type === "rect";
-  if (!ok) return ed().notify("Selecciona una imagen recortada con un marco rectangular (Objeto › Recortar imagen).", "error");
+  if (!ok) return ed().notify(tt("Selecciona una imagen recortada con un marco rectangular (Objeto › Recortar imagen)."), "error");
   const img = g.children[0] as Extract<Node, { type: "image" }>;
   const frame = g.children[1] as Extract<Node, { type: "rect" }>;
   // Marco en coordenadas de la imagen; debe quedar alineado con sus ejes.
   const M = mul(inv(img.m), frame.m);
-  if (Math.abs(M[1]) > 1e-6 || Math.abs(M[2]) > 1e-6) return ed().notify("El marco está girado respecto a la imagen: no se pueden recortar los píxeles.", "error");
+  if (Math.abs(M[1]) > 1e-6 || Math.abs(M[2]) > 1e-6) return ed().notify(tt("El marco está girado respecto a la imagen: no se pueden recortar los píxeles."), "error");
   const a = ap(M, 0, 0), b = ap(M, frame.w, frame.h);
   const x0 = Math.max(0, Math.min(a.x, b.x)), y0 = Math.max(0, Math.min(a.y, b.y));
   const x1 = Math.min(img.w, Math.max(a.x, b.x)), y1 = Math.min(img.h, Math.max(a.y, b.y));
-  if (x1 - x0 < 1 || y1 - y0 < 1) return ed().notify("El marco no cubre la imagen.", "error");
+  if (x1 - x0 < 1 || y1 - y0 < 1) return ed().notify(tt("El marco no cubre la imagen."), "error");
   const el = new Image();
   el.src = img.href;
-  try { await el.decode(); } catch { return ed().notify("No se pudo leer la imagen.", "error"); }
+  try { await el.decode(); } catch { return ed().notify(tt("No se pudo leer la imagen."), "error"); }
   const kx = el.naturalWidth / img.w, ky = el.naturalHeight / img.h;
   const cv = document.createElement("canvas");
   cv.width = Math.max(1, Math.round((x1 - x0) * kx));
@@ -194,7 +195,7 @@ const nodeWorldBox = (n: Node) => {
 /** Sustituye cada objeto seleccionado por lo copiado, centrado en el mismo sitio. */
 export function pasteReplace() {
   const clip = ed().clipboard;
-  if (!clip.length) return ed().notify("Copia primero lo que quieres pegar.", "error");
+  if (!clip.length) return ed().notify(tt("Copia primero lo que quieres pegar."), "error");
   if (!need()) return;
   const boxes = clip.map(nodeWorldBox).filter(Boolean) as { x: number; y: number; w: number; h: number }[];
   if (!boxes.length) return;
@@ -229,7 +230,7 @@ export function groupSel() {
 export function ungroupSel() {
   const { doc } = ed();
   const groups = sel().filter((id) => find(doc, id)?.node.type === "group");
-  if (!groups.length) return ed().notify("La selección no contiene grupos.", "error");
+  if (!groups.length) return ed().notify(tt("La selección no contiene grupos."), "error");
   let out: string[] = [];
   ed().commit("Desagrupar", (d) => {
     for (const g of groups) out = out.concat(ungroup(d as Doc, g));
@@ -248,7 +249,7 @@ export function makeClip() {
   const top = zSort(doc, sel()).at(-1)!;
   const t = find(doc, top)!.node;
   if (t.type === "group" || t.type === "image" || t.type === "symbol")
-    return ed().notify("El objeto superior debe ser una forma, trazado o texto para usarse como máscara.", "error");
+    return ed().notify(tt("El objeto superior debe ser una forma, trazado o texto para usarse como máscara."), "error");
   let id: string | null = null;
   ed().commit("Crear máscara de recorte", (d) => {
     id = groupNodes(d as Doc, sel(), true);
@@ -261,7 +262,7 @@ export function releaseClip() {
     const n = find(doc, id)?.node;
     return n?.type === "group" && n.clip;
   });
-  if (!ids.length) return ed().notify("Selecciona un grupo de recorte.", "error");
+  if (!ids.length) return ed().notify(tt("Selecciona un grupo de recorte."), "error");
   let out: string[] = [];
   ed().commit("Liberar máscara de recorte", (d) => {
     for (const id of ids) out = out.concat(ungroup(d as Doc, id));
@@ -276,7 +277,7 @@ export function convertToPath() {
     const t = find(doc, id)?.node.type;
     return t && ["rect", "ellipse", "polygon", "star"].includes(t);
   });
-  if (!ids.length) return ed().notify("Solo rectángulos, elipses, polígonos y estrellas se convierten en trazado.", "error");
+  if (!ids.length) return ed().notify(tt("Solo rectángulos, elipses, polígonos y estrellas se convierten en trazado."), "error");
   ed().commit("Convertir en trazado", (d) => {
     for (const id of ids) {
       const f = find(d as Doc, id)!;
@@ -291,7 +292,7 @@ export async function booleanSel(op: BoolOp) {
   const { doc } = ed();
   const sorted = zSort(doc, sel());
   const { subs, skipped } = await computeBoolean(doc, sorted, op);
-  if (!subs) return ed().notify("Buscatrazos necesita al menos dos formas o trazados (el texto y las imágenes no se admiten).", "error");
+  if (!subs) return ed().notify(tt("Buscatrazos necesita al menos dos formas o trazados (el texto y las imágenes no se admiten)."), "error");
   const styleSrc = find(doc, op === "subtract" ? sorted[0] : sorted.at(-1)!)!.node;
   const bottom = find(doc, sorted[0])!;
   const names = { unite: "Unir", subtract: "Menos frente", intersect: "Intersecar", exclude: "Excluir" };
@@ -310,7 +311,7 @@ export async function booleanSel(op: BoolOp) {
     removeNodes(dd, sorted);
   });
   ed().select([id]);
-  if (skipped.length) ed().notify(`Se omitieron: ${skipped.join(", ")}`);
+  if (skipped.length) ed().notify(tt("Se omitieron: {0}", skipped.join(", ")));
 }
 
 /* ---------- transforms ---------- */
@@ -346,7 +347,7 @@ export type AlignKind = "left" | "hcenter" | "right" | "top" | "vcenter" | "bott
 export function align(kind: AlignKind, toArtboard: boolean) {
   const { doc } = ed();
   const ids = sel();
-  if (!ids.length || (!toArtboard && ids.length < 2)) return ed().notify(toArtboard ? "Selecciona objetos." : "Selecciona 2 o más objetos o alinea a la mesa.", "error");
+  if (!ids.length || (!toArtboard && ids.length < 2)) return ed().notify(toArtboard ? tt("Selecciona objetos.") : tt("Selecciona 2 o más objetos o alinea a la mesa."), "error");
   const ab = doc.artboards.find((a) => a.id === doc.activeArtboard)!;
   const ref = toArtboard ? { x: ab.x, y: ab.y, w: ab.w, h: ab.h } : selectionBounds(doc, ids)!;
   ed().commit("Alinear", (d) => {
@@ -366,7 +367,7 @@ export function align(kind: AlignKind, toArtboard: boolean) {
 }
 export function distribute(axis: "h" | "v") {
   const { doc } = ed();
-  if (sel().length < 3) return ed().notify("Distribuir necesita 3 o más objetos.", "error");
+  if (sel().length < 3) return ed().notify(tt("Distribuir necesita 3 o más objetos."), "error");
   const items = sel().map((id) => ({ id, b: worldBounds(doc, id)! })).filter((i) => i.b);
   const key = axis === "h" ? "x" : "y";
   const size = axis === "h" ? "w" : "h";
@@ -386,7 +387,7 @@ export function distribute(axis: "h" | "v") {
 /** Distribuir espacio: deja el mismo hueco entre objetos consecutivos (no entre centros). */
 export function distributeSpacing(axis: "h" | "v") {
   const { doc } = ed();
-  if (sel().length < 3) return ed().notify("Distribuir espacio necesita 3 o más objetos.", "error");
+  if (sel().length < 3) return ed().notify(tt("Distribuir espacio necesita 3 o más objetos."), "error");
   const key = axis === "h" ? "x" : "y";
   const size = axis === "h" ? "w" : "h";
   const items = sel().map((id) => ({ id, b: worldBounds(doc, id)! })).filter((i) => i.b).sort((a, b) => a.b[key] - b.b[key]);
@@ -489,7 +490,7 @@ export const fitAll = () => {
 export const zoomSelection = () => {
   const b = selectionBounds(ed().doc, sel());
   if (b) fitRect(b, 80);
-  else ed().notify("No hay selección.", "error");
+  else ed().notify(tt("No hay selección."), "error");
 };
 
 /* ---------- artboards ---------- */
@@ -508,7 +509,7 @@ export function duplicateArtboard(id: string) {
   if (a) addArtboard({ name: `${a.name} copia`, w: a.w, h: a.h });
 }
 export function deleteArtboard(id: string) {
-  if (ed().doc.artboards.length <= 1) return ed().notify("El documento necesita al menos una mesa de trabajo.", "error");
+  if (ed().doc.artboards.length <= 1) return ed().notify(tt("El documento necesita al menos una mesa de trabajo."), "error");
   const { doc } = ed();
   const ab = doc.artboards.find((a) => a.id === id);
   if (!ab) return;
@@ -519,7 +520,7 @@ export function deleteArtboard(id: string) {
     const within = b.x >= ab.x - 0.5 && b.y >= ab.y - 0.5 && b.x + b.w <= ab.x + ab.w + 0.5 && b.y + b.h <= ab.y + ab.h + 0.5;
     return within;
   });
-  const withObjects = inside.length > 0 && window.confirm(`La mesa «${ab.name}» contiene ${inside.length} ${inside.length === 1 ? "objeto" : "objetos"}. ¿Borrarlos también?\n\nAceptar: borrar mesa y objetos · Cancelar: borrar solo la mesa`);
+  const withObjects = inside.length > 0 && window.confirm(tt("La mesa «{0}» contiene {1} {2}. ¿Borrarlos también?\n\nAceptar: borrar mesa y objetos · Cancelar: borrar solo la mesa", ab.name, inside.length, inside.length === 1 ? tt("objeto") : tt("objetos")));
   ed().commit(withObjects ? "Eliminar mesa y su contenido" : "Eliminar mesa de trabajo", (d) => {
     if (withObjects) removeNodes(d as Doc, inside);
     d.artboards = d.artboards.filter((a) => a.id !== id);
@@ -540,7 +541,7 @@ export function insertNode(n: Node, label: string) {
   const { doc } = ed();
   const layer = doc.layers.find((l) => l.id === doc.activeLayer);
   if (!layer || layer.locked || !layer.visible) {
-    ed().notify("La capa activa está bloqueada u oculta.", "error");
+    ed().notify(tt("La capa activa está bloqueada u oculta."), "error");
     return false;
   }
   ed().commit(label, (d) => {
@@ -609,7 +610,7 @@ export function makeCompound() {
   if (!need(2)) return;
   const { doc } = ed();
   const ids = zSort(doc, sel()).filter((id) => nodeSubs(find(doc, id)!.node));
-  if (ids.length < 2) return ed().notify("El trazado compuesto necesita al menos dos formas o trazados (no texto, imágenes ni grupos).", "error");
+  if (ids.length < 2) return ed().notify(tt("El trazado compuesto necesita al menos dos formas o trazados (no texto, imágenes ni grupos)."), "error");
   const bottom = find(doc, ids[0])!;
   const toLocal = inv(bottom.parentM);
   const subs = ids.flatMap((id) => transformSubs(nodeSubs(find(doc, id)!.node)!, mul(toLocal, worldM(doc, id))));
@@ -631,7 +632,7 @@ export function makeCompound() {
 export function releaseCompound() {
   const { doc } = ed();
   const ids = sel().filter((id) => { const n = find(doc, id)?.node; return n?.type === "path" && n.subs.length > 1; });
-  if (!ids.length) return ed().notify("Selecciona un trazado compuesto (con varios subtrazados).", "error");
+  if (!ids.length) return ed().notify(tt("Selecciona un trazado compuesto (con varios subtrazados)."), "error");
   const out: string[] = [];
   ed().commit("Soltar trazado compuesto", (d) => {
     for (const id of ids) {
@@ -657,7 +658,7 @@ export async function outlineStroke() {
     const n = find(doc, id)?.node;
     return n && n.type !== "text" && isStyled(n) && n.style.stroke.type !== "none" && n.style.strokeWidth > 0;
   });
-  if (!ids.length) return ed().notify("Selecciona formas o trazados con trazo visible (el texto aún no se admite).", "error");
+  if (!ids.length) return ed().notify(tt("Selecciona formas o trazados con trazo visible (el texto aún no se admite)."), "error");
   const results = new Map<string, SubPath[]>();
   for (const id of ids) {
     const n = find(doc, id)!.node;
@@ -694,7 +695,7 @@ export async function outlineStroke() {
     }
   });
   if (out.length) ed().select(out);
-  if (dashed) ed().notify("Los trazos discontinuos se contornean como si fueran continuos.");
+  if (dashed) ed().notify(tt("Los trazos discontinuos se contornean como si fueran continuos."));
 }
 
 /** Objeto › Crear contornos de texto: cada texto pasa a ser un trazado editable con su mismo estilo. */
@@ -703,8 +704,8 @@ export async function outlineText() {
   const { doc } = ed();
   const all = styledSelection().filter((id) => find(doc, id)?.node.type === "text");
   const ids = all.filter((id) => { const n = find(doc, id)?.node; return n?.type === "text" && !n.onPath; });
-  if (all.length > ids.length) ed().notify("El texto en trazado no se puede contornear todavía: suéltalo del trazado primero.");
-  if (!ids.length) return all.length ? undefined : ed().notify("Selecciona uno o más textos.", "error");
+  if (all.length > ids.length) ed().notify(tt("El texto en trazado no se puede contornear todavía: suéltalo del trazado primero."));
+  if (!ids.length) return all.length ? undefined : ed().notify(tt("Selecciona uno o más textos."), "error");
   const { textToSubs } = await import("./textOutline");
   const results = new Map<string, SubPath[]>();
   const notes = new Set<string>();
@@ -717,7 +718,7 @@ export async function outlineText() {
       r.notes.forEach((t) => notes.add(t));
     }
   } catch (e) {
-    return ed().notify(`No se pudieron cargar las fuentes: ${(e as Error).message}`, "error");
+    return ed().notify(tt("No se pudieron cargar las fuentes: {0}", (e as Error).message), "error");
   }
   const out: string[] = [];
   ed().commit("Crear contornos de texto", (d) => {
@@ -798,7 +799,7 @@ export async function knifeAlong(pts: XY[]) {
   if (!ids.length) return;
   const { knifeNodes } = await import("./cutOps");
   const res = await knifeNodes(ed().doc, ids, pts, 1 / st.view.zoom);
-  if (!res.size) return ed().notify("El corte debe atravesar una forma cerrada.");
+  if (!res.size) return ed().notify(tt("El corte debe atravesar una forma cerrada."));
   ed().select(applyPieces("Cuchillo", res, "nonzero"));
 }
 
@@ -808,7 +809,7 @@ export async function scissorsClick(pt: XY) {
   const ids = cutTargets({ x: pt.x - tol, y: pt.y - tol, w: tol * 2, h: tol * 2 });
   const { scissorsAt } = await import("./cutOps");
   const r = ids.length ? await scissorsAt(ed().doc, ids, pt, tol) : null;
-  if (!r) return ed().notify("Haz clic sobre el contorno de una forma o un trazado.");
+  if (!r) return ed().notify(tt("Haz clic sobre el contorno de una forma o un trazado."));
   ed().select(applyPieces("Tijeras", new Map([[r.id, r.b ? [r.a, r.b] : [r.a]]])));
 }
 
@@ -882,7 +883,7 @@ export function createSymbol() {
     inst = replaceSelWithInstance(d as Doc, ids, def.id, def.name, b);
   });
   ed().select([inst]);
-  ed().notify(`«${def.name}» creado. Arrástralo desde el panel Símbolos para colocar más copias.`);
+  ed().notify(tt("«{0}» creado. Arrástralo desde el panel Símbolos para colocar más copias.", def.name));
 }
 
 export function placeSymbol(ref: string, at?: { x: number; y: number }) {
@@ -901,7 +902,7 @@ export function placeSymbol(ref: string, at?: { x: number; y: number }) {
 export function detachSymbol() {
   const { doc } = ed();
   const ids = sel().filter((id) => find(doc, id)?.node.type === "symbol");
-  if (!ids.length) return ed().notify("Selecciona una instancia de símbolo.", "error");
+  if (!ids.length) return ed().notify(tt("Selecciona una instancia de símbolo."), "error");
   const out: string[] = [];
   ed().commit("Romper enlace con símbolo", (d) => {
     for (const id of ids) {
@@ -923,7 +924,7 @@ export function redefineSymbol(ref: string) {
   const { doc } = ed();
   const ids = sel();
   if (ids.some((id) => { const n = find(doc, id)?.node; return n?.type === "symbol" && n.ref === ref; }))
-    return ed().notify("La selección no puede contener copias del mismo símbolo. Rompe antes el enlace.", "error");
+    return ed().notify(tt("La selección no puede contener copias del mismo símbolo. Rompe antes el enlace."), "error");
   const b = selectionBounds(doc, ids);
   const def = doc.symbols?.find((s) => s.id === ref);
   if (!b || !def) return;
@@ -936,7 +937,7 @@ export function redefineSymbol(ref: string) {
   });
   ed().select([inst]);
   const k = symbolCount(ed().doc, ref);
-  ed().notify(`«${def.name}» redefinido: ${k} ${k === 1 ? "copia actualizada" : "copias actualizadas"}.`);
+  ed().notify(tt("«{0}» redefinido: {1} {2}.", def.name, k, k === 1 ? tt("copia actualizada") : tt("copias actualizadas")));
 }
 
 /** Variante: otra versión del símbolo (por ejemplo, botón activo o inactivo) a partir de la selección. */
@@ -948,7 +949,7 @@ export function addVariant(ref: string) {
   const b = selectionBounds(doc, ids);
   if (!def || !b) return;
   if (ids.some((id) => { const n = find(doc, id)?.node; return n?.type === "symbol" && n.ref === ref; }))
-    return ed().notify("Rompe antes el enlace de la copia para usarla como variante.", "error");
+    return ed().notify(tt("Rompe antes el enlace de la copia para usarla como variante."), "error");
   const vid = uid("var");
   const name = `Variante ${(def.variants?.length ?? 0) + 1}`;
   let inst = "";
@@ -960,7 +961,7 @@ export function addVariant(ref: string) {
     if (n?.type === "symbol") n.variant = vid;
   });
   ed().select([inst]);
-  ed().notify(`«${name}» añadida a «${def.name}». Cambia de variante en cualquier copia desde Propiedades.`);
+  ed().notify(tt("«{0}» añadida a «{1}». Cambia de variante en cualquier copia desde Propiedades.", name, def.name));
 }
 export function deleteVariant(ref: string, vid: string) {
   ed().commit("Eliminar variante", (d) => {
@@ -991,7 +992,7 @@ export function deleteSymbol(ref: string) {
     }
     doc.symbols = doc.symbols!.filter((s) => s.id !== ref);
   });
-  if (k) ed().notify(`Símbolo eliminado. Sus ${k} copias se han convertido en grupos.`);
+  if (k) ed().notify(tt("Símbolo eliminado. Sus {0} copias se han convertido en grupos.", k));
 }
 
 export const symbolUses = (ref: string) => symbolCount(ed().doc, ref);
@@ -1006,7 +1007,7 @@ export function textOnPath() {
   const ids = sel();
   const text = ids.map((id) => find(doc, id)).find((f) => f?.node.type === "text");
   const path = ids.map((id) => find(doc, id)).find((f) => f && f.node.type !== "text" && f.node.type !== "group" && !!nodeSubs(f.node));
-  if (!path || ids.length > 2) return ed().notify("Selecciona un trazado o forma (y, si quieres, el texto que irá sobre él).", "error");
+  if (!path || ids.length > 2) return ed().notify(tt("Selecciona un trazado o forma (y, si quieres, el texto que irá sobre él)."), "error");
   const pathWorld = mul(path.parentM, path.node.m);
   let out = "";
   ed().commit("Texto en trazado", (d) => {
@@ -1038,7 +1039,7 @@ export function textOnPath() {
 export function releaseTextPath() {
   const { doc } = ed();
   const ids = sel().filter((id) => { const n = find(doc, id)?.node; return n?.type === "text" && !!n.onPath; });
-  if (!ids.length) return ed().notify("Selecciona un texto en trazado.", "error");
+  if (!ids.length) return ed().notify(tt("Selecciona un texto en trazado."), "error");
   ed().commit("Soltar texto del trazado", (d) => {
     for (const id of ids) {
       const f = find(d as Doc, id);

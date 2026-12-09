@@ -334,3 +334,48 @@ html[data-theme="dark"] .st-comment { background: oklch(0.88 0.12 85 / 0.45); }
 .st-field { display: flex; flex-direction: column; gap: 5px; margin-top: 10px; font-size: 11px; font-weight: 500; color: var(--muted-foreground); }
 .st-field > .st-input { font-weight: 400; color: var(--foreground); }
 .st-field > .st-input[aria-invalid="true"] { border-color: oklch(0.58 0.2 25); }
+
+/*
+ * Pantallas estrechas (teléfono, tableta en vertical). Mismo punto de corte que useCompact.ts.
+ * - La cabecera conserva una fila: título y menús se desplazan, los botones quedan en icono.
+ * - Las barras de herramientas se desplazan en horizontal en vez de ocupar varias filas.
+ * - Los paneles laterales se superponen al documento (empiezan cerrados) en vez de estrecharlo.
+ */
+@media (max-width: 820px) {
+  .st-header { gap: 4px; padding: 0 6px 0 4px; padding-top: env(safe-area-inset-top); height: calc(52px + env(safe-area-inset-top)); }
+  .st-launcher { display: none; }
+  .st-app-name, .st-title-sep { display: none; }
+  .st-title { max-width: 46vw; text-overflow: ellipsis; }
+  .st-save { font-size: 0; gap: 0; }
+  .st-menubar.st-menubar { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; max-width: 100%; }
+  .st-menubar.st-menubar::-webkit-scrollbar { display: none; }
+  .st-menubar.st-menubar > button { flex-shrink: 0; padding: 2px 6px; }
+  .st-header-actions { gap: 4px; }
+  .st-header-actions .st-action { font-size: 0; gap: 0; padding: 0 9px; min-width: 34px; justify-content: center; }
+  .st-header-actions .st-action svg { width: 16px; height: 16px; }
+  .st-header-center .st-mode { font-size: 0; gap: 0; padding: 0 10px; }
+  .st-header-center .st-mode svg { width: 16px; height: 16px; }
+
+  .st-toolbar { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; padding: 4px 6px; -webkit-overflow-scrolling: touch; }
+  .st-toolbar::-webkit-scrollbar { display: none; }
+  .st-toolbar > * { flex-shrink: 0; }
+
+  .st-body { position: relative; }
+  .st-side { position: absolute; z-index: 40; top: 0; bottom: 0; left: 0; width: min(86vw, 320px); box-shadow: 0 10px 40px oklch(0 0 0 / 0.25); }
+  .st-side.is-right { left: auto; right: 0; }
+
+  .st-status { gap: 8px; overflow: hidden; padding-bottom: env(safe-area-inset-bottom); height: calc(28px + env(safe-area-inset-bottom)); }
+  .st-status-left { overflow: hidden; white-space: nowrap; min-width: 0; }
+  .st-status-left > :nth-child(n+4) { display: none; }
+  .st-status-right > :not(.st-zoom) { display: none; }
+
+  /* Objetivos táctiles algo mayores. */
+  @media (pointer: coarse) {
+    .st-tool { min-width: 34px; min-height: 34px; }
+    .st-menubar.st-menubar > button { padding: 4px 8px; }
+  }
+}
+@media (max-width: 600px) {
+  .st-status-left > :nth-child(n+3) { display: none; }
+  .st-header-center { position: static; }
+}

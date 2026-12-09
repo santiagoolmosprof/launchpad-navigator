@@ -7,6 +7,7 @@ import { uid } from "./ops";
 import { ed, useEd } from "./store";
 import type { Node, SymbolDef } from "./types";
 
+import { tt } from "@/suite/i18n";
 /**
  * Portapapeles del sistema. Al copiar se escribe un SVG normal (lo entienden Figma, Illustrator,
  * navegadores…) que además lleva incrustados los objetos de Vector en <metadata>, para pegarlos
@@ -57,12 +58,12 @@ export async function pasteText(text: string, inPlace: boolean): Promise<boolean
   }
   if (!looksLikeSVG(text)) return false;
   const { node, warnings } = await importSVG(text);
-  if (!node) { ed().notify("El SVG pegado no contiene elementos compatibles.", "error"); return true; }
+  if (!node) { ed().notify(tt("El SVG pegado no contiene elementos compatibles."), "error"); return true; }
   node.name = "SVG pegado";
   const d = ed().doc;
   const ab = d.artboards.find((a) => a.id === d.activeArtboard)!;
   node.m = [node.m[0], node.m[1], node.m[2], node.m[3], node.m[4] + ab.x, node.m[5] + ab.y];
-  if (A.insertNode(node, "Pegar SVG")) ed().notify(warnings.length ? `SVG pegado. ${warnings.join(" ")}` : "SVG pegado como grupo editable.");
+  if (A.insertNode(node, "Pegar SVG")) ed().notify(warnings.length ? tt("SVG pegado. {0}", warnings.join(" ")) : tt("SVG pegado como grupo editable."));
   return true;
 }
 

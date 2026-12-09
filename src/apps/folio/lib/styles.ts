@@ -1,5 +1,6 @@
 import { Extension, type Editor } from "@tiptap/core";
 
+import { tt } from "@/suite/i18n";
 /**
  * Estilos con nombre de Folio. Cada documento puede redefinirlos (tipografía, tamaño, color, espaciado…);
  * los párrafos guardan solo el nombre del estilo, así que cambiar la definición cambia todo el documento.
@@ -26,25 +27,25 @@ export const SERIF = '"Source Serif 4", Georgia, serif';
 export const MONO = '"IBM Plex Mono", "Courier New", monospace';
 
 export const STYLE_FONTS = [
-  { label: "IBM Plex Sans", value: SANS },
-  { label: "Source Serif 4", value: SERIF },
-  { label: "Arial", value: "Arial, sans-serif" },
-  { label: "Georgia", value: "Georgia, serif" },
-  { label: "IBM Plex Mono", value: MONO },
+  { label: tt("IBM Plex Sans"), value: SANS },
+  { label: tt("Source Serif 4"), value: SERIF },
+  { label: tt("Arial"), value: "Arial, sans-serif" },
+  { label: tt("Georgia"), value: "Georgia, serif" },
+  { label: tt("IBM Plex Mono"), value: MONO },
 ];
 
 const base: StyleDef = { font: SANS, size: 11, color: "#1e2330", bold: false, italic: false, upper: false, align: "", before: 0, after: 7 };
 
 export const STYLE_LIST: { id: StyleId; name: string; word: string; def: StyleDef }[] = [
-  { id: "normal", name: "Normal", word: "Normal", def: base },
-  { id: "title", name: "Título", word: "Title", def: { ...base, font: SERIF, size: 26, bold: true, after: 4 } },
-  { id: "subtitle", name: "Subtítulo", word: "Subtitle", def: { ...base, size: 14, color: "#5b6170", after: 14 } },
-  { id: "h1", name: "Título 1", word: "Heading1", def: { ...base, font: SERIF, size: 22, bold: true, before: 10, after: 6 } },
-  { id: "h2", name: "Título 2", word: "Heading2", def: { ...base, size: 15.5, bold: true, before: 12, after: 4 } },
-  { id: "h3", name: "Título 3", word: "Heading3", def: { ...base, size: 12.5, bold: true, before: 10, after: 3 } },
-  { id: "quote", name: "Cita", word: "Quote", def: { ...base, italic: true, color: "#5b6170", before: 6, after: 8 } },
-  { id: "caption", name: "Leyenda", word: "Caption", def: { ...base, size: 9, italic: true, color: "#5b6170", after: 8 } },
-  { id: "code", name: "Código", word: "Code", def: { ...base, font: MONO, size: 10, after: 8 } },
+  { id: "normal", name: tt("Normal"), word: "Normal", def: base },
+  { id: "title", name: tt("Título"), word: "Title", def: { ...base, font: SERIF, size: 26, bold: true, after: 4 } },
+  { id: "subtitle", name: tt("Subtítulo"), word: "Subtitle", def: { ...base, size: 14, color: "#5b6170", after: 14 } },
+  { id: "h1", name: tt("Título 1"), word: "Heading1", def: { ...base, font: SERIF, size: 22, bold: true, before: 10, after: 6 } },
+  { id: "h2", name: tt("Título 2"), word: "Heading2", def: { ...base, size: 15.5, bold: true, before: 12, after: 4 } },
+  { id: "h3", name: tt("Título 3"), word: "Heading3", def: { ...base, size: 12.5, bold: true, before: 10, after: 3 } },
+  { id: "quote", name: tt("Cita"), word: "Quote", def: { ...base, italic: true, color: "#5b6170", before: 6, after: 8 } },
+  { id: "caption", name: tt("Leyenda"), word: "Caption", def: { ...base, size: 9, italic: true, color: "#5b6170", after: 8 } },
+  { id: "code", name: tt("Código"), word: "Code", def: { ...base, font: MONO, size: 10, after: 8 } },
 ];
 export const PARAGRAPH_STYLES = new Set<StyleId>(["title", "subtitle", "caption", "code"]);
 

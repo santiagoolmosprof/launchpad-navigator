@@ -8,6 +8,7 @@ import { MARGIN_PX, PAGE_DIMENSIONS_PX } from "./documents";
 import { resolveStyle, STYLE_LIST, type StyleDef } from "./styles";
 import { splitChrome } from "./pagination";
 
+import { tt } from "@/suite/i18n";
 const parseHtml = (html: string) => new DOMParser().parseFromString(html, "text/html").body;
 
 /* ======================= Markdown ======================= */
@@ -123,7 +124,7 @@ const escapeXml = escapeAttr;
 
 const ODT_NS = 'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0" xmlns:dc="http://purl.org/dc/elements/1.1/"';
 
-const ODT_STYLE_NAMES: Record<string, string> = { normal: "Standard", title: "Title", subtitle: "Subtitle", h1: "Heading_20_1", h2: "Heading_20_2", h3: "Heading_20_3", quote: "Quotations", caption: "Caption", code: "Preformatted_20_Text" };
+const ODT_STYLE_NAMES: Record<string, string> = { normal: "Standard", title: tt("Title"), subtitle: "Subtitle", h1: "Heading_20_1", h2: "Heading_20_2", h3: "Heading_20_3", quote: "Quotations", caption: "Caption", code: "Preformatted_20_Text" };
 const ODT_DISPLAY: Record<string, string> = { Standard: "Standard", Title: "Title", Subtitle: "Subtitle", Heading_20_1: "Heading 1", Heading_20_2: "Heading 2", Heading_20_3: "Heading 3", Quotations: "Quotations", Caption: "Caption", Preformatted_20_Text: "Preformatted Text" };
 
 const odtFont = (f: string) => f.split(",")[0]!.replace(/["']/g, "").trim() || "Liberation Sans";
@@ -302,9 +303,9 @@ export async function importOdt(data: ArrayBuffer | Uint8Array): Promise<{ title
   const { default: JSZip } = await import("jszip");
   const zip = await JSZip.loadAsync(data);
   const contentXml = await zip.file("content.xml")?.async("string");
-  if (!contentXml) throw new Error("El archivo .odt está dañado (falta content.xml).");
+  if (!contentXml) throw new Error(tt("El archivo .odt está dañado (falta content.xml)."));
   const xml = new DOMParser().parseFromString(contentXml, "application/xml");
-  if (xml.querySelector("parsererror")) throw new Error("El archivo .odt está dañado.");
+  if (xml.querySelector("parsererror")) throw new Error(tt("El archivo .odt está dañado."));
   const stylesXml = await zip.file("styles.xml")?.async("string");
   const NS_STYLE = "urn:oasis:names:tc:opendocument:xmlns:style:1.0";
   const NS_FO = "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0";
@@ -422,7 +423,7 @@ export async function importOdt(data: ArrayBuffer | Uint8Array): Promise<{ title
     }
   }).join("");
   const office = xml.getElementsByTagNameNS("urn:oasis:names:tc:opendocument:xmlns:office:1.0", "text")[0];
-  if (!office) throw new Error("El archivo .odt no contiene texto.");
+  if (!office) throw new Error(tt("El archivo .odt no contiene texto."));
   const metaXml = await zip.file("meta.xml")?.async("string");
   const title = metaXml ? (new DOMParser().parseFromString(metaXml, "application/xml").getElementsByTagNameNS("http://purl.org/dc/elements/1.1/", "title")[0]?.textContent ?? "") : "";
   return { title, html: blocks(office) };

@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/button";
 import type { Editor } from "@tiptap/react";
 
+import { tt } from "@/suite/i18n";
 export interface HeadingItem {
   level: number;
   text: string;
@@ -31,13 +32,13 @@ export function OutlineSidebar({ headings, onSelectHeading }: OutlineSidebarProp
     <aside className="no-print hidden w-60 shrink-0 flex-col border-r border-border bg-card md:flex">
       <div className="border-b border-border px-3 py-2">
         <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-          Índice de títulos
+          {tt("Índice de títulos")}
         </h2>
       </div>
-      <nav className="flex-1 overflow-y-auto p-2" aria-label="Índice del documento">
+      <nav className="flex-1 overflow-y-auto p-2" aria-label={tt("Índice del documento")}>
         {headings.length === 0 ? (
           <p className="px-2 py-3 text-xs text-muted-foreground">
-            Añade títulos (Título 1, 2 o 3) para generar el índice navegable.
+            {tt("Añade títulos (Título 1, 2 o 3) para generar el índice navegable.")}
           </p>
         ) : (
           <ul className="space-y-0.5">

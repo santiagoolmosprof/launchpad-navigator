@@ -1,5 +1,6 @@
 import type { PathNode, SubPath } from "./types";
 
+import { tt } from "@/suite/i18n";
 /**
  * Perfil de anchura (herramienta Anchura): el grosor del trazo varía a lo largo del trazado.
  * Cada punto da un multiplicador `w` del grosor en la posición `t` (0–1 de la longitud de cada subtrazado).
@@ -97,10 +98,10 @@ export function profileOutline(n: PathNode): SubPath[] {
 }
 
 export const PROFILES: { id: string; label: string; ws: WidthPt[] | null }[] = [
-  { id: "uniform", label: "Uniforme", ws: null },
-  { id: "both", label: "Afilado en los extremos", ws: [{ t: 0, w: 0 }, { t: 0.5, w: 1 }, { t: 1, w: 0 }] },
-  { id: "end", label: "Afilado al final", ws: [{ t: 0, w: 1 }, { t: 1, w: 0 }] },
-  { id: "start", label: "Afilado al inicio", ws: [{ t: 0, w: 0 }, { t: 1, w: 1 }] },
-  { id: "leaf", label: "Hoja", ws: [{ t: 0, w: 0.1 }, { t: 0.35, w: 1.6 }, { t: 1, w: 0.1 }] },
-  { id: "wave", label: "Ondulado", ws: [{ t: 0, w: 0.4 }, { t: 0.25, w: 1.5 }, { t: 0.5, w: 0.4 }, { t: 0.75, w: 1.5 }, { t: 1, w: 0.4 }] },
+  { id: "uniform", label: tt("Uniforme"), ws: null },
+  { id: "both", label: tt("Afilado en los extremos"), ws: [{ t: 0, w: 0 }, { t: 0.5, w: 1 }, { t: 1, w: 0 }] },
+  { id: "end", label: tt("Afilado al final"), ws: [{ t: 0, w: 1 }, { t: 1, w: 0 }] },
+  { id: "start", label: tt("Afilado al inicio"), ws: [{ t: 0, w: 0 }, { t: 1, w: 1 }] },
+  { id: "leaf", label: tt("Hoja"), ws: [{ t: 0, w: 0.1 }, { t: 0.35, w: 1.6 }, { t: 1, w: 0.1 }] },
+  { id: "wave", label: tt("Ondulado"), ws: [{ t: 0, w: 0.4 }, { t: 0.25, w: 1.5 }, { t: 0.5, w: 0.4 }, { t: 0.75, w: 1.5 }, { t: 1, w: 0.4 }] },
 ];

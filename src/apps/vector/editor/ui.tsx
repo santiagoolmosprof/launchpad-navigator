@@ -2,6 +2,7 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { useEd } from "./store";
 
+import { tt } from "@/suite/i18n";
 export function Num({
   value, onChange, label, step = 1, min, max, suffix, width = 64, title, disabled, precision = 2,
 }: {
@@ -85,7 +86,7 @@ export function HexInput({ value, onChange }: { value: string; onChange: (v: str
     else setT(value);
   };
   return (
-    <input className="vs-text-input w-[76px] font-mono" aria-label="Color hexadecimal" value={t} onChange={(e) => setT(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === "Enter" && commit()} />
+    <input className="vs-text-input w-[76px] font-mono" aria-label={tt("Color hexadecimal")} value={t} onChange={(e) => setT(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === "Enter" && commit()} />
   );
 }
 

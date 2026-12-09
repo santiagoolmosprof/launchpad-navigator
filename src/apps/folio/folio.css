@@ -258,3 +258,9 @@ html[data-theme="dark"] .folio-change.is-deletion p { color: oklch(0.75 0.14 25)
   .folio-merge-bar { display: none !important; }
   .folio-math:hover, .folio-math.ProseMirror-selectednode { background: none; outline: none; }
 }
+
+/* Teléfono: hoja a todo el ancho con márgenes reducidos (el texto se reajusta). */
+@media (max-width: 600px) {
+  .folio-canvas { padding: 8px 6px 24px; }
+  .folio-sheet { padding: 28px 18px; zoom: 1; }
+}

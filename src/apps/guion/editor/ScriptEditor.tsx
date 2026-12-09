@@ -17,6 +17,7 @@ import CollaborationCaret from "@tiptap/extension-collaboration-caret";
 import { UndoRedo } from "@tiptap/extensions";
 import { useGuionCollab } from "../lib/collab";
 
+import { tt } from "@/suite/i18n";
 const UPPER = new Set<BlockType>(["sceneHeading", "character", "transition", "shot"]);
 const TIMES = ["DÍA", "NOCHE", "AMANECER", "ATARDECER", "CONTINUO", "MÁS TARDE", "MOMENTOS DESPUÉS"];
 const TRANSITIONS = ["CORTE A:", "FUNDIDO A:", "FUNDIDO A NEGRO.", "ENCADENA CON:", "CORTE A NEGRO.", "FUNDIDO DE ENTRADA:"];
@@ -302,7 +303,7 @@ export function ScriptEditor({ doc, zoom, sceneNumbers, onEditor, onPages, onCom
           {suggest.items.map((it, i) => (
             <li key={it} role="option" aria-selected={i === suggest.index} className={i === suggest.index ? "is-on" : ""} onMouseDown={(ev) => { ev.preventDefault(); accept(editor, suggest, i); }}>{it.trim()}</li>
           ))}
-          <li className="gs-suggest-hint">↑↓ elegir · Intro o Tab aceptar · Esc cerrar</li>
+          <li className="gs-suggest-hint">{tt("↑↓ elegir · Intro o Tab aceptar · Esc cerrar")}</li>
         </ul>
       )}
     </div>
@@ -319,9 +320,9 @@ function revColor(doc: ScreenplayDocument) {
 function TitleBlock({ doc }: { doc: ScreenplayDocument }) {
   return (
     <div className="gs-cover">
-      <span className="gs-cover-label">Portada</span>
-      <input className="gs-title-input" aria-label="Título del guion" value={doc.title} placeholder="TÍTULO" onChange={(e) => patchDoc({ title: e.target.value })} />
-      <input className="gs-author-input" aria-label="Autor" value={doc.author} placeholder="Escrito por…" onChange={(e) => patchDoc({ author: e.target.value })} />
+      <span className="gs-cover-label">{tt("Portada")}</span>
+      <input className="gs-title-input" aria-label={tt("Título del guion")} value={doc.title} placeholder={tt("TÍTULO")} onChange={(e) => patchDoc({ title: e.target.value })} />
+      <input className="gs-author-input" aria-label={tt("Autor")} value={doc.author} placeholder={tt("Escrito por…")} onChange={(e) => patchDoc({ author: e.target.value })} />
     </div>
   );
 }

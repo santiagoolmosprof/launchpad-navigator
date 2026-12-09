@@ -8,6 +8,7 @@ import { autoVersion } from "@/suite/review/versions";
 import type { BlockType, ScreenplayDocument, ScriptBlock, VersionSnapshot } from "./types";
 import { blocksToText, deriveScenes, uid } from "./utils";
 
+import { tt } from "@/suite/i18n";
 /**
  * Almacén de Guion: los guiones viven en el almacén común de la suite (IndexedDB), con su
  * entrada en el registro que comparten todas las apps. Cada guion lleva id, versión y fechas
@@ -37,7 +38,7 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 export function guionEntry(doc: ScreenplayDocument): Omit<SuiteEntry, "id" | "kind"> {
   const text = doc.blocks.filter((b) => !["section", "note", "synopsis", "pageBreak"].includes(b.type)).slice(0, 14).map((b) => b.type === "sceneHeading" || b.type === "character" ? b.text.toUpperCase() : b.text).join("\n");
   const scenes = doc.blocks.filter((b) => b.type === "sceneHeading").length;
-  return { title: doc.title, createdAt: doc.createdAt, updatedAt: doc.updatedAt, preview: text.slice(0, 400), meta: `${scenes} ${scenes === 1 ? "escena" : "escenas"}` };
+  return { title: doc.title, createdAt: doc.createdAt, updatedAt: doc.updatedAt, preview: text.slice(0, 400), meta: `${scenes} ${scenes === 1 ? tt("escena") : tt("escenas")}` };
 }
 const summary = (doc: ScreenplayDocument): IndexEntry => ({ ...guionEntry(doc), id: doc.id, kind: "guion" });
 const put = (doc: ScreenplayDocument) => guionStore.put(doc, guionEntry(doc));
@@ -180,7 +181,7 @@ export async function duplicateDoc(id: string) {
   const src = normalize(await guionStore.get(id));
   if (!src) return;
   const now = new Date().toISOString();
-  const copy = { ...structuredClone(src), id: uid("guion"), title: `${src.title} — copia`, createdAt: now, updatedAt: now, version: 1 };
+  const copy = { ...structuredClone(src), id: uid("guion"), title: tt("{0} — copia", src.title), createdAt: now, updatedAt: now, version: 1 };
   await put(copy);
   useGuion.setState({ index: withEntry(copy) });
 }
@@ -236,23 +237,23 @@ export function useScenes() {
 }
 
 export const SCRIPT_ELEMENTS: { type: BlockType; label: string; key?: string }[] = [
-  { type: "sceneHeading", label: "Encabezado", key: "1" },
-  { type: "action", label: "Acción", key: "2" },
-  { type: "character", label: "Personaje", key: "3" },
-  { type: "parenthetical", label: "Acotación", key: "4" },
-  { type: "dialogue", label: "Diálogo", key: "5" },
-  { type: "transition", label: "Transición", key: "6" },
-  { type: "shot", label: "Plano", key: "7" },
-  { type: "centered", label: "Centrado" },
-  { type: "lyrics", label: "Letra de canción" },
-  { type: "sound", label: "Sonido" },
-  { type: "music", label: "Música" },
-  { type: "panel", label: "Viñeta" },
-  { type: "caption", label: "Cartela" },
-  { type: "sfx", label: "Onomatopeya" },
-  { type: "section", label: "Acto / sección", key: "8" },
-  { type: "synopsis", label: "Sinopsis" },
-  { type: "note", label: "Nota", key: "9" },
-  { type: "pageBreak", label: "Salto de página" },
+  { type: "sceneHeading", label: tt("Encabezado"), key: "1" },
+  { type: "action", label: tt("Acción"), key: "2" },
+  { type: "character", label: tt("Personaje"), key: "3" },
+  { type: "parenthetical", label: tt("Acotación"), key: "4" },
+  { type: "dialogue", label: tt("Diálogo"), key: "5" },
+  { type: "transition", label: tt("Transición"), key: "6" },
+  { type: "shot", label: tt("Plano"), key: "7" },
+  { type: "centered", label: tt("Centrado") },
+  { type: "lyrics", label: tt("Letra de canción") },
+  { type: "sound", label: tt("Sonido") },
+  { type: "music", label: tt("Música") },
+  { type: "panel", label: tt("Viñeta") },
+  { type: "caption", label: tt("Cartela") },
+  { type: "sfx", label: tt("Onomatopeya") },
+  { type: "section", label: tt("Acto / sección"), key: "8" },
+  { type: "synopsis", label: tt("Sinopsis") },
+  { type: "note", label: tt("Nota"), key: "9" },
+  { type: "pageBreak", label: tt("Salto de página") },
 ];
 export const elementLabel = (t: BlockType) => SCRIPT_ELEMENTS.find((e) => e.type === t)?.label ?? t;

@@ -3,6 +3,7 @@ import { Fragment, Slice, type MarkType, type Node as PMNode } from "@tiptap/pm/
 import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { ReplaceStep, type Mapping } from "@tiptap/pm/transform";
 
+import { tt } from "@/suite/i18n";
 /**
  * Control de cambios de Folio (como en Word): con el control activado, lo que se escribe queda
  * marcado como inserción y lo que se borra no desaparece, se marca como eliminación. Cada cambio
@@ -34,7 +35,7 @@ export const Insertion = Mark.create({
   excludes: "deletion",
   addAttributes: () => changeAttrs,
   parseHTML: () => [{ tag: "ins[data-tc]" }],
-  renderHTML: ({ HTMLAttributes }) => ["ins", mergeAttributes(HTMLAttributes, { "data-tc": "", class: "folio-ins", title: `Insertado por ${HTMLAttributes["data-author"] ?? ""}` }), 0],
+  renderHTML: ({ HTMLAttributes }) => ["ins", mergeAttributes(HTMLAttributes, { "data-tc": "", class: "folio-ins", title: tt("Insertado por {0}", HTMLAttributes["data-author"] ?? "") }), 0],
 });
 
 export const Deletion = Mark.create({
@@ -43,7 +44,7 @@ export const Deletion = Mark.create({
   excludes: "insertion",
   addAttributes: () => changeAttrs,
   parseHTML: () => [{ tag: "del[data-tc]" }],
-  renderHTML: ({ HTMLAttributes }) => ["del", mergeAttributes(HTMLAttributes, { "data-tc": "", class: "folio-del", title: `Eliminado por ${HTMLAttributes["data-author"] ?? ""}` }), 0],
+  renderHTML: ({ HTMLAttributes }) => ["del", mergeAttributes(HTMLAttributes, { "data-tc": "", class: "folio-del", title: tt("Eliminado por {0}", HTMLAttributes["data-author"] ?? "") }), 0],
 });
 
 declare module "@tiptap/core" {

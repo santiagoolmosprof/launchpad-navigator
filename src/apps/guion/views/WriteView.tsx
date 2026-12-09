@@ -15,6 +15,8 @@ import { blocksToText, cleanCharacterName, diffText, REVISION_ROUNDS } from "../
 import { ColorPicker, colorOf, PromptDialog } from "../ui";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 
+import { tt } from "@/suite/i18n";
+import { useCompact, useViewportWidth } from "@/suite/useCompact";
 export function jumpToBlock(editor: Editor | null, id: string) {
   if (!editor) return;
   let target = -1;
@@ -48,18 +50,21 @@ export function WriteView({ ui, setUI, editor, setEditor, onPages }: { ui: Write
 
   const scene = scenes.find((s) => s.id === current) ?? null;
   const openComments = (doc.comments ?? []).filter((c) => !c.resolved).length;
+  // Pantalla estrecha: la hoja pierde los márgenes (guion.css) y el 100 % equivale a ajustar al ancho.
+  const compact = useCompact();
+  const vw = useViewportWidth();
   return (
     <div className="st-body">
-      {ui.navigator && <Navigator scenes={scenes} current={current} onPick={(id) => jumpToBlock(editor, id)} />}
-      <main className="st-stage gs-stage" aria-label="Guion">
+      {ui.navigator && <Navigator scenes={scenes} current={current} onPick={(id) => { jumpToBlock(editor, id); if (compact) setUI({ navigator: false }); }} />}
+      <main className="st-stage gs-stage" aria-label={tt("Guion")}>
         <SpellMenu editor={editor} />
-        <ScriptEditor doc={doc} zoom={ui.zoom} sceneNumbers={ui.sceneNumbers} onEditor={setEditor} onPages={onPages} onComment={(id) => { useCommentUI.setState({ active: id }); if (id) setUI({ inspector: true, tab: "comments" }); }} />
+        <ScriptEditor doc={doc} zoom={compact ? Math.round((ui.zoom * Math.min(100, ((vw - 16) / 600) * 100)) / 100) : ui.zoom} sceneNumbers={ui.sceneNumbers} onEditor={setEditor} onPages={onPages} onComment={(id) => { useCommentUI.setState({ active: id }); if (id) setUI({ inspector: true, tab: "comments" }); }} />
       </main>
       {ui.inspector && (
         <SidePanel side="right">
           <div className="gs-tabs" role="tablist">
-            {([["scene", "Escena"], ["comments", "Comentarios"], ["revision", "Revisión"], ["versions", "Versiones"], ["voice", "Voz"]] as const).map(([id, l]) => (
-              <button key={id} type="button" role="tab" aria-selected={ui.tab === id} className={`gs-tab ${ui.tab === id ? "is-on" : ""}`} onClick={() => setUI({ tab: id })}>{l}{id === "comments" && openComments > 0 && <span className="gs-tab-badge" aria-label={`${openComments} sin resolver`}>{openComments}</span>}</button>
+            {([["scene", tt("Escena")], ["comments", tt("Comentarios")], ["revision", tt("Revisión")], ["versions", tt("Versiones")], ["voice", tt("Voz")]] as const).map(([id, l]) => (
+              <button key={id} type="button" role="tab" aria-selected={ui.tab === id} className={`gs-tab ${ui.tab === id ? "is-on" : ""}`} onClick={() => setUI({ tab: id })}>{l}{id === "comments" && openComments > 0 && <span className="gs-tab-badge" aria-label={tt("{0} sin resolver", openComments)}>{openComments}</span>}</button>
             ))}
           </div>
           {ui.tab === "scene" && <ScenePane scene={scene} />}
@@ -78,8 +83,8 @@ function Navigator({ scenes, current, onPick }: { scenes: Scene[]; current: stri
   const list = scenes.filter((s) => !q || `${s.heading.text} ${s.synopsis} ${s.characters.join(" ")}`.toLowerCase().includes(q.toLowerCase()));
   let lastAct = "";
   return (
-    <SidePanel title={`Escenas · ${scenes.length}`}>
-      <label className="st-search gs-nav-search"><Search size={13} /><input placeholder="Buscar escena o personaje" aria-label="Buscar escena" value={q} onChange={(e) => setQ(e.target.value)} /></label>
+    <SidePanel title={tt("Escenas · {0}", scenes.length)}>
+      <label className="st-search gs-nav-search"><Search size={13} /><input placeholder={tt("Buscar escena o personaje")} aria-label={tt("Buscar escena")} value={q} onChange={(e) => setQ(e.target.value)} /></label>
       <div className="gs-scene-list">
         {list.map((s) => {
           const act = s.act !== lastAct ? (lastAct = s.act) : null;
@@ -88,13 +93,13 @@ function Navigator({ scenes, current, onPick }: { scenes: Scene[]; current: stri
               {act && <div className="gs-act">{act}</div>}
               <button type="button" className={`gs-scene-item ${current === s.id ? "is-on" : ""}`} style={{ borderLeftColor: colorOf(s.color) }} onClick={() => onPick(s.id)}>
                 <span className="n">{s.number}</span>
-                <span className="h"><b>{s.heading.omitted ? "OMITIDA" : s.heading.text || "Escena sin encabezado"}</b>{s.heading.synopsis && <span className="s">{s.heading.synopsis}</span>}</span>
+                <span className="h"><b>{s.heading.omitted ? tt("OMITIDA") : s.heading.text || tt("Escena sin encabezado")}</b>{s.heading.synopsis && <span className="s">{s.heading.synopsis}</span>}</span>
                 <span className="p">{s.pageLabel}</span>
               </button>
             </div>
           );
         })}
-        {!list.length && <p className="st-muted px-3 py-4 text-xs">{scenes.length ? "Ninguna escena coincide." : "Escribe un encabezado (INT. o EXT.) para crear la primera escena."}</p>}
+        {!list.length && <p className="st-muted px-3 py-4 text-xs">{scenes.length ? tt("Ninguna escena coincide.") : tt("Escribe un encabezado (INT. o EXT.) para crear la primera escena.")}</p>}
       </div>
     </SidePanel>
   );
@@ -102,24 +107,24 @@ function Navigator({ scenes, current, onPick }: { scenes: Scene[]; current: stri
 
 function ScenePane({ scene }: { scene: Scene | null }) {
   const format = useDoc().format;
-  if (!scene) return <div className="gs-pane st-muted text-xs">Coloca el cursor dentro de una escena para ver y editar su sinopsis, acto y color.</div>;
+  if (!scene) return <div className="gs-pane st-muted text-xs">{tt("Coloca el cursor dentro de una escena para ver y editar su sinopsis, acto y color.")}</div>;
   const h = scene.heading;
   return (
     <div className="gs-pane">
       <div>
-        <div className="st-section-title">Escena {scene.number}</div>
+        <div className="st-section-title">{tt("Escena")} {scene.number}</div>
         <div className="mt-1 font-semibold" style={{ fontFamily: "var(--font-script)" }}>{h.text}</div>
-        <div className="st-muted mt-1 text-xs">Página {scene.pageLabel} · {scene.duration}{format !== "comic" && format !== "theatre" && ` · ${scene.intExt} · ${scene.dayNight}`}</div>
+        <div className="st-muted mt-1 text-xs">{tt("Página")} {scene.pageLabel} · {scene.duration}{format !== "comic" && format !== "theatre" && ` · ${scene.intExt} · ${scene.dayNight}`}</div>
       </div>
-      <label className="gs-field">Sinopsis<textarea className="st-input" rows={4} value={h.synopsis ?? ""} placeholder="De qué trata la escena" onChange={(e) => patchBlock(h.id, { synopsis: e.target.value })} /></label>
-      <label className="gs-field">Acto
+      <label className="gs-field">{tt("Sinopsis")}<textarea className="st-input" rows={4} value={h.synopsis ?? ""} placeholder={tt("De qué trata la escena")} onChange={(e) => patchBlock(h.id, { synopsis: e.target.value })} /></label>
+      <label className="gs-field">{tt("Acto")}
         <select className="st-select" value={scene.act} onChange={(e) => patchBlock(h.id, { act: e.target.value })}>
           {["ACTO I", "ACTO II", "ACTO III", "ACTO IV", "ACTO V"].map((a) => <option key={a}>{a}</option>)}
         </select>
       </label>
-      <div className="gs-field">Color de la tarjeta<ColorPicker value={scene.color} onChange={(c) => patchBlock(h.id, { color: c })} /></div>
-      <div className="gs-field">Personajes
-        <div className="flex flex-wrap gap-1">{scene.characters.length ? scene.characters.map((c) => <span key={c} className="gs-chip">{c}</span>) : <span className="st-muted text-xs font-normal">Sin diálogos</span>}</div>
+      <div className="gs-field">{tt("Color de la tarjeta")}<ColorPicker value={scene.color} onChange={(c) => patchBlock(h.id, { color: c })} /></div>
+      <div className="gs-field">{tt("Personajes")}
+        <div className="flex flex-wrap gap-1">{scene.characters.length ? scene.characters.map((c) => <span key={c} className="gs-chip">{c}</span>) : <span className="st-muted text-xs font-normal">{tt("Sin diálogos")}</span>}</div>
       </div>
     </div>
   );
@@ -135,22 +140,22 @@ function RevisionPane({ doc }: { doc: ScreenplayDocument }) {
   });
   return (
     <div className="gs-pane">
-      <p className="st-muted text-xs leading-relaxed">Cada ronda de revisión toma como referencia el guion tal como estaba al empezarla. Los cambios desde entonces se marcan con un asterisco en el margen.</p>
+      <p className="st-muted text-xs leading-relaxed">{tt("Cada ronda de revisión toma como referencia el guion tal como estaba al empezarla. Los cambios desde entonces se marcan con un asterisco en el margen.")}</p>
       <div className="gs-list">
         {doc.revisions.map((r) => (
           <button key={r.id} type="button" className={`gs-row ${r.id === doc.activeRevisionId ? "is-on" : ""}`} onClick={() => patchDoc({ activeRevisionId: r.id })}>
             <span className="size-3 rounded-full border" style={{ background: r.color }} />
-            <span className="flex-1 text-left font-medium">Revisión {r.name}</span>
+            <span className="flex-1 text-left font-medium">{tt("Revisión")} {r.name}</span>
             <span className="st-muted text-[11px]">{r.date}</span>
           </button>
         ))}
       </div>
-      <button type="button" className="st-action" onClick={newRound}><Plus /> Nueva ronda ({next.name})</button>
-      <div className="gs-kpi"><strong>{changed.size}</strong><span>bloques cambiados en la revisión {active?.name.toLowerCase() ?? ""}</span></div>
+      <button type="button" className="st-action" onClick={newRound}><Plus /> {tt("Nueva ronda (")}{next.name})</button>
+      <div className="gs-kpi"><strong>{changed.size}</strong><span>{tt("bloques cambiados en la revisión")} {active?.name.toLowerCase() ?? ""}</span></div>
       <div className="flex flex-col gap-2">
-        <button type="button" className="st-action" onClick={() => patchDoc(doc.pagesLocked ? { pagesLocked: false } : { pagesLocked: true, lockedPageBaseline: structuredClone(doc.blocks) })}>{doc.pagesLocked ? <Unlock /> : <Lock />} {doc.pagesLocked ? "Desbloquear páginas" : "Bloquear páginas (12A, 12B…)"}</button>
-        <button type="button" className="st-action" onClick={() => patchDoc(doc.sceneNumbersLocked ? { sceneNumbersLocked: false } : { sceneNumbersLocked: true, lockedSceneBaseline: structuredClone(doc.blocks) })}>{doc.sceneNumbersLocked ? <Unlock /> : <Lock />} {doc.sceneNumbersLocked ? "Desbloquear numeración" : "Bloquear numeración de escenas"}</button>
-        <button type="button" className="st-action" disabled={!changed.size} onClick={() => void exportScreenplayPDF(doc, { changedOnly: true })}>Exportar páginas cambiadas (PDF)</button>
+        <button type="button" className="st-action" onClick={() => patchDoc(doc.pagesLocked ? { pagesLocked: false } : { pagesLocked: true, lockedPageBaseline: structuredClone(doc.blocks) })}>{doc.pagesLocked ? <Unlock /> : <Lock />} {doc.pagesLocked ? tt("Desbloquear páginas") : tt("Bloquear páginas (12A, 12B…)")}</button>
+        <button type="button" className="st-action" onClick={() => patchDoc(doc.sceneNumbersLocked ? { sceneNumbersLocked: false } : { sceneNumbersLocked: true, lockedSceneBaseline: structuredClone(doc.blocks) })}>{doc.sceneNumbersLocked ? <Unlock /> : <Lock />} {doc.sceneNumbersLocked ? tt("Desbloquear numeración") : tt("Bloquear numeración de escenas")}</button>
+        <button type="button" className="st-action" disabled={!changed.size} onClick={() => void exportScreenplayPDF(doc, { changedOnly: true })}>{tt("Exportar páginas cambiadas (PDF)")}</button>
       </div>
     </div>
   );
@@ -236,18 +241,18 @@ function VoicePane({ doc, editor }: { doc: ScreenplayDocument; editor: Editor | 
   }, [segments, narrator, voices, doc.characters, editor]);
   const stop = () => { speechSynthesis.cancel(); cur.current = -1; setIdx(-1); setState("stopped"); };
   const speakers = [...new Set(segments.map((s) => s.speaker).filter((s) => s !== "NARRADOR"))];
-  if (!supported) return <div className="gs-pane st-muted text-xs">Este navegador no ofrece síntesis de voz.</div>;
+  if (!supported) return <div className="gs-pane st-muted text-xs">{tt("Este navegador no ofrece síntesis de voz.")}</div>;
   const voiceSelect = (value: string, onChange: (v: string) => void, label: string) => (
     <label className="gs-field" key={label}>{label}
       <select className="st-select" value={value} onChange={(e) => onChange(e.target.value)}>
-        <option value="">Voz en español por defecto</option>
+        <option value="">{tt("Voz en español por defecto")}</option>
         {voices.map((v) => <option key={v.voiceURI} value={v.voiceURI}>{v.name} · {v.lang}</option>)}
       </select>
     </label>
   );
   return (
     <div className="gs-pane">
-      <p className="st-muted text-xs leading-relaxed">Escucha el guion con una voz para el narrador y otra para cada personaje. Empieza desde la línea del cursor.</p>
+      <p className="st-muted text-xs leading-relaxed">{tt("Escucha el guion con una voz para el narrador y otra para cada personaje. Empieza desde la línea del cursor.")}</p>
       <div className="flex items-center gap-2">
         <button type="button" className="st-action is-primary" onClick={() => {
           if (state === "playing") { speechSynthesis.pause(); setState("paused"); return; }
@@ -255,10 +260,10 @@ function VoicePane({ doc, editor }: { doc: ScreenplayDocument; editor: Editor | 
           let start = 0;
           if (editor) { const pos = editor.state.selection.from; const ids = readBlocks(editor.state.doc).filter((b) => b.pos <= pos).map((b) => b.id); const k = segments.findIndex((s) => s.blockId === ids.at(-1)); start = k >= 0 ? k : 0; }
           speak(start);
-        }}>{state === "playing" ? <><Pause /> Pausa</> : <><Play /> {state === "paused" ? "Seguir" : "Escuchar"}</>}</button>
-        <button type="button" className="st-action" onClick={stop} disabled={state === "stopped"}><Square /> Parar</button>
+        }}>{state === "playing" ? <><Pause /> {tt("Pausa")}</> : <><Play /> {state === "paused" ? tt("Seguir") : tt("Escuchar")}</>}</button>
+        <button type="button" className="st-action" onClick={stop} disabled={state === "stopped"}><Square /> {tt("Parar")}</button>
       </div>
-      <span className="st-muted text-[11px]">{idx >= 0 ? `Línea ${idx + 1} de ${segments.length}` : `${segments.length} líneas`}</span>
+      <span className="st-muted text-[11px]">{idx >= 0 ? tt("Línea {0} de {1}", idx + 1, segments.length) : tt("{0} líneas", segments.length)}</span>
       {voiceSelect(narrator, setNarrator, "Narrador")}
       {speakers.map((name) => voiceSelect(doc.characters[name]?.voice ?? "", (v) => updateDoc((d) => ({ ...d, characters: { ...d.characters, [name]: { bio: "", notes: "", ...d.characters[name], voice: v } } })), name))}
     </div>

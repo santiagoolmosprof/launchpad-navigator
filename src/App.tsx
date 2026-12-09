@@ -3,14 +3,16 @@ import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import Launcher from "@/suite/Launcher";
 import NotFound from "@/suite/NotFound";
+import { PwaStatus } from "@/suite/pwa/PwaStatus";
 
+import { tt } from "@/suite/i18n";
 // Cada app se carga solo cuando se abre, para que el menú principal arranque rápido.
 const VectorApp = lazy(() => import("@/apps/vector/VectorApp"));
 const FolioApp = lazy(() => import("@/apps/folio/FolioApp"));
 const GuionApp = lazy(() => import("@/apps/guion/GuionApp"));
 
 function Loading() {
-  return <div className="grid h-full place-items-center text-sm text-muted-foreground">Cargando…</div>;
+  return <div className="grid h-full place-items-center text-sm text-muted-foreground">{tt("Cargando…")}</div>;
 }
 
 export default function App() {
@@ -28,6 +30,7 @@ export default function App() {
           </Routes>
         </Suspense>
       </BrowserRouter>
+      <PwaStatus />
     </TooltipProvider>
   );
 }

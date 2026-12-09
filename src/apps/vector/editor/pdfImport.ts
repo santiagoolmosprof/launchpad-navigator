@@ -1,3 +1,4 @@
+import { tt } from "@/suite/i18n";
 /**
  * Apertura de PDF (y de .ai guardados con compatibilidad PDF, que es lo habitual en Illustrator).
  * Cada página se convierte a SVG con pdf.js y pasa por el mismo importador que los .svg, así que
@@ -12,8 +13,8 @@ export async function pdfToSvgs(buf: ArrayBuffer, fileName: string): Promise<{ p
   const head = new TextDecoder().decode(new Uint8Array(buf, 0, Math.min(1024, buf.byteLength)));
   if (!head.includes("%PDF")) {
     throw new Error(/\.ai$/i.test(fileName)
-      ? "Este archivo de Illustrator no se guardó con «Crear archivo compatible con PDF», así que no se puede leer. Vuelve a guardarlo con esa opción o expórtalo como PDF o SVG."
-      : "El archivo no es un PDF válido.");
+      ? tt("Este archivo de Illustrator no se guardó con «Crear archivo compatible con PDF», así que no se puede leer. Vuelve a guardarlo con esa opción o expórtalo como PDF o SVG.")
+      : tt("El archivo no es un PDF válido."));
   }
   const [pdfjs, worker] = await Promise.all([
     import("pdfjs-dist/legacy/build/pdf.js"),

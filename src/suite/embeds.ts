@@ -4,6 +4,7 @@ import { docStore, listEntries, type SuiteEntry } from "./storage/registry";
 import type { ScreenplayDocument } from "@/apps/guion/lib/types";
 import type { Doc as VectorDoc } from "@/apps/vector/editor/types";
 
+import { tt } from "@/suite/i18n";
 /**
  * Incrustaciones vivas: un dibujo de Vector (una mesa de trabajo) o un guion de Guion (completo o
  * una escena) dentro de un documento de Folio.
@@ -39,7 +40,7 @@ export async function embedParts(kind: EmbedKind, docId: string): Promise<EmbedP
   const d = await guionStore.get(docId);
   if (!d) return [];
   const { deriveScenes } = await import("@/apps/guion/lib/utils");
-  return [{ id: "", label: "Guion completo" }, ...deriveScenes(d).map((s) => ({ id: s.id, label: `${s.number}. ${s.heading.text}`, hint: s.pageLabel ? `pág. ${s.pageLabel}` : undefined }))];
+  return [{ id: "", label: tt("Guion completo") }, ...deriveScenes(d).map((s) => ({ id: s.id, label: `${s.number}. ${s.heading.text}`, hint: s.pageLabel ? tt("pág. {0}", s.pageLabel) : undefined }))];
 }
 
 /** Genera la instantánea actual de la parte incrustada, o null si el original ya no existe. */
@@ -60,7 +61,7 @@ export async function buildSnapshot(ref: EmbedRef, updatedAt?: string): Promise<
   if (!ref.part) return { title: d.title, updatedAt: stamp, html: scriptBlocksToHtml(d.blocks, { inlineStyles: true }) };
   const scene = deriveScenes(d).find((s) => s.id === ref.part);
   if (!scene) return null;
-  return { title: `${d.title} · Escena ${scene.number}`, updatedAt: stamp, html: scriptBlocksToHtml(scene.blocks, { inlineStyles: true }) };
+  return { title: tt("{0} · Escena {1}", d.title, scene.number), updatedAt: stamp, html: scriptBlocksToHtml(scene.blocks, { inlineStyles: true }) };
 }
 
 /** SVG en data URL → PNG (los exportadores de PDF y Word no admiten SVG). */

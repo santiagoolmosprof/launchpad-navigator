@@ -1,6 +1,7 @@
 import { ed, useEd } from "./store";
 import type { CustomFont, Doc, Node } from "./types";
 
+import { tt } from "@/suite/i18n";
 /**
  * Fuentes propias (.ttf, .otf, .woff, .woff2). Se incrustan en el documento para que viajen con él,
  * se registran en el navegador con FontFace y se incluyen en el SVG exportado.
@@ -23,21 +24,21 @@ export function syncFonts(fonts: CustomFont[] | undefined) {
       document.fonts.add(face);
       // Al cargar, cambian las medidas del texto: se vuelve a componer.
       useEd.setState({ fontTick: useEd.getState().fontTick + 1 });
-    }).catch(() => { registered.delete(f.family); ed().notify(`No se pudo cargar la fuente «${f.family}».`, "error"); });
+    }).catch(() => { registered.delete(f.family); ed().notify(tt("No se pudo cargar la fuente «{0}».", f.family), "error"); });
   }
 }
 
 const readAsDataURL = (file: File) => new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result as string); r.onerror = () => rej(r.error); r.readAsDataURL(file); });
 
 export async function addFontFile(file: File) {
-  if (!/\.(ttf|otf|woff2?)$/i.test(file.name)) return ed().notify("Formatos admitidos: .ttf, .otf, .woff y .woff2.", "error");
-  if (file.size > MAX_BYTES) return ed().notify("La fuente pesa más de 6 MB: se incrusta en el documento y lo haría muy pesado.", "error");
+  if (!/\.(ttf|otf|woff2?)$/i.test(file.name)) return ed().notify(tt("Formatos admitidos: .ttf, .otf, .woff y .woff2."), "error");
+  if (file.size > MAX_BYTES) return ed().notify(tt("La fuente pesa más de 6 MB: se incrusta en el documento y lo haría muy pesado."), "error");
   const family = file.name.replace(/\.(ttf|otf|woff2?)$/i, "").replace(/[-_]+/g, " ").replace(/\s+(Regular|Normal)$/i, "").trim() || "Fuente";
   const raw = await readAsDataURL(file);
   // El tipo MIME del navegador suele faltar para fuentes: se fija para que FontFace y el SVG lo acepten.
   const data = raw.replace(/^data:[^;,]*/, `data:font/${fontFormat(file.name) === "opentype" ? "otf" : fontFormat(file.name) === "truetype" ? "ttf" : fontFormat(file.name)}`);
   const { doc, selection } = ed();
-  if (doc.fonts?.some((f) => f.family === family)) return ed().notify(`«${family}» ya está en el documento.`);
+  if (doc.fonts?.some((f) => f.family === family)) return ed().notify(tt("«{0}» ya está en el documento.", family));
   ed().commit("Cargar fuente", (d) => {
     (d.fonts ??= []).push({ family, data, file: file.name });
     // Se aplica al texto seleccionado.
@@ -47,7 +48,7 @@ export async function addFontFile(file: File) {
       d.layers.forEach((l) => rec(l.children));
     }
   });
-  ed().notify(`Fuente «${family}» añadida al documento.`);
+  ed().notify(tt("Fuente «{0}» añadida al documento.", family));
 }
 
 /** Bytes de una fuente propia para contornear texto (opentype.js no lee woff2). */

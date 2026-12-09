@@ -3,6 +3,7 @@ import type { Node as PMNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 
+import { tt } from "@/suite/i18n";
 /* ---------- Campos de encabezado y pie ---------- */
 
 export interface PageChrome {
@@ -14,10 +15,10 @@ export interface PageChrome {
 }
 
 export const FIELDS = [
-  { token: "{página}", label: "Número de página" },
-  { token: "{páginas}", label: "Total de páginas" },
-  { token: "{título}", label: "Título del documento" },
-  { token: "{fecha}", label: "Fecha" },
+  { token: "{página}", label: tt("Número de página") },
+  { token: "{páginas}", label: tt("Total de páginas") },
+  { token: "{título}", label: tt("Título del documento") },
+  { token: "{fecha}", label: tt("Fecha") },
 ] as const;
 
 export function fillFields(text: string, ctx: { page: number; pages: number; title: string; date?: Date }): string {

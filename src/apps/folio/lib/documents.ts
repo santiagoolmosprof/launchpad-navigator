@@ -6,6 +6,7 @@ import type { DocComment } from "@/suite/review/comments";
 import type { VersionMeta } from "@/suite/review/versions";
 import type { CiteStyle, Source } from "./citations";
 import type { MergeData } from "./merge";
+import { tt } from "@/suite/i18n";
 export type PageSize = "a4" | "letter";
 export type PageOrientation = "portrait" | "landscape";
 export type MarginPreset = "normal" | "narrow" | "wide";
@@ -70,14 +71,14 @@ export const DEFAULT_PAGE_SETTINGS: PageSettings = {
 };
 
 export const PAGE_DIMENSIONS_PX: Record<PageSize, { width: number; height: number; label: string }> = {
-  a4: { width: 794, height: 1123, label: "A4 (210 × 297 mm)" },
-  letter: { width: 816, height: 1056, label: "Letter (216 × 279 mm)" },
+  a4: { width: 794, height: 1123, label: tt("A4 (210 × 297 mm)") },
+  letter: { width: 816, height: 1056, label: tt("Letter (216 × 279 mm)") },
 };
 
 export const MARGIN_PX: Record<MarginPreset, { value: number; dxa: number; label: string }> = {
-  normal: { value: 84, dxa: 1440, label: "Normal (2,5 cm)" },
-  narrow: { value: 48, dxa: 720, label: "Estrecho (1,27 cm)" },
-  wide: { value: 116, dxa: 1980, label: "Ancho (3,5 cm)" },
+  normal: { value: 84, dxa: 1440, label: tt("Normal (2,5 cm)") },
+  narrow: { value: 48, dxa: 720, label: tt("Estrecho (1,27 cm)") },
+  wide: { value: 116, dxa: 1980, label: tt("Ancho (3,5 cm)") },
 };
 
 export function getSheetDimensions(settings: PageSettings): { width: number; minHeight: number; padding: number } {
@@ -93,9 +94,9 @@ export function getSheetDimensions(settings: PageSettings): { width: number; min
 export const DOCUMENT_TEMPLATES: DocumentTemplate[] = [
   {
     id: "propuesta",
-    name: "Propuesta de proyecto",
-    description: "Estructura ejecutiva con objetivos, alcance, cronograma y presupuesto.",
-    title: "Propuesta de proyecto — Portal de Clientes",
+    name: tt("Propuesta de proyecto"),
+    description: tt("Estructura ejecutiva con objetivos, alcance, cronograma y presupuesto."),
+    title: tt("Propuesta de proyecto — Portal de Clientes"),
     content: `<h1>Propuesta de proyecto: Portal de Clientes</h1>
 <p><strong>Cliente:</strong> Grupo Meridiano S.L. · <strong>Fecha:</strong> Diciembre de 2026 · <strong>Versión:</strong> 1.0</p>
 <h2>1. Resumen ejecutivo</h2>
@@ -140,9 +141,9 @@ export const DOCUMENT_TEMPLATES: DocumentTemplate[] = [
   },
   {
     id: "carta",
-    name: "Carta",
-    description: "Carta formal con membrete, fecha, cuerpo estructurado y firma.",
-    title: "Carta formal",
+    name: tt("Carta"),
+    description: tt("Carta formal con membrete, fecha, cuerpo estructurado y firma."),
+    title: tt("Carta formal"),
     content: `<p style="text-align: right">Madrid, 2 de diciembre de 2026</p>
 <p><strong>Estimada Laura Méndez,</strong><br/>Directora de Operaciones · Talleres Norte S.A.</p>
 <h2>Asunto: Confirmación de colaboración anual</h2>
@@ -153,9 +154,9 @@ export const DOCUMENT_TEMPLATES: DocumentTemplate[] = [
   },
   {
     id: "acta",
-    name: "Acta de reunión",
-    description: "Registro de asistentes, temas tratados, acuerdos y responsables.",
-    title: "Acta de reunión semanal",
+    name: tt("Acta de reunión"),
+    description: tt("Registro de asistentes, temas tratados, acuerdos y responsables."),
+    title: tt("Acta de reunión semanal"),
     content: `<h1>Acta de reunión — Seguimiento de producto</h1>
 <p><strong>Fecha:</strong> 2 de diciembre de 2026 · <strong>Hora:</strong> 10:00 – 10:45 · <strong>Lugar:</strong> Sala 3 / Videollamada</p>
 <h2>Asistentes</h2>
@@ -193,14 +194,14 @@ export const DOCUMENT_TEMPLATES: DocumentTemplate[] = [
   },
   {
     id: "academico",
-    name: "Trabajo académico",
-    description: "Portada, resumen, citas en APA, una ecuación numerada y bibliografía automática.",
-    title: "El guion como documento técnico",
+    name: tt("Trabajo académico"),
+    description: tt("Portada, resumen, citas en APA, una ecuación numerada y bibliografía automática."),
+    title: tt("El guion como documento técnico"),
     citeStyle: "apa",
     sources: [
-      { id: "src-field", type: "book", authors: [{ family: "Field", given: "Syd" }], title: "El manual del guionista", publisher: "Plot Ediciones", place: "Madrid", year: "1995" },
-      { id: "src-ruiz", type: "article", authors: [{ family: "Ruiz", given: "Ana" }, { family: "Gil", given: "Luis" }], title: "La página como unidad de medida en la producción audiovisual", container: "Revista de Estudios Fílmicos", volume: "12", issue: "3", pages: "45-67", year: "2019" },
-      { id: "src-web", type: "web", authors: [{ family: "Navarro", given: "Elena" }], title: "Cómo se calcula el desglose de un guion", container: "Cuaderno de producción", year: "2024", url: "https://ejemplo.org/desglose" },
+      { id: "src-field", type: "book", authors: [{ family: "Field", given: "Syd" }], title: tt("El manual del guionista"), publisher: "Plot Ediciones", place: "Madrid", year: "1995" },
+      { id: "src-ruiz", type: "article", authors: [{ family: "Ruiz", given: "Ana" }, { family: "Gil", given: "Luis" }], title: tt("La página como unidad de medida en la producción audiovisual"), container: "Revista de Estudios Fílmicos", volume: "12", issue: "3", pages: "45-67", year: "2019" },
+      { id: "src-web", type: "web", authors: [{ family: "Navarro", given: "Elena" }], title: tt("Cómo se calcula el desglose de un guion"), container: "Cuaderno de producción", year: "2024", url: "https://ejemplo.org/desglose" },
     ],
     content: `<p data-style="title">El guion como documento técnico</p>
 <p data-style="subtitle">Trabajo de la asignatura Escritura Audiovisual · Curso 2026-2027</p>
@@ -219,9 +220,9 @@ export const DOCUMENT_TEMPLATES: DocumentTemplate[] = [
   },
   {
     id: "combinar",
-    name: "Carta para combinar",
-    description: "Carta con campos de combinación y una lista de ejemplo: una carta por destinatario.",
-    title: "Invitación al preestreno",
+    name: tt("Carta para combinar"),
+    description: tt("Carta con campos de combinación y una lista de ejemplo: una carta por destinatario."),
+    title: tt("Invitación al preestreno"),
     merge: {
       name: "invitados.csv",
       fields: ["Nombre", "Apellidos", "Empresa", "Ciudad", "Tratamiento"],
@@ -257,7 +258,7 @@ export async function saveUserTemplates(list: DocumentTemplate[]) {
 /** Plantilla a partir de un documento: guarda texto, página, estilos, fuentes y datos de combinación. */
 export function templateFromDocument(doc: FolioDocument, name: string, description = ""): DocumentTemplate {
   return {
-    id: newId("tpl"), name, description: description || "Plantilla propia", title: doc.title, content: doc.content, user: true,
+    id: newId("tpl"), name, description: description || tt("Plantilla propia"), title: doc.title, content: doc.content, user: true,
     pageSettings: structuredClone(doc.pageSettings),
     ...(doc.styles ? { styles: structuredClone(doc.styles) } : {}),
     ...(doc.sources?.length ? { sources: structuredClone(doc.sources) } : {}),
@@ -281,7 +282,7 @@ export function createDocumentFromTemplate(template?: DocumentTemplate): FolioDo
   const now = new Date().toISOString();
   return {
     id: generateDocId(),
-    title: template ? template.title : "Documento sin título",
+    title: template ? template.title : tt("Documento sin título"),
     content: template ? template.content : "<p></p>",
     pageSettings: { ...DEFAULT_PAGE_SETTINGS, ...(template?.pageSettings ?? {}) },
     ...(template?.styles ? { styles: structuredClone(template.styles) } : {}),
@@ -313,7 +314,7 @@ export function readLegacyDocuments(): FolioDocument[] {
   let parsed: unknown;
   try { parsed = JSON.parse(raw); } catch { parsed = null; }
   if (!Array.isArray(parsed) || !parsed.every(isStoredDocument)) {
-    throw new Error("Los documentos guardados por una versión anterior no se pudieron leer. No se han sobrescrito. Exporta una copia de seguridad antes de borrar el almacenamiento del navegador.");
+    throw new Error(tt("Los documentos guardados por una versión anterior no se pudieron leer. No se han sobrescrito. Exporta una copia de seguridad antes de borrar el almacenamiento del navegador."));
   }
   return parsed as FolioDocument[];
 }

@@ -4,6 +4,7 @@ import { customFontBuffer } from "./fonts";
 import { ed } from "./store";
 import type { Pt, SubPath, TextNode } from "./types";
 
+import { tt } from "@/suite/i18n";
 /**
  * Contornos de texto. Las letras se convierten en trazados con opentype.js a partir de fuentes
  * libres incluidas en la app (subconjunto latino, .woff). Las fuentes de sistema se sustituyen
@@ -108,7 +109,7 @@ export async function textToSubs(n: TextNode): Promise<TextOutline> {
   if (ed().doc.fonts?.some((f) => f.family === n.font)) notes.push(`«${n.font}» está en formato woff2, que no se puede contornear: se ha usado Arimo.`);
   const fam = FAMILY[n.font] ?? ["arimo", "Arimo", true];
   const file = pickFile(fam[0], n.weight, n.italic);
-  if (!file) throw new Error("No hay fuentes disponibles para contornear el texto.");
+  if (!file) throw new Error(tt("No hay fuentes disponibles para contornear el texto."));
   if (fam[2] || !FAMILY[n.font]) notes.push(`«${n.font}» se ha sustituido por ${fam[1]}.`);
   if (file.italicMissing) notes.push(`${fam[1]} no tiene cursiva: se ha usado la redonda.`);
   const font = await loadFont(file.key);

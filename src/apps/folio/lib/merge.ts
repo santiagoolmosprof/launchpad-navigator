@@ -3,6 +3,7 @@ import type { Node as PMNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 
+import { tt } from "@/suite/i18n";
 /**
  * Combinación de correspondencia: campos «Nombre» en el texto y una tabla de datos (CSV, Excel o
  * pegada). Con la vista previa activa, cada campo muestra el valor del registro en curso; al
@@ -46,7 +47,7 @@ export const MergeField = Node.create({
         const value = (decos.find((d) => (d.spec as { merge?: boolean }).merge)?.spec as { value?: string } | undefined)?.value;
         dom.classList.toggle("is-preview", value !== undefined);
         dom.textContent = value !== undefined ? value || " " : `«${node.attrs.name}»`;
-        dom.title = value !== undefined ? `Campo «${node.attrs.name}»` : "Campo de combinación";
+        dom.title = value !== undefined ? `Campo «${node.attrs.name}»` : tt("Campo de combinación");
       };
       paint(decorations as readonly Decoration[]);
       return {
@@ -131,7 +132,7 @@ export async function parseXLSX(data: ArrayBuffer): Promise<string[][]> {
     if (target) sheetPath = target.startsWith("/") ? target.slice(1) : `xl/${target.replace(/^\.\//, "")}`;
   }
   const sheet = zip.file(sheetPath);
-  if (!sheet) throw new Error("El libro no tiene hojas");
+  if (!sheet) throw new Error(tt("El libro no tiene hojas"));
   const out: string[][] = [];
   for (const r of Array.from(xml(await sheet.async("string")).getElementsByTagName("row"))) {
     const row: string[] = [];

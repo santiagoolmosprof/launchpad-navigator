@@ -6,6 +6,7 @@ import type {
 } from "./types";
 import { layoutOf, lineBlockIds, paginateBlocks, paginateDocument, sceneNumberMap, wrapBlock, type Layout } from './paginate';
 
+import { tt } from "@/suite/i18n";
 export const CARD_COLORS: Record<string, string> = {
   ochre: "#d5a54a",
   sage: "#7f9f89",
@@ -15,14 +16,14 @@ export const CARD_COLORS: Record<string, string> = {
 };
 
 export const REVISION_ROUNDS = [
-  { name: "Blanca", color: "#e8e6df" },
-  { name: "Azul", color: "#87a9cf" },
-  { name: "Rosa", color: "#e6a6b8" },
-  { name: "Amarilla", color: "#e8ce67" },
-  { name: "Verde", color: "#8db78f" },
-  { name: "Dorada", color: "#caa45a" },
-  { name: "Salmón", color: "#dc9a83" },
-  { name: "Cereza", color: "#b95f67" },
+  { name: tt("Blanca"), color: "#e8e6df" },
+  { name: tt("Azul"), color: "#87a9cf" },
+  { name: tt("Rosa"), color: "#e6a6b8" },
+  { name: tt("Amarilla"), color: "#e8ce67" },
+  { name: tt("Verde"), color: "#8db78f" },
+  { name: tt("Dorada"), color: "#caa45a" },
+  { name: tt("Salmón"), color: "#dc9a83" },
+  { name: tt("Cereza"), color: "#b95f67" },
 ];
 
 export const BREAKDOWN_COLORS: Record<BreakdownCategory, string> = {

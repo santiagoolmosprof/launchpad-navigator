@@ -3,6 +3,7 @@ import type { Node as PMNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { bibliography, BIB_TITLE, citedOrder, citeLabel, type CiteStyle, type Seg, type Source } from "./citations";
 
+import { tt } from "@/suite/i18n";
 /**
  * Citas en el texto (`<span data-citation="id1,id2" data-locator>`) y bibliografía
  * (`<div data-bibliography>`). Su texto se guarda en el propio nodo (así viaja tal cual en el HTML,
@@ -39,7 +40,7 @@ export const Citation = Node.create<CitationOptions>({
     label: { default: "", parseHTML: (el: HTMLElement) => el.textContent ?? "", renderHTML: () => ({}) },
   }),
   parseHTML: () => [{ tag: "span[data-citation]", priority: 60 }],
-  renderHTML: ({ node, HTMLAttributes }) => ["span", mergeAttributes(HTMLAttributes, { class: "folio-citation", title: "Doble clic para editar la cita" }), (node.attrs.label as string) || "(cita)"],
+  renderHTML: ({ node, HTMLAttributes }) => ["span", mergeAttributes(HTMLAttributes, { class: "folio-citation", title: tt("Doble clic para editar la cita") }), (node.attrs.label as string) || "(cita)"],
   renderText: ({ node }) => node.attrs.label as string,
   addCommands() {
     return {

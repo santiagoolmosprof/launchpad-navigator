@@ -1,6 +1,7 @@
 import { mergeAttributes, Node } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
 
+import { tt } from "@/suite/i18n";
 /**
  * Ecuaciones en LaTeX: en línea («$x^2$» dentro del párrafo) o en bloque (centradas y, si se quiere,
  * numeradas). En el HTML se guardan como `<span data-math="inline" data-latex>` y
@@ -33,7 +34,7 @@ function paint(target: HTMLElement, latex: string, display: boolean) {
       target.classList.remove("is-error");
       target.removeAttribute("title");
     } catch (e) {
-      target.textContent = latex || "Ecuación vacía";
+      target.textContent = latex || tt("Ecuación vacía");
       target.classList.add("is-error");
       target.title = e instanceof Error ? e.message : String(e);
     }

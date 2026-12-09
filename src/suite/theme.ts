@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { MenuItem } from "./shell/menu";
 
+import { locale, LOCALES, setLocale, tt } from "@/suite/i18n";
 /**
  * Tema claro/oscuro común a toda la suite. La preferencia se guarda en localStorage y se
  * aplica en <html data-theme="light|dark"> (y la clase .dark para Tailwind), así que vale
@@ -64,13 +65,18 @@ export function useTheme() {
   return { pref: pref as ThemePref, resolved: resolved as "light" | "dark", darkPaper: paper === "true" };
 }
 
+/** Submenú "Idioma" (recarga la app en el idioma elegido). */
+export function languageMenu(): MenuItem {
+  return { sub: tt("Idioma"), items: LOCALES.map((l) => ({ label: l.name, checked: locale() === l.id, run: () => setLocale(l.id) })) };
+}
+
 /** Submenú "Tema" para el menú Ver de las apps de documentos. */
 export function themeMenu(pref: ThemePref, paper: boolean): MenuItem {
-  return { sub: "Tema", items: [
-    { label: "Claro", checked: pref === "light", run: () => setThemePref("light") },
-    { label: "Oscuro", checked: pref === "dark", run: () => setThemePref("dark") },
-    { label: "Según el sistema", checked: pref === "system", run: () => setThemePref("system") },
+  return { sub: tt("Tema"), items: [
+    { label: tt("Claro"), checked: pref === "light", run: () => setThemePref("light") },
+    { label: tt("Oscuro"), checked: pref === "dark", run: () => setThemePref("dark") },
+    { label: tt("Según el sistema"), checked: pref === "system", run: () => setThemePref("system") },
     "-",
-    { label: "Papel oscuro", checked: paper, disabled: resolvedTheme(pref) !== "dark", why: "Solo con el tema oscuro", run: () => setDarkPaper(!paper) },
+    { label: tt("Papel oscuro"), checked: paper, disabled: resolvedTheme(pref) !== "dark", why: tt("Solo con el tema oscuro"), run: () => setDarkPaper(!paper) },
   ] };
 }

@@ -10,6 +10,7 @@ import { paintCss, TOOLS, useActiveStyle } from "./Toolbar";
 import { useMods } from "./touch";
 import type { Tool } from "./types";
 
+import { tt } from "@/suite/i18n";
 const KEY = "vector:ui";
 
 /**
@@ -21,7 +22,8 @@ export function useTabletMode(): [boolean, (v: boolean) => void] {
     if (typeof window === "undefined") return false;
     const pick = new URLSearchParams(location.search).get("ui") ?? localStorage.getItem(KEY);
     if (pick === "tablet" || pick === "desktop") return pick === "tablet";
-    return matchMedia("(pointer: coarse)").matches && innerWidth >= 700;
+    // Pantallas táctiles (iPad, tabletas y teléfonos) y ventanas muy estrechas: interfaz táctil.
+    return matchMedia("(pointer: coarse)").matches || innerWidth < 700;
   });
   return [tablet, (v) => { localStorage.setItem(KEY, v ? "tablet" : "desktop"); setTablet(v); }];
 }
@@ -50,7 +52,7 @@ function RailGroup({ group }: { group: Tool[] }) {
   return (
     <div className="vs-rail-group relative">
       <button
-        aria-label={multi ? `${shown.label} (más herramientas)` : shown.label} title={shown.label} aria-pressed={active} aria-expanded={multi ? open : undefined}
+        aria-label={multi ? tt("{0} (más herramientas)", shown.label) : shown.label} title={shown.label} aria-pressed={active} aria-expanded={multi ? open : undefined}
         className={`vs-tb-btn ${active ? "is-tool" : ""}`}
         onClick={() => { if (multi && active) setOpen(!open); else { ed().setTool(shown.t); setOpen(false); } }}
       >
@@ -106,31 +108,31 @@ export function TabletShell({ f, onDesktop }: { f: FileCmds; onDesktop: () => vo
 
   return (
     <div className="vs-tablet">
-      <main className="vs-stage" aria-label="Lienzo"><Canvas /></main>
+      <main className="vs-stage" aria-label={tt("Lienzo")}><Canvas /></main>
 
       <header className="vs-glass vs-tablet-top">
         <SuiteHomeLink className="size-10 rounded-xl" />
-        <button className="vs-tb-btn w-auto max-w-[40%] gap-1 px-3 font-medium" onClick={() => setMenu(menu ? null : "Archivo")} aria-label="Menú Archivo">
+        <button className="vs-tb-btn w-auto max-w-[40%] gap-1 px-3 font-medium" onClick={() => setMenu(menu ? null : "Archivo")} aria-label={tt("Menú Archivo")}>
           <span className="truncate">{name}</span><ChevronDown className="size-4 shrink-0 opacity-60" />
         </button>
         <div className="mx-auto flex items-center gap-1">
-          <button aria-label="Deshacer" disabled={!canUndo} className="vs-tb-btn" onClick={() => ed().undo()}><Undo2 /></button>
-          <button aria-label="Rehacer" disabled={!canRedo} className="vs-tb-btn" onClick={() => ed().redo()}><Redo2 /></button>
-          <button aria-label="Encajar mesa de trabajo" className="vs-tb-btn w-auto gap-1.5 px-3 tabular-nums" onClick={() => A.fitArtboard()}><Maximize className="!size-4" />{Math.round(zoom * 100)} %</button>
+          <button aria-label={tt("Deshacer")} disabled={!canUndo} className="vs-tb-btn" onClick={() => ed().undo()}><Undo2 /></button>
+          <button aria-label={tt("Rehacer")} disabled={!canRedo} className="vs-tb-btn" onClick={() => ed().redo()}><Redo2 /></button>
+          <button aria-label={tt("Encajar mesa de trabajo")} className="vs-tb-btn w-auto gap-1.5 px-3 tabular-nums" onClick={() => A.fitArtboard()}><Maximize className="!size-4" />{Math.round(zoom * 100)} %</button>
         </div>
-        <button aria-label="Más órdenes" className="vs-tb-btn" onClick={() => setMenu(menu ? null : "Objeto")}><Ellipsis /></button>
-        <button aria-label="Inspector" aria-pressed={inspector} className={`vs-tb-btn ${inspector ? "is-on" : ""}`} onClick={() => setInspector(!inspector)}><SlidersHorizontal /></button>
-        <button aria-label="Interfaz de escritorio" title="Interfaz de escritorio" className="vs-tb-btn" onClick={onDesktop}><Monitor /></button>
+        <button aria-label={tt("Más órdenes")} className="vs-tb-btn" onClick={() => setMenu(menu ? null : "Objeto")}><Ellipsis /></button>
+        <button aria-label={tt("Inspector")} aria-pressed={inspector} className={`vs-tb-btn ${inspector ? "is-on" : ""}`} onClick={() => setInspector(!inspector)}><SlidersHorizontal /></button>
+        <button aria-label={tt("Interfaz de escritorio")} title={tt("Interfaz de escritorio")} className="vs-tb-btn" onClick={onDesktop}><Monitor /></button>
       </header>
 
       {menu && (
         <div className="absolute inset-0 z-30" onPointerDown={() => setMenu(null)}>
-          <div role="dialog" aria-label={`Menú ${menu}`} className="vs-glass vs-tablet-sheet" onPointerDown={(e) => e.stopPropagation()}>
+          <div role="dialog" aria-label={tt("Menú {0}", menu)} className="vs-glass vs-tablet-sheet" onPointerDown={(e) => e.stopPropagation()}>
             <div className="flex gap-1 overflow-x-auto border-b border-border p-2">
               {menus.map((m) => (
                 <button key={m.title} className={`vs-tab-chip ${menu === m.title ? "is-on" : ""}`} onClick={() => setMenu(m.title)}>{m.title}</button>
               ))}
-              <button aria-label="Cerrar menú" className="vs-tb-btn ml-auto size-9" onClick={() => setMenu(null)}><X /></button>
+              <button aria-label={tt("Cerrar menú")} className="vs-tb-btn ml-auto size-9" onClick={() => setMenu(null)}><X /></button>
             </div>
             <div className="grid grid-cols-2 gap-1 overflow-y-auto p-2">
               {flatten(menus.find((m) => m.title === menu)?.items ?? []).map((it) => (
@@ -144,11 +146,11 @@ export function TabletShell({ f, onDesktop }: { f: FileCmds; onDesktop: () => vo
         </div>
       )}
 
-      <nav aria-label="Herramientas" className="vs-glass vs-tablet-rail">
+      <nav aria-label={tt("Herramientas")} className="vs-glass vs-tablet-rail">
         {RAIL.map((group) => <RailGroup key={group[0]} group={group} />)}
-        <button aria-label="Colocar imagen" title="Colocar imagen" className="vs-tb-btn" onClick={f.place}><ImageIcon /></button>
+        <button aria-label={tt("Colocar imagen")} title={tt("Colocar imagen")} className="vs-tb-btn" onClick={f.place}><ImageIcon /></button>
         <div className="my-1 h-px w-8 bg-border" />
-        <button aria-label="Relleno y trazo" className="relative size-11 shrink-0" onClick={() => setInspector(true)}>
+        <button aria-label={tt("Relleno y trazo")} className="relative size-11 shrink-0" onClick={() => setInspector(true)}>
           <span className="absolute left-1 top-1 size-6 rounded-md border border-border" style={{ background: paintCss(st.fill) }} />
           <span className="absolute bottom-1 right-1 size-6 rounded-md border-4 bg-transparent" style={{ borderColor: st.stroke.type === "solid" ? st.stroke.color : "var(--border)" }} />
         </button>
@@ -157,13 +159,13 @@ export function TabletShell({ f, onDesktop }: { f: FileCmds; onDesktop: () => vo
       <Modifiers />
 
       {sel.length > 0 && (
-        <div className="vs-glass vs-tablet-quick" role="toolbar" aria-label="Acciones rápidas">
-          <Quick label="Duplicar" onClick={A.duplicateSel}><Copy /></Quick>
-          {sel.length > 1 ? <Quick label="Agrupar" onClick={A.groupSel}><Group /></Quick> : <Quick label="Desagrupar" onClick={A.ungroupSel}><Ungroup /></Quick>}
-          {sel.length > 1 && <Quick label="Unir" onClick={() => void A.booleanSel("unite")}><Combine /></Quick>}
-          <Quick label="Traer al frente" onClick={() => A.arrangeSel("front")}><span className="text-xs font-semibold">Frente</span></Quick>
-          <Quick label="Enviar al fondo" onClick={() => A.arrangeSel("back")}><span className="text-xs font-semibold">Fondo</span></Quick>
-          <Quick label="Eliminar" onClick={A.deleteSel}><Trash2 className="text-destructive" /></Quick>
+        <div className="vs-glass vs-tablet-quick" role="toolbar" aria-label={tt("Acciones rápidas")}>
+          <Quick label={tt("Duplicar")} onClick={A.duplicateSel}><Copy /></Quick>
+          {sel.length > 1 ? <Quick label={tt("Agrupar")} onClick={A.groupSel}><Group /></Quick> : <Quick label={tt("Desagrupar")} onClick={A.ungroupSel}><Ungroup /></Quick>}
+          {sel.length > 1 && <Quick label={tt("Unir")} onClick={() => void A.booleanSel("unite")}><Combine /></Quick>}
+          <Quick label={tt("Traer al frente")} onClick={() => A.arrangeSel("front")}><span className="text-xs font-semibold">{tt("Frente")}</span></Quick>
+          <Quick label={tt("Enviar al fondo")} onClick={() => A.arrangeSel("back")}><span className="text-xs font-semibold">{tt("Fondo")}</span></Quick>
+          <Quick label={tt("Eliminar")} onClick={A.deleteSel}><Trash2 className="text-destructive" /></Quick>
         </div>
       )}
 
@@ -180,9 +182,9 @@ function Quick({ label, onClick, children }: { label: string; onClick: () => voi
 function Modifiers() {
   const { shift, alt, set } = useMods();
   return (
-    <div className="vs-tablet-mods" aria-label="Modificadores">
-      <button aria-pressed={shift} className={`vs-mod ${shift ? "is-on" : ""}`} onClick={() => set({ shift: !shift })}><ArrowBigUp />Proporción</button>
-      <button aria-pressed={alt} className={`vs-mod ${alt ? "is-on" : ""}`} onClick={() => set({ alt: !alt })}><Option />Alt</button>
+    <div className="vs-tablet-mods" aria-label={tt("Modificadores")}>
+      <button aria-pressed={shift} className={`vs-mod ${shift ? "is-on" : ""}`} onClick={() => set({ shift: !shift })}><ArrowBigUp />{tt("Proporción")}</button>
+      <button aria-pressed={alt} className={`vs-mod ${alt ? "is-on" : ""}`} onClick={() => set({ alt: !alt })}><Option />{tt("Alt")}</button>
     </div>
   );
 }

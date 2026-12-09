@@ -1,3 +1,4 @@
+import { tt } from "@/suite/i18n";
 /**
  * CMYK sin perfiles ICC. Un modelo de Neugebauer con las ocho combinaciones de tintas de proceso
  * sobre papel estucado (valores aproximados a FOGRA39, en sRGB) predice cómo se imprime una mezcla
@@ -145,7 +146,7 @@ export function pdfToCmyk(bytes: Uint8Array, known: { color: string; cmyk: CMYK 
   let m: RegExpExecArray | null;
   while ((m = re.exec(s))) objs.set(+m[1], m[2]);
   const trailer = /trailer\s*(<<[\s\S]*?>>)\s*startxref/.exec(s)?.[1];
-  if (!trailer || !objs.size) throw new Error("No se pudo convertir el PDF a CMYK.");
+  if (!trailer || !objs.size) throw new Error(tt("No se pudo convertir el PDF a CMYK."));
   let rgbImages = 0;
 
   for (const [id, body] of objs) {

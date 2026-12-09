@@ -6,6 +6,7 @@ import { diffText } from "./diff";
 import { setSuiteAuthor, suiteAuthor, type DocComment } from "./comments";
 import type { VersionMeta } from "./versions";
 
+import { tt } from "@/suite/i18n";
 export { autoVersion, type VersionMeta } from "./versions";
 
 /*
@@ -81,19 +82,19 @@ export function CommentsPanel({ editor, comments, onChange, active, setActive, o
   return (
     <div className="st-review">
       <div className="st-review-bar">
-        <button type="button" className="st-action is-primary" disabled={!hasSel} title={hasSel ? "Comentar el texto seleccionado" : "Selecciona texto para comentarlo"} onClick={onNew}>
-          <MessageSquarePlus /> Comentar
+        <button type="button" className="st-action is-primary" disabled={!hasSel} title={hasSel ? tt("Comentar el texto seleccionado") : tt("Selecciona texto para comentarlo")} onClick={onNew}>
+          <MessageSquarePlus /> {tt("Comentar")}
         </button>
-        <span className="st-review-me" title="Tu nombre en los comentarios">
+        <span className="st-review-me" title={tt("Tu nombre en los comentarios")}>
           {editingAuthor ? (
-            <input className="st-input" autoFocus defaultValue={author} aria-label="Tu nombre" onBlur={(e) => { setSuiteAuthor(e.target.value); setAuthor(suiteAuthor()); setEditingAuthor(false); }} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />
+            <input className="st-input" autoFocus defaultValue={author} aria-label={tt("Tu nombre")} onBlur={(e) => { setSuiteAuthor(e.target.value); setAuthor(suiteAuthor()); setEditingAuthor(false); }} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />
           ) : (
             <button type="button" className="st-tool" onClick={() => setEditingAuthor(true)}><span className="st-avatar">{initials(author)}</span>{author}<Pencil /></button>
           )}
         </span>
       </div>
       {resolvedCount > 0 && (
-        <label className="st-review-filter"><input type="checkbox" checked={showResolved} onChange={(e) => setShowResolved(e.target.checked)} /> Mostrar resueltos ({resolvedCount})</label>
+        <label className="st-review-filter"><input type="checkbox" checked={showResolved} onChange={(e) => setShowResolved(e.target.checked)} /> {tt("Mostrar resueltos (")}{resolvedCount})</label>
       )}
       <div className="st-review-list" ref={listRef}>
         {visible.map((c) => (
@@ -101,7 +102,7 @@ export function CommentsPanel({ editor, comments, onChange, active, setActive, o
         ))}
         {!visible.length && (
           <p className="st-muted st-review-empty">
-            {comments.length ? "Todos los comentarios están resueltos." : "Selecciona un fragmento y pulsa «Comentar» para dejar una nota anclada al texto."}
+            {comments.length ? tt("Todos los comentarios están resueltos.") : tt("Selecciona un fragmento y pulsa «Comentar» para dejar una nota anclada al texto.")}
           </p>
         )}
       </div>
@@ -131,27 +132,27 @@ function CommentCard({ c, active, onPick, onPatch, onRemove }: { c: DocComment; 
       <header>
         <span className="st-avatar">{initials(c.author)}</span>
         <span className="st-ccard-who"><strong>{c.author}</strong><time dateTime={c.date}>{when(c.date)}</time></span>
-        <button type="button" className="st-tool" title={c.resolved ? "Reabrir" : "Resolver"} aria-label={c.resolved ? "Reabrir" : "Resolver"} onClick={(e) => { e.stopPropagation(); onPatch({ resolved: !c.resolved }); }}>{c.resolved ? <Undo2 /> : <Check />}</button>
+        <button type="button" className="st-tool" title={c.resolved ? tt("Reabrir") : tt("Resolver")} aria-label={c.resolved ? tt("Reabrir") : tt("Resolver")} onClick={(e) => { e.stopPropagation(); onPatch({ resolved: !c.resolved }); }}>{c.resolved ? <Undo2 /> : <Check />}</button>
         <span className="relative">
-          <button type="button" className="st-tool" aria-label="Más acciones" aria-expanded={menu} onClick={(e) => { e.stopPropagation(); setMenu(!menu); }}><MoreHorizontal /></button>
+          <button type="button" className="st-tool" aria-label={tt("Más acciones")} aria-expanded={menu} onClick={(e) => { e.stopPropagation(); setMenu(!menu); }}><MoreHorizontal /></button>
           {menu && (
             <span className="st-cmenu" onMouseLeave={() => setMenu(false)}>
-              <button type="button" onClick={(e) => { e.stopPropagation(); setMenu(false); setEditing(true); }}><Pencil /> Editar</button>
-              <button type="button" onClick={(e) => { e.stopPropagation(); setMenu(false); onRemove(); }}><Trash2 /> Eliminar</button>
+              <button type="button" onClick={(e) => { e.stopPropagation(); setMenu(false); setEditing(true); }}><Pencil /> {tt("Editar")}</button>
+              <button type="button" onClick={(e) => { e.stopPropagation(); setMenu(false); onRemove(); }}><Trash2 /> {tt("Eliminar")}</button>
             </span>
           )}
         </span>
       </header>
-      <blockquote className={c.orphan ? "is-orphan" : ""} title={c.orphan ? "El texto comentado ya no está en el documento" : undefined}>
-        {c.orphan ? "Texto eliminado: " : ""}{c.quote.length > 140 ? `${c.quote.slice(0, 140)}…` : c.quote}
+      <blockquote className={c.orphan ? "is-orphan" : ""} title={c.orphan ? tt("El texto comentado ya no está en el documento") : undefined}>
+        {c.orphan ? tt("Texto eliminado: ") : ""}{c.quote.length > 140 ? `${c.quote.slice(0, 140)}…` : c.quote}
       </blockquote>
       {editing ? (
         <div onClick={(e) => e.stopPropagation()}>
-          <textarea className="st-input w-full" rows={3} autoFocus value={draft} placeholder="Escribe un comentario…" aria-label="Comentario" onChange={(e) => setDraft(e.target.value)}
+          <textarea className="st-input w-full" rows={3} autoFocus value={draft} placeholder={tt("Escribe un comentario…")} aria-label={tt("Comentario")} onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) finish(); if (e.key === "Escape") { setDraft(c.text); if (!c.text) onRemove(); else setEditing(false); } }} />
           <div className="st-ccard-actions">
-            <button type="button" className="st-tool" onClick={() => { setDraft(c.text); if (!c.text) onRemove(); else setEditing(false); }}>Cancelar</button>
-            <button type="button" className="st-action is-primary" onClick={finish}>{c.text ? "Guardar" : "Comentar"}</button>
+            <button type="button" className="st-tool" onClick={() => { setDraft(c.text); if (!c.text) onRemove(); else setEditing(false); }}>{tt("Cancelar")}</button>
+            <button type="button" className="st-action is-primary" onClick={finish}>{c.text ? tt("Guardar") : tt("Comentar")}</button>
           </div>
         </div>
       ) : <p className="st-ccard-text">{c.text}</p>}
@@ -163,7 +164,7 @@ function CommentCard({ c, active, onPick, onPatch, onRemove }: { c: DocComment; 
       ))}
       {active && !editing && !c.resolved && (
         <div className="st-creply-new" onClick={(e) => e.stopPropagation()}>
-          <input className="st-input" value={reply} placeholder="Responder…" aria-label="Responder" onChange={(e) => setReply(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") sendReply(); }} />
+          <input className="st-input" value={reply} placeholder={tt("Responder…")} aria-label={tt("Responder")} onChange={(e) => setReply(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") sendReply(); }} />
         </div>
       )}
     </article>
@@ -193,37 +194,37 @@ export function VersionsPanel({ versions, onSave, onRestore, onDelete, onRename,
   return (
     <div className="st-review">
       <div className="st-review-bar">
-        <input className="st-input flex-1" value={name} placeholder={`Versión ${versions.length + 1}`} aria-label="Nombre de la versión" onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") save(); }} />
-        <button type="button" className="st-action is-primary" onClick={save}><Save /> Guardar</button>
+        <input className="st-input flex-1" value={name} placeholder={tt("Versión {0}", versions.length + 1)} aria-label={tt("Nombre de la versión")} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") save(); }} />
+        <button type="button" className="st-action is-primary" onClick={save}><Save /> {tt("Guardar")}</button>
       </div>
       <div className="st-review-list">
-        <div className="st-vrow is-current"><span className="st-vdot" /><div className="flex-1"><strong>Documento actual</strong><span className="st-muted">Cambios sin versionar</span></div></div>
+        <div className="st-vrow is-current"><span className="st-vdot" /><div className="flex-1"><strong>{tt("Documento actual")}</strong><span className="st-muted">{tt("Cambios sin versionar")}</span></div></div>
         {list.map((v) => (
           <div key={v.id} className={`st-vrow${v.auto ? " is-auto" : ""}`}>
             <span className="st-vdot" />
             <div className="min-w-0 flex-1">
               {renaming === v.id ? (
-                <input className="st-input w-full" autoFocus defaultValue={v.name} aria-label="Nuevo nombre" onBlur={(e) => { onRename(v.id, e.target.value.trim() || v.name); setRenaming(null); }} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") setRenaming(null); }} />
-              ) : <strong onDoubleClick={() => setRenaming(v.id)} title="Doble clic para renombrar">{v.name}</strong>}
-              <span className="st-muted">{when(v.date)}{v.auto ? " · automática" : ""}</span>
+                <input className="st-input w-full" autoFocus defaultValue={v.name} aria-label={tt("Nuevo nombre")} onBlur={(e) => { onRename(v.id, e.target.value.trim() || v.name); setRenaming(null); }} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") setRenaming(null); }} />
+              ) : <strong onDoubleClick={() => setRenaming(v.id)} title={tt("Doble clic para renombrar")}>{v.name}</strong>}
+              <span className="st-muted">{when(v.date)}{v.auto ? tt(" · automática") : ""}</span>
               <div className="st-vactions">
-                <button type="button" className="st-tool" onClick={() => setCompare({ a: v.id, b: "" })}><GitCompare /> Comparar</button>
-                <button type="button" className="st-tool" onClick={() => setConfirm(v.id)}><RotateCcw /> Restaurar</button>
-                <button type="button" className="st-tool" title="Renombrar" aria-label="Renombrar" onClick={() => setRenaming(v.id)}><Pencil /></button>
-                <button type="button" className="st-tool" title="Eliminar versión" aria-label="Eliminar versión" onClick={() => onDelete(v.id)}><Trash2 /></button>
+                <button type="button" className="st-tool" onClick={() => setCompare({ a: v.id, b: "" })}><GitCompare /> {tt("Comparar")}</button>
+                <button type="button" className="st-tool" onClick={() => setConfirm(v.id)}><RotateCcw /> {tt("Restaurar")}</button>
+                <button type="button" className="st-tool" title={tt("Renombrar")} aria-label={tt("Renombrar")} onClick={() => setRenaming(v.id)}><Pencil /></button>
+                <button type="button" className="st-tool" title={tt("Eliminar versión")} aria-label={tt("Eliminar versión")} onClick={() => onDelete(v.id)}><Trash2 /></button>
               </div>
             </div>
           </div>
         ))}
-        {!versions.length && <p className="st-muted st-review-empty">{hint ?? "Guarda versiones para comparar borradores o volver a uno anterior. Al abrir un documento se guarda una versión automática."}</p>}
+        {!versions.length && <p className="st-muted st-review-empty">{hint ?? tt("Guarda versiones para comparar borradores o volver a uno anterior. Al abrir un documento se guarda una versión automática.")}</p>}
       </div>
       <Dialog open={!!confirm} onOpenChange={(o) => !o && setConfirm(null)}>
         <DialogContent className="st-dialog max-w-md">
-          <DialogTitle>¿Restaurar «{versions.find((v) => v.id === confirm)?.name}»?</DialogTitle>
-          <DialogDescription>El estado actual se guarda antes como versión «Antes de restaurar», así que podrás volver a él.</DialogDescription>
+          <DialogTitle>{tt("¿Restaurar «")}{versions.find((v) => v.id === confirm)?.name}»?</DialogTitle>
+          <DialogDescription>{tt("El estado actual se guarda antes como versión «Antes de restaurar», así que podrás volver a él.")}</DialogDescription>
           <div className="st-dialog-actions">
-            <button type="button" className="st-action" onClick={() => setConfirm(null)}>Cancelar</button>
-            <button type="button" className="st-action is-primary" onClick={() => { if (confirm) onRestore(confirm); setConfirm(null); }}>Restaurar</button>
+            <button type="button" className="st-action" onClick={() => setConfirm(null)}>{tt("Cancelar")}</button>
+            <button type="button" className="st-action is-primary" onClick={() => { if (confirm) onRestore(confirm); setConfirm(null); }}>{tt("Restaurar")}</button>
           </div>
         </DialogContent>
       </Dialog>
@@ -245,23 +246,23 @@ function CompareDialog({ versions, pair, setPair, textOf, currentText }: { versi
   const shown = all ? lines : lines.filter((l, i, a) => l.type !== "same" || a[i - 1]?.type !== "same" || a[i + 1]?.type !== "same");
   const sel = (value: string, onChange: (v: string) => void, withCurrent: boolean, label: string) => (
     <select className="st-select" value={value} aria-label={label} onChange={(e) => onChange(e.target.value)}>
-      {withCurrent && <option value="">Documento actual</option>}
+      {withCurrent && <option value="">{tt("Documento actual")}</option>}
       {[...versions].reverse().map((v) => <option key={v.id} value={v.id}>{v.name} · {when(v.date)}</option>)}
     </select>
   );
   return (
     <Dialog open onOpenChange={(o) => !o && setPair(null)}>
       <DialogContent className="st-dialog max-h-[85vh] max-w-3xl overflow-hidden flex flex-col">
-        <DialogTitle>Comparar versiones</DialogTitle>
+        <DialogTitle>{tt("Comparar versiones")}</DialogTitle>
         <div className="st-compare-bar">
           {sel(pair.a, (a) => setPair({ ...pair, a }), false, "Versión anterior")}
-          <span className="st-muted">frente a</span>
+          <span className="st-muted">{tt("frente a")}</span>
           {sel(pair.b, (b) => setPair({ ...pair, b }), true, "Versión posterior")}
           <span className="st-diff-stats"><span className="added">+{added}</span> <span className="removed">−{removed}</span></span>
-          <label className="st-muted ml-auto flex items-center gap-1 text-xs"><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> Ver todo</label>
+          <label className="st-muted ml-auto flex items-center gap-1 text-xs"><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> {tt("Ver todo")}</label>
         </div>
         <div className="st-diff">
-          {!added && !removed && <p className="st-muted">No hay diferencias de texto.</p>}
+          {!added && !removed && <p className="st-muted">{tt("No hay diferencias de texto.")}</p>}
           {(added || removed) ? shown.map((d, i) => {
             const gap = !all && i > 0 && d.type === "same" && shown[i - 1]?.type === "same" && (d.lineA ?? 0) - (shown[i - 1]?.lineA ?? 0) > 1;
             return (

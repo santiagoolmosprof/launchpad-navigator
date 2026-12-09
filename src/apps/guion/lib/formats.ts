@@ -1,5 +1,6 @@
 import type { BlockType, ScriptBlock, ScriptFormat } from "./types";
 
+import { tt } from "@/suite/i18n";
 /**
  * Maquetación de cada formato. El cine (y la multicámara y el audio) usan las medidas estándar de
  * guion que están en paginate.ts; el teatro y el cómic sustituyen algunas.
@@ -39,7 +40,7 @@ const COMIC: Partial<Record<BlockType, ElementBox>> = {
   character: { indent: 10, width: 50, upper: true },
   parenthetical: { indent: 10, width: 50 },
   dialogue: { indent: 10, width: 50 },
-  caption: { indent: 10, width: 50, label: "CARTELA" },
+  caption: { indent: 10, width: 50, label: tt("CARTELA") },
   sfx: { indent: 10, width: 50, upper: true, bold: true, label: "SFX" },
 };
 

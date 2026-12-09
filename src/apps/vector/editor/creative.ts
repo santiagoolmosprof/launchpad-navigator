@@ -5,6 +5,7 @@ import { ed } from "./store";
 import type { Doc, GroupNode, Mat, Node, Paint, PathNode, Pt, Style, SubPath } from "./types";
 import { isStyled } from "./types";
 
+import { tt } from "@/suite/i18n";
 /* ====================== Repeticiones ====================== */
 export type RepeatOpts =
   | { mode: "radial"; count: number; radius: number; rotate: boolean }
@@ -14,7 +15,7 @@ export type RepeatOpts =
 /** Copias de la selección en círculo, cuadrícula o espejo, agrupadas en un objeto «Repetición». */
 export function repeatSel(o: RepeatOpts) {
   const st = ed();
-  if (!st.selection.length) return st.notify("Selecciona los objetos que quieres repetir.", "error");
+  if (!st.selection.length) return st.notify(tt("Selecciona los objetos que quieres repetir."), "error");
   const b = selectionBounds(st.doc, st.selection);
   if (!b) return;
   const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
@@ -168,10 +169,10 @@ function lerpPaint(a: Paint, b: Paint, t: number): Paint {
 export function blendSel(steps: number) {
   const st = ed();
   const ids = zSort(st.doc, st.selection);
-  if (ids.length !== 2) return st.notify("Selecciona exactamente dos formas o trazados para fusionarlos.", "error");
+  if (ids.length !== 2) return st.notify(tt("Selecciona exactamente dos formas o trazados para fusionarlos."), "error");
   const [fa, fb] = ids.map((id) => find(st.doc, id)!);
   if (!isStyled(fa.node) || !isStyled(fb.node) || fa.node.type === "text" || fb.node.type === "text")
-    return st.notify("La fusión funciona con formas y trazados (no con texto, imágenes ni grupos).", "error");
+    return st.notify(tt("La fusión funciona con formas y trazados (no con texto, imágenes ni grupos)."), "error");
   const A = worldSubs(nodeSubs(fa.node)!, mul(fa.parentM, fa.node.m));
   const B = worldSubs(nodeSubs(fb.node)!, mul(fb.parentM, fb.node.m));
   const pairs = Math.min(A.length, B.length);
@@ -223,7 +224,7 @@ export async function traceImage(o: TraceOpts) {
   const st = ed();
   const id = st.selection[0];
   const f = id ? find(st.doc, id) : null;
-  if (!f || f.node.type !== "image") return st.notify("Selecciona una imagen colocada.", "error");
+  if (!f || f.node.type !== "image") return st.notify(tt("Selecciona una imagen colocada."), "error");
   const img = f.node;
   const el = new Image();
   el.src = img.href;
@@ -244,7 +245,7 @@ export async function traceImage(o: TraceOpts) {
     blurradius: Math.round(o.smooth), blurdelta: 20, strokewidth: 0, roundcoords: 2, linefilter: o.detail < 5, viewbox: true,
   });
   const { node } = await importSVG(svg);
-  if (!node) return st.notify("No se ha podido vectorizar la imagen.", "error");
+  if (!node) return st.notify(tt("No se ha podido vectorizar la imagen."), "error");
   let drop = 0;
   const strip = (n: Node): boolean => {
     if (n.type === "group") { n.children = n.children.filter((c) => !strip(c)); return !n.children.length; }
@@ -265,5 +266,5 @@ export async function traceImage(o: TraceOpts) {
     if (g) g.parent.splice(g.index + 1, 0, node);
   });
   st.select([node.id]);
-  st.notify(`Imagen vectorizada: ${paths} trazados${drop ? `, ${drop} zonas blancas omitidas` : ""}. La imagen original sigue debajo; ocúltala o bórrala si no la necesitas.`);
+  st.notify(tt("Imagen vectorizada: {0} trazados{1}. La imagen original sigue debajo; ocúltala o bórrala si no la necesitas.", paths, drop ? tt(", {0} zonas blancas omitidas", drop) : ""));
 }

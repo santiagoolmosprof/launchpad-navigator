@@ -5,6 +5,7 @@ import { blankDocument, guionEntry } from "./store";
 import type { BlockType, ScreenplayDocument, ScriptBlock } from "./types";
 import { uid } from "./utils";
 
+import { tt } from "@/suite/i18n";
 /** Guion completo en el formato común de la suite (sin pérdidas). */
 export function guionToAtelier(doc: ScreenplayDocument): AtelierFile<ScreenplayDocument> {
   // La sala de colaboración es de este navegador: no viaja en el archivo.
@@ -42,10 +43,10 @@ function cleanProfiles(v: unknown): ScreenplayDocument["characters"] {
 /** Abre un .atelier de guion, validando y saneando lo que trae. */
 export function guionFromAtelier(f: AtelierFile): ScreenplayDocument {
   if (f.kind === "folio") return guionFromFolioHtml(f.title, str((f.payload as { content?: unknown }).content, 20_000_000));
-  if (f.kind !== "guion") throw new Error("Este archivo no es un guion: ábrelo en su app.");
+  if (f.kind !== "guion") throw new Error(tt("Este archivo no es un guion: ábrelo en su app."));
   const p = f.payload as Record<string, unknown>;
   const blocks = cleanBlocks(p.blocks);
-  if (!blocks.length) throw new Error("El guion está vacío o dañado.");
+  if (!blocks.length) throw new Error(tt("El guion está vacío o dañado."));
   const base = blankDocument(f.title);
   const storyboards: ScreenplayDocument["storyboards"] = {};
   if (isObj(p.storyboards)) for (const [k, s] of Object.entries(p.storyboards)) if (isObj(s)) storyboards[k] = { shotId: str(s.shotId), caption: str(s.caption), image: safeImage(s.image) };

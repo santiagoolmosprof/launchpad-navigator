@@ -19,6 +19,7 @@ import { currentMenus } from "./menus";
 import { Toolbar } from "./Toolbar";
 import type { Tool } from "./types";
 
+import { tt } from "@/suite/i18n";
 const KEY_TOOLS: Record<string, Tool> = { v: "select", a: "direct", h: "hand", z: "zoom", m: "rect", l: "ellipse", p: "pen", b: "brush", n: "pencil", t: "text", i: "eyedropper", g: "gradient", c: "scissors", "\\": "line" };
 const SHIFT_TOOLS: Record<string, Tool> = { m: "rrect", l: "polygon", s: "star", o: "artboard", e: "eraser", c: "knife", b: "shapebuilder", w: "width" };
 
@@ -40,7 +41,7 @@ export default function Editor() {
       const inbox = await takeInbox("vector");
       let opened = false;
       if (inbox) {
-        try { ed().loadDoc(vectorFromAtelier(inbox)); opened = true; ed().notify(`Abierto «${inbox.title}».`); }
+        try { ed().loadDoc(vectorFromAtelier(inbox)); opened = true; ed().notify(tt("Abierto «{0}».", inbox.title)); }
         catch (err) { ed().notify((err as Error).message, "error"); }
       } else if (wanted) {
         await openRecent(wanted);
@@ -86,13 +87,13 @@ export default function Editor() {
     exportSvgQuick: async () => { const d = ed().doc; const ab = d.artboards.find((a) => a.id === d.activeArtboard)!; download(new Blob([await exportSVGString(d, ab)], { type: "image/svg+xml" }), `${safeName(d.name)}-${safeName(ab.name)}.svg`); },
     exportPdf: async () => {
       const d = ed().doc;
-      ed().notify("Creando PDF…");
+      ed().notify(tt("Creando PDF…"));
       try {
         download(await exportPDF(d), `${safeName(d.name)}.pdf`);
         let fx = false;
         walk(ed().doc, (n) => { if (n.fx || (n.blend && n.blend !== "normal")) fx = true; });
-        ed().notify(`PDF exportado. Las fuentes web se sustituyen por fuentes estándar del PDF.${fx ? " Las sombras, desenfoques, ruido, cristal, texturas y modos de fusión no se incluyen en el PDF (usa PNG o SVG)." : ""}`);
-      } catch (err) { ed().notify(`No se pudo crear el PDF: ${(err as Error).message}`, "error"); }
+        ed().notify(tt("PDF exportado. Las fuentes web se sustituyen por fuentes estándar del PDF.{0}", fx ? " Las sombras, desenfoques, ruido, cristal, texturas y modos de fusión no se incluyen en el PDF (usa PNG o SVG)." : ""));
+      } catch (err) { ed().notify(tt("No se pudo crear el PDF: {0}", (err as Error).message), "error"); }
     },
     loadSample: () => { ed().loadDoc(sampleDoc()); setTimeout(A.fitArtboard, 30); },
   };
@@ -112,7 +113,7 @@ export default function Editor() {
       if (custom) {
         if (custom.startsWith("tool:")) return run(() => st.setTool(custom.slice(5) as Tool));
         const c = menuCommands(currentMenus(f)).find((x) => x.id === custom);
-        if (c?.entry?.run) return run(() => { if (c.entry!.disabled) st.notify(c.entry!.why ?? `«${c.label}» no está disponible ahora.`); else c.entry!.run!(); });
+        if (c?.entry?.run) return run(() => { if (c.entry!.disabled) st.notify(c.entry!.why ?? tt("«{0}» no está disponible ahora.", c.label)); else c.entry!.run!(); });
       }
       if (m) {
         if (k === "z" && e.altKey) return run(A.zoomSelection);
@@ -178,7 +179,7 @@ export default function Editor() {
 
   /** Coloca una imagen PNG/JPEG centrada en la mesa activa (menú, arrastrar o pegar). */
   const placeImage = async (file: File) => {
-    if (file.size > 15_000_000) return ed().notify("Imagen demasiado grande (máx. 15 MB).", "error");
+    if (file.size > 15_000_000) return ed().notify(tt("Imagen demasiado grande (máx. 15 MB)."), "error");
     const href = await new Promise<string>((res) => { const r = new FileReader(); r.onload = () => res(r.result as string); r.readAsDataURL(file); });
     const img = new Image(); img.src = href; await img.decode().catch(() => null);
     const d = ed().doc; const ab = d.artboards.find((a) => a.id === d.activeArtboard)!;
@@ -194,7 +195,7 @@ export default function Editor() {
   const openSvgAsDoc = async (file: File) => {
     const text = await readText(file);
     const { node, warnings } = await importSVG(text);
-    if (!node) throw new Error("El SVG no contiene elementos compatibles.");
+    if (!node) throw new Error(tt("El SVG no contiene elementos compatibles."));
     const svg = new DOMParser().parseFromString(text, "image/svg+xml").documentElement;
     const vb = svg.getAttribute("viewBox")?.split(/[\s,]+/).map(Number);
     const w = Math.round(parseFloat(svg.getAttribute("width") ?? "") || vb?.[2] || 800);
@@ -205,12 +206,12 @@ export default function Editor() {
     doc.layers[0].children.push(node);
     ed().loadDoc(doc);
     setTimeout(A.fitArtboard, 30);
-    ed().notify(warnings.length ? `Abierto «${file.name}». ${warnings.join(" ")}` : `Abierto «${file.name}».`);
+    ed().notify(warnings.length ? tt("Abierto «{0}». {1}", file.name, warnings.join(" ")) : tt("Abierto «{0}».", file.name));
   };
 
   /** Abre un PDF o .ai como documento nuevo: una mesa de trabajo por página. */
   const openPdfAsDoc = async (file: File) => {
-    ed().notify(`Leyendo «${file.name}»…`);
+    ed().notify(tt("Leyendo «{0}»…", file.name));
     const { pdfToSvgs } = await import("./pdfImport");
     const { pages, total } = await pdfToSvgs(await file.arrayBuffer(), file.name);
     const name = file.name.replace(/\.(pdf|ai)$/i, "");
@@ -238,7 +239,7 @@ export default function Editor() {
     try {
       if (/\.(pdf|ai)$/i.test(file.name) || file.type === "application/pdf") return await openPdfAsDoc(file);
       return await openSvgAsDoc(file);
-    } catch (err) { ed().notify((err as Error).message || "No se pudo abrir el archivo.", "error"); }
+    } catch (err) { ed().notify((err as Error).message || tt("No se pudo abrir el archivo."), "error"); }
   };
 
   return (
@@ -251,7 +252,7 @@ export default function Editor() {
           <ControlBar />
           <div className="vs-main">
             {ui.leftPanel && <Toolbar onPlaceImage={f.place} />}
-            <main className="vs-stage" aria-label="Lienzo"><Canvas /></main>
+            <main className="vs-stage" aria-label={tt("Lienzo")}><Canvas /></main>
             {ui.rightPanel && <RightPanels />}
           </div>
           <StatusBar />
@@ -267,24 +268,24 @@ export default function Editor() {
           try {
             const af = await readAtelierFile(file);
             if (af.kind !== "vector") { await putInbox(af); window.location.assign(`/${af.kind}?inbox`); return; }
-            ed().loadDoc(vectorFromAtelier(af)); setTimeout(A.fitArtboard, 30); ed().notify(`Abierto «${af.title}».`);
-          } catch (err) { ed().notify((err as Error).message || "No se pudo abrir el archivo.", "error"); }
+            ed().loadDoc(vectorFromAtelier(af)); setTimeout(A.fitArtboard, 30); ed().notify(tt("Abierto «{0}».", af.title));
+          } catch (err) { ed().notify((err as Error).message || tt("No se pudo abrir el archivo."), "error"); }
           return;
         }
         if (/\.(svg|pdf|ai)$/i.test(file.name) || file.type === "image/svg+xml" || file.type === "application/pdf") return void openFile(file);
-        try { ed().loadDoc(validateDoc(JSON.parse(await readText(file)))); setTimeout(A.fitArtboard, 30); ed().notify(`Abierto «${file.name}».`); }
-        catch (err) { ed().notify((err as Error).message || "No se pudo abrir el archivo.", "error"); }
+        try { ed().loadDoc(validateDoc(JSON.parse(await readText(file)))); setTimeout(A.fitArtboard, 30); ed().notify(tt("Abierto «{0}».", file.name)); }
+        catch (err) { ed().notify((err as Error).message || tt("No se pudo abrir el archivo."), "error"); }
       }} />
       <input ref={svgRef} type="file" accept=".svg,image/svg+xml" hidden onChange={async (e) => {
         const file = e.target.files?.[0]; e.target.value = "";
         if (!file) return;
         try {
           const { node, warnings } = await importSVG(await readText(file));
-          if (!node) return ed().notify("El SVG no contiene elementos compatibles.", "error");
+          if (!node) return ed().notify(tt("El SVG no contiene elementos compatibles."), "error");
           node.name = file.name.replace(/\.svg$/i, "");
           const d = ed().doc; const ab = d.artboards.find((a) => a.id === d.activeArtboard)!;
           node.m = [node.m[0], node.m[1], node.m[2], node.m[3], node.m[4] + ab.x, node.m[5] + ab.y];
-          if (A.insertNode(node, "Importar SVG")) ed().notify(warnings.length ? `SVG importado. ${warnings.join(" ")}` : "SVG importado como grupo editable.");
+          if (A.insertNode(node, "Importar SVG")) ed().notify(warnings.length ? tt("SVG importado. {0}", warnings.join(" ")) : tt("SVG importado como grupo editable."));
         } catch (err) { ed().notify((err as Error).message, "error"); }
       }} />
       <input ref={imgRef} type="file" accept="image/png,image/jpeg" hidden onChange={(e) => {

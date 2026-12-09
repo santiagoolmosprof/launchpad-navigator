@@ -298,3 +298,14 @@ textarea.vs-text-input { height: auto; padding: 4px 6px; resize: vertical; user-
   .vs-mod svg { width: 20px; height: 20px; }
   .vs-mod.is-on { background: var(--primary); color: var(--primary-foreground); border-color: transparent; }
 }
+
+/* Avisos de la app instalable (sin conexión, versión nueva). */
+.pwa-status { position: fixed; z-index: 90; left: 50%; bottom: max(12px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; }
+.pwa-status > * { pointer-events: auto; }
+.pwa-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font: 500 12px/1.4 "IBM Plex Sans", system-ui, sans-serif; color: #fff; background: oklch(0.38 0.02 270 / 0.92); box-shadow: 0 2px 10px rgb(0 0 0 / 0.2); }
+.pwa-toast { display: flex; align-items: center; gap: 10px; max-width: min(92vw, 460px); padding: 8px 8px 8px 14px; border-radius: 12px; font: 13px/1.4 "IBM Plex Sans", system-ui, sans-serif; color: var(--foreground, #1d1b22); background: var(--card, #fff); border: 1px solid var(--border, #ddd); box-shadow: 0 8px 30px rgb(0 0 0 / 0.18); }
+.pwa-btn { padding: 4px 10px; border-radius: 8px; font-weight: 600; color: #fff; background: #1d1b22; }
+.dark .pwa-btn { color: #1d1b22; background: #f4efe6; }
+.pwa-x { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; opacity: 0.6; }
+.pwa-x:hover { opacity: 1; background: rgb(0 0 0 / 0.06); }
+@media print { .pwa-status { display: none; } }

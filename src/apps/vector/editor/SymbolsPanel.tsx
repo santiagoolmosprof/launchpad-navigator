@@ -9,6 +9,7 @@ import { useEd } from "./store";
 import type { SymbolDef } from "./types";
 import { IconBtn, Section } from "./ui";
 
+import { tt } from "@/suite/i18n";
 export const SYMBOL_MIME = "application/x-vector-symbol";
 
 function Thumb({ def }: { def: SymbolDef }) {
@@ -35,10 +36,10 @@ export function SymbolsPanel() {
   return (
     <Section
       id="symbols"
-      title="Símbolos"
-      actions={<IconBtn title="Nuevo símbolo con la selección (F8)" disabled={!sel.length} onClick={createSymbol}><Plus size={13} /></IconBtn>}
+      title={tt("Símbolos")}
+      actions={<IconBtn title={tt("Nuevo símbolo con la selección (F8)")} disabled={!sel.length} onClick={createSymbol}><Plus size={13} /></IconBtn>}
     >
-      {!symbols.length && <p className="vs-muted text-[11px]">Selecciona objetos y pulsa + (o F8) para convertirlos en un símbolo reutilizable. Al redefinirlo, todas sus copias cambian a la vez.</p>}
+      {!symbols.length && <p className="vs-muted text-[11px]">{tt("Selecciona objetos y pulsa + (o F8) para convertirlos en un símbolo reutilizable. Al redefinirlo, todas sus copias cambian a la vez.")}</p>}
       <ul className="flex flex-col gap-1">
         {symbols.map((s) => (
           <li
@@ -46,17 +47,17 @@ export function SymbolsPanel() {
             className={`flex items-center gap-2 rounded-md px-1 py-1 ${selRef === s.id ? "bg-accent" : ""}`}
             draggable
             onDragStart={(e) => { e.dataTransfer.setData(SYMBOL_MIME, s.id); e.dataTransfer.effectAllowed = "copy"; }}
-            title="Clic para colocar una copia · arrastra al lienzo · doble clic en el nombre para renombrar"
+            title={tt("Clic para colocar una copia · arrastra al lienzo · doble clic en el nombre para renombrar")}
           >
-            <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left" aria-label={`Colocar ${s.name}`} onClick={() => !editing && placeSymbol(s.id)}>
+            <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left" aria-label={tt("Colocar {0}", s.name)} onClick={() => !editing && placeSymbol(s.id)}>
               <Thumb def={s} />
               {editing === s.id
                 ? <NameEdit name={s.name} onDone={(v) => { if (v) renameSymbol(s.id, v); setEditing(null); }} />
                 : <span className="min-w-0 flex-1 truncate text-[12px]" onDoubleClick={(e) => { e.stopPropagation(); setEditing(s.id); }}>{s.name}<span className="vs-muted"> · {uses.get(s.id) ?? 0}</span></span>}
             </button>
-            <IconBtn title={`Añadir una variante de «${s.name}» con la selección`} disabled={!sel.length} onClick={() => addVariant(s.id)}><CopyPlus size={12} /></IconBtn>
-            <IconBtn title={`Redefinir «${s.name}» con la selección`} disabled={!sel.length} onClick={() => redefineSymbol(s.id)}><RefreshCw size={12} /></IconBtn>
-            <IconBtn title={`Eliminar «${s.name}» (sus copias pasan a ser grupos)`} onClick={() => deleteSymbol(s.id)}><Trash2 size={12} /></IconBtn>
+            <IconBtn title={tt("Añadir una variante de «{0}» con la selección", s.name)} disabled={!sel.length} onClick={() => addVariant(s.id)}><CopyPlus size={12} /></IconBtn>
+            <IconBtn title={tt("Redefinir «{0}» con la selección", s.name)} disabled={!sel.length} onClick={() => redefineSymbol(s.id)}><RefreshCw size={12} /></IconBtn>
+            <IconBtn title={tt("Eliminar «{0}» (sus copias pasan a ser grupos)", s.name)} onClick={() => deleteSymbol(s.id)}><Trash2 size={12} /></IconBtn>
           </li>
         )).flatMap((li, i) => {
           const s = symbols[i];
@@ -67,8 +68,8 @@ export function SymbolsPanel() {
                 <span key={v.id} className="vs-chip flex items-center gap-1 rounded border border-border px-1.5 py-0.5 text-[10px]">
                   {editingV === v.id
                     ? <NameEdit name={v.name} onDone={(x) => { if (x) renameVariant(s.id, v.id, x); setEditingV(null); }} />
-                    : <span onDoubleClick={() => setEditingV(v.id)} title="Doble clic para renombrar">{v.name}</span>}
-                  <button aria-label={`Eliminar ${v.name}`} title="Eliminar variante (sus copias vuelven a la principal)" onClick={() => deleteVariant(s.id, v.id)}>×</button>
+                    : <span onDoubleClick={() => setEditingV(v.id)} title={tt("Doble clic para renombrar")}>{v.name}</span>}
+                  <button aria-label={tt("Eliminar {0}", v.name)} title={tt("Eliminar variante (sus copias vuelven a la principal)")} onClick={() => deleteVariant(s.id, v.id)}>×</button>
                 </span>
               ))}
             </li>
@@ -76,7 +77,7 @@ export function SymbolsPanel() {
         })}
       </ul>
       {selRef && (
-        <button type="button" className="vs-btn mt-2 flex items-center gap-1 text-[11px]" onClick={detachSymbol}><Unlink size={12} /> Romper enlace (editar esta copia)</button>
+        <button type="button" className="vs-btn mt-2 flex items-center gap-1 text-[11px]" onClick={detachSymbol}><Unlink size={12} /> {tt("Romper enlace (editar esta copia)")}</button>
       )}
     </Section>
   );

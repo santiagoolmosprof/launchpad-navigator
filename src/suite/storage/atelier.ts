@@ -1,3 +1,4 @@
+import { tt } from "@/suite/i18n";
 /**
  * Formato nativo de la suite: un contenedor JSON común a todas las apps (.atelier).
  * Cada archivo lleva su tipo (`kind`), un id estable, fechas y el contenido propio de la app
@@ -52,20 +53,20 @@ const isIso = (v: unknown) => typeof v === "string" && !Number.isNaN(Date.parse(
 
 /** Lee y valida un .atelier. Lanza un error en español si no es válido. */
 export function parseAtelier(text: string): AtelierFile {
-  if (text.length > ATELIER_MAX_BYTES) throw new Error("El archivo es demasiado grande para abrirlo.");
+  if (text.length > ATELIER_MAX_BYTES) throw new Error(tt("El archivo es demasiado grande para abrirlo."));
   let raw: unknown;
-  try { raw = JSON.parse(text); } catch { throw new Error("El archivo no es un documento de Atelier válido (JSON dañado)."); }
-  if (!raw || typeof raw !== "object") throw new Error("El archivo no es un documento de Atelier.");
+  try { raw = JSON.parse(text); } catch { throw new Error(tt("El archivo no es un documento de Atelier válido (JSON dañado).")); }
+  if (!raw || typeof raw !== "object") throw new Error(tt("El archivo no es un documento de Atelier."));
   const f = raw as Record<string, unknown>;
-  if (f.format !== "atelier") throw new Error("El archivo no es un documento de Atelier.");
+  if (f.format !== "atelier") throw new Error(tt("El archivo no es un documento de Atelier."));
   if (typeof f.formatVersion !== "number" || f.formatVersion > ATELIER_FORMAT_VERSION) {
-    throw new Error("Este documento se creó con una versión más reciente de Atelier.");
+    throw new Error(tt("Este documento se creó con una versión más reciente de Atelier."));
   }
-  if (!ATELIER_KINDS.includes(f.kind as AtelierKind)) throw new Error(`Tipo de documento desconocido: ${String(f.kind)}.`);
-  if (typeof f.id !== "string" || !f.id || f.id.length > 200) throw new Error("El documento no tiene un identificador válido.");
-  if (typeof f.title !== "string") throw new Error("El documento no tiene título.");
-  if (!isIso(f.createdAt) || !isIso(f.updatedAt)) throw new Error("Las fechas del documento no son válidas.");
-  if (f.payload === undefined || f.payload === null || typeof f.payload !== "object") throw new Error("El documento está vacío.");
+  if (!ATELIER_KINDS.includes(f.kind as AtelierKind)) throw new Error(tt("Tipo de documento desconocido: {0}.", String(f.kind)));
+  if (typeof f.id !== "string" || !f.id || f.id.length > 200) throw new Error(tt("El documento no tiene un identificador válido."));
+  if (typeof f.title !== "string") throw new Error(tt("El documento no tiene título."));
+  if (!isIso(f.createdAt) || !isIso(f.updatedAt)) throw new Error(tt("Las fechas del documento no son válidas."));
+  if (f.payload === undefined || f.payload === null || typeof f.payload !== "object") throw new Error(tt("El documento está vacío."));
   return {
     format: "atelier",
     formatVersion: f.formatVersion,
@@ -81,7 +82,7 @@ export function parseAtelier(text: string): AtelierFile {
 }
 
 export async function readAtelierFile(file: File): Promise<AtelierFile> {
-  if (file.size > ATELIER_MAX_BYTES) throw new Error("El archivo es demasiado grande para abrirlo.");
+  if (file.size > ATELIER_MAX_BYTES) throw new Error(tt("El archivo es demasiado grande para abrirlo."));
   return parseAtelier(await file.text());
 }
 

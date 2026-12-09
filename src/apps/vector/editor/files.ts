@@ -6,6 +6,7 @@ import { uid } from "./ops";
 import { ed, useEd } from "./store";
 import type { Doc } from "./types";
 
+import { tt } from "@/suite/i18n";
 /**
  * Archivos: guardar sobre el mismo archivo (File System Access, en Chrome/Edge de escritorio) y
  * documentos recientes guardados en este navegador. Donde no hay acceso a archivos (Safari, iPad)
@@ -42,7 +43,7 @@ export function ensureDocId(d: Doc) {
 // Al cambiar de documento se olvida el archivo enlazado (openWithPicker/openRecent lo vuelven a enlazar).
 useEd.subscribe((s, p) => { if (s.doc.id !== p.doc.id && handle) linkFile(null); });
 
-const JSON_TYPE = { description: "Documento de Vector", accept: { "application/json": [".json"] } };
+const JSON_TYPE = { description: tt("Documento de Vector"), accept: { "application/json": [".json"] } };
 
 async function writeTo(h: Handle, d: Doc) {
   const w = await h.createWritable();
@@ -55,7 +56,7 @@ export async function saveDoc(as = false) {
   if (!canUseFiles()) {
     download(new Blob([JSON.stringify(d)], { type: "application/json" }), `${safeName(d.name)}.vector.json`);
     void touchRecent(d, true);
-    return ed().notify("Copia descargada. Este navegador no permite guardar sobre el mismo archivo; el documento también queda en Recientes.");
+    return ed().notify(tt("Copia descargada. Este navegador no permite guardar sobre el mismo archivo; el documento también queda en Recientes."));
   }
   try {
     if (as || !handle) {
@@ -66,9 +67,9 @@ export async function saveDoc(as = false) {
     await writeTo(handle!, d);
     useEd.setState({ saveState: "saved" });
     void touchRecent(d, true);
-    ed().notify(`Guardado en «${handle!.name}».`);
+    ed().notify(tt("Guardado en «{0}».", handle!.name));
   } catch (e) {
-    if ((e as Error).name !== "AbortError") ed().notify(`No se pudo guardar: ${(e as Error).message}`, "error");
+    if ((e as Error).name !== "AbortError") ed().notify(tt("No se pudo guardar: {0}", (e as Error).message), "error");
   }
 }
 
@@ -76,13 +77,13 @@ export async function saveDoc(as = false) {
 export async function openWithPicker(openSvg: (f: File) => Promise<void>): Promise<boolean> {
   if (!W().showOpenFilePicker) return false;
   try {
-    const [h] = await W().showOpenFilePicker!({ types: [{ description: "Vector, SVG, PDF o Illustrator", accept: { "application/json": [".json"], "application/vnd.atelier+json": [".atelier"], "image/svg+xml": [".svg"], "application/pdf": [".pdf", ".ai"] } }] });
+    const [h] = await W().showOpenFilePicker!({ types: [{ description: tt("Vector, SVG, PDF o Illustrator"), accept: { "application/json": [".json"], "application/vnd.atelier+json": [".atelier"], "image/svg+xml": [".svg"], "application/pdf": [".pdf", ".ai"] } }] });
     const file = await h.getFile();
     if (isAtelierName(file.name)) {
       const af = parseAtelier(await file.text());
       if (af.kind !== "vector") { await putInbox(af); window.location.assign(`/${af.kind}?inbox`); return true; }
       ed().loadDoc(vectorFromAtelier(af)); linkFile(null);
-      ed().notify(`Abierto «${af.title}».`);
+      ed().notify(tt("Abierto «{0}».", af.title));
       return true;
     }
     if (/\.(svg|pdf|ai)$/i.test(file.name)) { await openSvg(file); linkFile(null); return true; }
@@ -91,9 +92,9 @@ export async function openWithPicker(openSvg: (f: File) => Promise<void>): Promi
     linkFile(h);
     await idbSet(handleKey(d.id!), h).catch(() => undefined);
     void touchRecent(d, true);
-    ed().notify(`Abierto «${file.name}». Ctrl/⌘ S guarda sobre este archivo.`);
+    ed().notify(tt("Abierto «{0}». Ctrl/⌘ S guarda sobre este archivo.", file.name));
   } catch (e) {
-    if ((e as Error).name !== "AbortError") ed().notify((e as Error).message || "No se pudo abrir el archivo.", "error");
+    if ((e as Error).name !== "AbortError") ed().notify((e as Error).message || tt("No se pudo abrir el archivo."), "error");
   }
   return true;
 }
@@ -130,11 +131,11 @@ export async function touchRecent(d: Doc, forceThumb = false) {
 
 export async function openRecent(id: string) {
   const d = (await idbGet(docKey(id))) as Doc | undefined;
-  if (!d) { await removeRecent(id); return ed().notify("Ese documento ya no está disponible.", "error"); }
+  if (!d) { await removeRecent(id); return ed().notify(tt("Ese documento ya no está disponible."), "error"); }
   ed().loadDoc(validateDoc(d));
   const h = (await idbGet(handleKey(id)).catch(() => undefined)) as Handle | undefined;
   linkFile(h ?? null);
-  ed().notify(`Abierto «${d.name}».`);
+  ed().notify(tt("Abierto «{0}».", d.name));
 }
 
 export async function removeRecent(id: string) {
@@ -154,7 +155,7 @@ export function vectorToAtelier(d: Doc) {
 
 /** Abre un .atelier de Vector (lo valida como cualquier documento de Vector). */
 export function vectorFromAtelier(f: AtelierFile): Doc {
-  if (f.kind !== "vector") throw new Error(`Este archivo es de ${f.kind === "folio" ? "Folio" : "Guion"}: ábrelo en su app.`);
+  if (f.kind !== "vector") throw new Error(tt("Este archivo es de {0}: ábrelo en su app.", f.kind === "folio" ? "Folio" : "Guion"));
   const d = validateDoc(structuredClone(f.payload));
   d.id = f.id;
   d.name = f.title || d.name;

@@ -13,6 +13,7 @@ import { comboOf, menuCommands, resetKeys, setKey, showCombo, useKeyMap, type Co
 import { currentMenus, type FileCmds } from "./menus";
 import { TOOLS } from "./Toolbar";
 
+import { tt } from "@/suite/i18n";
 const PRESETS: Record<string, [number, number]> = { A4: [595, 842], A3: [842, 1191], Carta: [612, 792], Cuadrado: [1080, 1080], "Pantalla 1920×1080": [1920, 1080] };
 
 function NewDoc({ close }: { close: () => void }) {
@@ -23,23 +24,23 @@ function NewDoc({ close }: { close: () => void }) {
   const pick = (p: string) => { setPreset(p); if (PRESETS[p]) { setW(PRESETS[p][0]); setH(PRESETS[p][1]); } };
   return (
     <div className="space-y-3 text-[12px]">
-      <label className="vs-field">Nombre<input className="vs-text-input" value={name} onChange={(e) => setName(e.target.value)} /></label>
+      <label className="vs-field">{tt("Nombre")}<input className="vs-text-input" value={name} onChange={(e) => setName(e.target.value)} /></label>
       <div className="flex flex-wrap gap-1">
         {[...Object.keys(PRESETS), "Personalizado"].map((p) => <button key={p} className={`vs-seg ${preset === p ? "is-active" : ""}`} onClick={() => pick(p)}>{p}</button>)}
       </div>
       <div className="flex items-center gap-2">
-        <Num label="Anchura" value={w} min={1} max={20000} width={120} onChange={(v) => { setW(v); setPreset("Personalizado"); }} suffix="pt" />
-        <Num label="Altura" value={h} min={1} max={20000} width={120} onChange={(v) => { setH(v); setPreset("Personalizado"); }} suffix="pt" />
+        <Num label={tt("Anchura")} value={w} min={1} max={20000} width={120} onChange={(v) => { setW(v); setPreset("Personalizado"); }} suffix="pt" />
+        <Num label={tt("Altura")} value={h} min={1} max={20000} width={120} onChange={(v) => { setH(v); setPreset("Personalizado"); }} suffix="pt" />
       </div>
       <div className="flex gap-1">
-        <button className={`vs-seg ${h >= w ? "is-active" : ""}`} onClick={() => h < w && (setW(h), setH(w))}>Vertical</button>
-        <button className={`vs-seg ${w > h ? "is-active" : ""}`} onClick={() => h > w && (setW(h), setH(w))}>Horizontal</button>
+        <button className={`vs-seg ${h >= w ? "is-active" : ""}`} onClick={() => h < w && (setW(h), setH(w))}>{tt("Vertical")}</button>
+        <button className={`vs-seg ${w > h ? "is-active" : ""}`} onClick={() => h > w && (setW(h), setH(w))}>{tt("Horizontal")}</button>
       </div>
       <div className="flex justify-end gap-2">
-        <button className="vs-btn" onClick={close}>Cancelar</button>
-        <button className="vs-btn is-primary" onClick={() => { ed().loadDoc(blankDoc(name, w, h)); close(); setTimeout(fitArtboard, 30); }}>Crear</button>
+        <button className="vs-btn" onClick={close}>{tt("Cancelar")}</button>
+        <button className="vs-btn is-primary" onClick={() => { ed().loadDoc(blankDoc(name, w, h)); close(); setTimeout(fitArtboard, 30); }}>{tt("Crear")}</button>
       </div>
-      <p className="vs-muted text-[10px]">El documento actual se sustituye; guárdalo antes como .json si lo necesitas. Unidades en puntos (1 pt = 1 px a 100 %).</p>
+      <p className="vs-muted text-[10px]">{tt("El documento actual se sustituye; guárdalo antes como .json si lo necesitas. Unidades en puntos (1 pt = 1 px a 100 %).")}</p>
     </div>
   );
 }
@@ -48,21 +49,21 @@ function RecentDlg({ close }: { close: () => void }) {
   const [items, setItems] = useState<Recent[] | null>(null);
   const current = useEd((s) => s.doc.id);
   useEffect(() => { void listRecents().then(setItems); }, []);
-  if (!items) return <p className="vs-muted text-[12px]">Cargando…</p>;
-  if (!items.length) return <p className="text-[12px]">Aún no hay documentos recientes. Se añaden al guardar, abrir o editar.</p>;
+  if (!items) return <p className="vs-muted text-[12px]">{tt("Cargando…")}</p>;
+  if (!items.length) return <p className="text-[12px]">{tt("Aún no hay documentos recientes. Se añaden al guardar, abrir o editar.")}</p>;
   return (
     <div className="grid max-h-[60vh] grid-cols-2 gap-2 overflow-auto sm:grid-cols-3">
       {items.map((r) => (
         <div key={r.id} className={`group relative rounded-lg border p-1.5 ${r.id === current ? "border-primary" : "border-border"}`}>
-          <button className="block w-full text-left" onClick={() => { void openRecent(r.id).then(() => { close(); setTimeout(fitArtboard, 30); }); }} aria-label={`Abrir ${r.name}`}>
+          <button className="block w-full text-left" onClick={() => { void openRecent(r.id).then(() => { close(); setTimeout(fitArtboard, 30); }); }} aria-label={tt("Abrir {0}", r.name)}>
             <div className="flex aspect-[4/3] items-center justify-center overflow-hidden rounded bg-white">
-              {r.thumb ? <img src={r.thumb} alt="" className="max-h-full max-w-full object-contain" /> : <span className="vs-muted text-[10px]">Sin vista previa</span>}
+              {r.thumb ? <img src={r.thumb} alt="" className="max-h-full max-w-full object-contain" /> : <span className="vs-muted text-[10px]">{tt("Sin vista previa")}</span>}
             </div>
-            <div className="mt-1 truncate text-[12px] font-medium">{r.name}{r.id === current ? " (abierto)" : ""}</div>
+            <div className="mt-1 truncate text-[12px] font-medium">{r.name}{r.id === current ? tt(" (abierto)") : ""}</div>
             <div className="vs-muted truncate text-[10px]">{new Date(r.updated).toLocaleString()}{r.file ? ` · ${r.file}` : ""}</div>
           </button>
           {r.id !== current && (
-            <button className="vs-icon-btn absolute right-1 top-1 bg-background/80" title="Quitar de recientes" aria-label={`Quitar ${r.name} de recientes`} onClick={() => { void removeRecent(r.id).then(() => listRecents().then(setItems)); }}>×</button>
+            <button className="vs-icon-btn absolute right-1 top-1 bg-background/80" title={tt("Quitar de recientes")} aria-label={tt("Quitar {0} de recientes", r.name)} onClick={() => { void removeRecent(r.id).then(() => listRecents().then(setItems)); }}>×</button>
           )}
         </div>
       ))}
@@ -102,14 +103,14 @@ function ExportDlg({ close }: { close: () => void }) {
     setBusy(true);
     try {
       const ts = targets();
-      if (!ts.length) throw new Error("No hay nada que exportar.");
+      if (!ts.length) throw new Error(tt("No hay nada que exportar."));
       if (fmt === "pdf") {
         // Un solo PDF con una página por destino.
         const pdfDoc = what === "sel" ? ts[0].d : { ...doc, artboards: ts.map((t) => t.ab) };
         download(await exportPDF(pdfDoc, { bleed: (bleedMm / 25.4) * 72, marks, cmyk }), `${what === "sel" ? ts[0].name : safeName(doc.name)}${marks || bleedMm || cmyk ? "-imprenta" : ""}.pdf`);
         let img = false;
         walk(pdfDoc, (n) => { if (n.type === "image") img = true; });
-        if (cmyk && img) { ed().notify("PDF exportado en CMYK. Las imágenes incrustadas siguen en RGB: la imprenta las convertirá.", "info"); close(); return; }
+        if (cmyk && img) { ed().notify(tt("PDF exportado en CMYK. Las imágenes incrustadas siguen en RGB: la imprenta las convertirá."), "info"); close(); return; }
       } else {
         for (const [i, t] of ts.entries()) {
           if (i) await new Promise((r) => setTimeout(r, 350)); // el navegador limita las descargas seguidas
@@ -117,22 +118,22 @@ function ExportDlg({ close }: { close: () => void }) {
           else {
             const blob = await exportRaster(t.d, t.ab, scale, transparent && fmt !== "jpeg" ? null : "#ffffff", fmt, quality / 100);
             const ext = blob.type === "image/png" ? "png" : fmt === "jpeg" ? "jpg" : fmt;
-            if (ext !== (fmt === "jpeg" ? "jpg" : fmt)) ed().notify(`Este navegador no codifica ${FMT_LABEL[fmt]}: se ha guardado como PNG.`, "error");
+            if (ext !== (fmt === "jpeg" ? "jpg" : fmt)) ed().notify(tt("Este navegador no codifica {0}: se ha guardado como PNG.", FMT_LABEL[fmt]), "error");
             download(blob, `${t.name}@${scale}x.${ext}`);
           }
         }
       }
-      ed().notify(ts.length > 1 && fmt !== "pdf" ? `${ts.length} archivos exportados.` : "Exportación completada.");
+      ed().notify(ts.length > 1 && fmt !== "pdf" ? tt("{0} archivos exportados.", ts.length) : tt("Exportación completada."));
       close();
     } catch (e) { ed().notify((e as Error).message, "error"); } finally { setBusy(false); }
   };
   return (
     <div className="space-y-3 text-[12px]">
-      <label className="vs-field">Qué exportar
-        <select className="vs-select" aria-label="Qué exportar" value={what} onChange={(e) => setWhat(e.target.value)}>
-          {sel.length > 0 && <option value="sel">Selección ({sel.length} {sel.length === 1 ? "objeto" : "objetos"})</option>}
+      <label className="vs-field">{tt("Qué exportar")}
+        <select className="vs-select" aria-label={tt("Qué exportar")} value={what} onChange={(e) => setWhat(e.target.value)}>
+          {sel.length > 0 && <option value="sel">{tt("Selección (")}{sel.length} {sel.length === 1 ? "objeto" : "objetos"})</option>}
           {doc.artboards.map((x) => <option key={x.id} value={x.id}>{x.name} ({x.w}×{x.h})</option>)}
-          {doc.artboards.length > 1 && <option value="all">Todas las mesas ({doc.artboards.length})</option>}
+          {doc.artboards.length > 1 && <option value="all">{tt("Todas las mesas (")}{doc.artboards.length})</option>}
         </select>
       </label>
       <div className="flex flex-wrap gap-1">
@@ -142,42 +143,42 @@ function ExportDlg({ close }: { close: () => void }) {
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-1.5">
             {[1, 2, 3, 4].map((k) => <button key={k} className={`vs-seg ${scale === k ? "is-active" : ""}`} onClick={() => setScale(k)}>{k}×</button>)}
-            <Num label="Escala" value={scale} min={0.1} max={8} step={0.5} width={100} suffix="×" onChange={setScale} />
+            <Num label={tt("Escala")} value={scale} min={0.1} max={8} step={0.5} width={100} suffix="×" onChange={setScale} />
             {first && <span className="vs-muted">{Math.round(first.ab.w * scale)}×{Math.round(first.ab.h * scale)} px</span>}
           </div>
-          {fmt !== "png" && <Num label="Calidad" value={quality} min={10} max={100} precision={0} suffix="%" width={120} onChange={(v) => setQuality(Math.round(v))} />}
+          {fmt !== "png" && <Num label={tt("Calidad")} value={quality} min={10} max={100} precision={0} suffix="%" width={120} onChange={(v) => setQuality(Math.round(v))} />}
         </div>
       )}
       {fmt === "pdf" && (
         <div className="space-y-2">
           <div className="flex items-center gap-2">
-            <Num label="Sangrado" value={bleedMm} min={0} max={20} step={0.5} suffix="mm" width={130} onChange={setBleedMm} />
-            <label className="vs-check"><input type="checkbox" checked={marks} onChange={(e) => setMarks(e.target.checked)} /> Marcas de corte</label>
+            <Num label={tt("Sangrado")} value={bleedMm} min={0} max={20} step={0.5} suffix="mm" width={130} onChange={setBleedMm} />
+            <label className="vs-check"><input type="checkbox" checked={marks} onChange={(e) => setMarks(e.target.checked)} /> {tt("Marcas de corte")}</label>
           </div>
-          <label className="vs-check"><input type="checkbox" checked={cmyk} onChange={(e) => setCmyk(e.target.checked)} /> Colores en CMYK</label>
-          <p className="vs-muted text-[10px]">Para imprenta: 3 mm de sangrado y marcas de corte (deja que el fondo pase del borde). {cmyk ? "CMYK con conversión directa, sin perfil ICC: pide a la imprenta su perfil si necesitas color exacto. Las imágenes siguen en RGB." : "Color en RGB."} Los efectos no se incluyen.</p>
+          <label className="vs-check"><input type="checkbox" checked={cmyk} onChange={(e) => setCmyk(e.target.checked)} /> {tt("Colores en CMYK")}</label>
+          <p className="vs-muted text-[10px]">{tt("Para imprenta: 3 mm de sangrado y marcas de corte (deja que el fondo pase del borde).")} {cmyk ? tt("CMYK con conversión directa, sin perfil ICC: pide a la imprenta su perfil si necesitas color exacto. Las imágenes siguen en RGB.") : tt("Color en RGB.")} {tt("Los efectos no se incluyen.")}</p>
         </div>
       )}
-      {fmt !== "pdf" && fmt !== "jpeg" && <label className="vs-check"><input type="checkbox" checked={transparent} onChange={(e) => setTransparent(e.target.checked)} /> Fondo transparente</label>}
+      {fmt !== "pdf" && fmt !== "jpeg" && <label className="vs-check"><input type="checkbox" checked={transparent} onChange={(e) => setTransparent(e.target.checked)} /> {tt("Fondo transparente")}</label>}
       <p className="vs-muted text-[10px]">
-        {what === "sel" ? "Solo se exportan los objetos seleccionados, recortados a su tamaño." : "Solo se exporta lo que cae dentro de la mesa."}
-        {what === "all" && fmt !== "pdf" ? " Se descarga un archivo por mesa: el navegador puede pedir permiso para varias descargas." : ""}
-        {fmt === "jpeg" ? " JPEG no tiene transparencia: el fondo será blanco." : ""}
+        {what === "sel" ? tt("Solo se exportan los objetos seleccionados, recortados a su tamaño.") : tt("Solo se exporta lo que cae dentro de la mesa.")}
+        {what === "all" && fmt !== "pdf" ? tt(" Se descarga un archivo por mesa: el navegador puede pedir permiso para varias descargas.") : ""}
+        {fmt === "jpeg" ? tt(" JPEG no tiene transparencia: el fondo será blanco.") : ""}
       </p>
-      <div className="flex justify-end gap-2"><button className="vs-btn" onClick={close}>Cancelar</button><button className="vs-btn is-primary" disabled={busy || !first} onClick={run}>{busy ? "Exportando…" : "Exportar"}</button></div>
+      <div className="flex justify-end gap-2"><button className="vs-btn" onClick={close}>{tt("Cancelar")}</button><button className="vs-btn is-primary" disabled={busy || !first} onClick={run}>{busy ? tt("Exportando…") : tt("Exportar")}</button></div>
     </div>
   );
 }
 
 const SHORTCUTS: [string, string][] = [
-  ["V / A", "Selección / Selección directa"], ["P", "Pluma"], ["N / B", "Lápiz / Pincel"], ["T", "Texto"], ["M / Shift+M", "Rectángulo / redondeado"],
-  ["L / Shift+L", "Elipse / Polígono"], ["Shift+S", "Estrella"], ["\\", "Línea"], ["I", "Cuentagotas"], ["G", "Degradado"], ["Shift+O", "Mesa de trabajo"],
-  ["H / Espacio", "Mano"], ["Z (Alt)", "Zoom (alejar)"], ["X / Shift+X", "Alternar / intercambiar relleno-trazo"], ["D", "Colores por defecto"], ["/", "Ninguno"],
-  ["Ctrl/⌘ Z · Shift Z", "Deshacer · Rehacer"], ["Ctrl/⌘ C X V D", "Copiar, cortar, pegar, duplicar"], ["Ctrl/⌘ A · Shift A", "Seleccionar todo · Deseleccionar"],
-  ["Ctrl/⌘ G · Shift G", "Agrupar · Desagrupar"], ["Ctrl/⌘ 7 · Alt 7", "Máscara de recorte crear · liberar"], ["Ctrl/⌘ 8 · Alt+Shift 8", "Trazado compuesto crear · soltar"], ["Shift+Ctrl/⌘ O", "Crear contornos de texto"], ["Shift+B", "Constructor de formas (Alt: eliminar zonas)"], ["Shift+W", "Anchura del trazo (Alt+clic: quitar punto)"], ["F8", "Crear símbolo con la selección"], ["Shift+E · [ ]", "Borrador · tamaño"], ["C · Shift+C", "Tijeras · cuchillo"], ["Ctrl/⌘ 3 · Alt 3", "Ocultar selección · mostrar todo"], ["Ctrl/⌘ 2 · Alt 2", "Bloquear selección · desbloquear todo"], ["Ctrl/⌘ [ ] (Shift)", "Orden (al fondo/frente)"],
-  ["Ctrl/⌘ S", "Guardar .json"], ["Ctrl/⌘ O", "Abrir .json"], ["Alt+Ctrl/⌘ E", "Exportar"], ["Ctrl/⌘ 0 · 1 · + · −", "Encajar · 100 % · Acercar · Alejar"],
-  ["Ctrl/⌘ R ' ; Y", "Reglas, cuadrícula, guías, contornos"], ["Flechas (Shift)", "Desplazar 1 pt (10 pt)"], ["Supr / Retroceso", "Borrar objetos o nodos"],
-  ["Enter / Esc", "Terminar trazado de pluma · salir de edición"], ["Tab", "Mostrar/ocultar paneles"], ["Rueda · Ctrl+rueda · pellizco", "Desplazar · zoom"],
+  ["V / A", tt("Selección / Selección directa")], ["P", tt("Pluma")], ["N / B", tt("Lápiz / Pincel")], ["T", tt("Texto")], [tt("M / Shift+M"), tt("Rectángulo / redondeado")],
+  [tt("L / Shift+L"), tt("Elipse / Polígono")], [tt("Shift+S"), tt("Estrella")], ["\\", tt("Línea")], ["I", tt("Cuentagotas")], ["G", tt("Degradado")], [tt("Shift+O"), tt("Mesa de trabajo")],
+  [tt("H / Espacio"), tt("Mano")], [tt("Z (Alt)"), tt("Zoom (alejar)")], [tt("X / Shift+X"), tt("Alternar / intercambiar relleno-trazo")], ["D", tt("Colores por defecto")], ["/", tt("Ninguno")],
+  [tt("Ctrl/⌘ Z · Shift Z"), tt("Deshacer · Rehacer")], [tt("Ctrl/⌘ C X V D"), tt("Copiar, cortar, pegar, duplicar")], [tt("Ctrl/⌘ A · Shift A"), tt("Seleccionar todo · Deseleccionar")],
+  [tt("Ctrl/⌘ G · Shift G"), tt("Agrupar · Desagrupar")], [tt("Ctrl/⌘ 7 · Alt 7"), tt("Máscara de recorte crear · liberar")], [tt("Ctrl/⌘ 8 · Alt+Shift 8"), tt("Trazado compuesto crear · soltar")], [tt("Shift+Ctrl/⌘ O"), tt("Crear contornos de texto")], [tt("Shift+B"), tt("Constructor de formas (Alt: eliminar zonas)")], [tt("Shift+W"), tt("Anchura del trazo (Alt+clic: quitar punto)")], ["F8", tt("Crear símbolo con la selección")], [tt("Shift+E · [ ]"), tt("Borrador · tamaño")], [tt("C · Shift+C"), tt("Tijeras · cuchillo")], [tt("Ctrl/⌘ 3 · Alt 3"), tt("Ocultar selección · mostrar todo")], [tt("Ctrl/⌘ 2 · Alt 2"), tt("Bloquear selección · desbloquear todo")], [tt("Ctrl/⌘ [ ] (Shift)"), tt("Orden (al fondo/frente)")],
+  [tt("Ctrl/⌘ S"), tt("Guardar .json")], [tt("Ctrl/⌘ O"), tt("Abrir .json")], [tt("Alt+Ctrl/⌘ E"), tt("Exportar")], [tt("Ctrl/⌘ 0 · 1 · + · −"), tt("Encajar · 100 % · Acercar · Alejar")],
+  [tt("Ctrl/⌘ R ' ; Y"), tt("Reglas, cuadrícula, guías, contornos")], [tt("Flechas (Shift)"), tt("Desplazar 1 pt (10 pt)")], [tt("Supr / Retroceso"), tt("Borrar objetos o nodos")],
+  [tt("Enter / Esc"), tt("Terminar trazado de pluma · salir de edición")], [tt("Tab"), tt("Mostrar/ocultar paneles")], [tt("Rueda · Ctrl+rueda · pellizco"), tt("Desplazar · zoom")],
 ];
 
 const NOOP_FILES = new Proxy({}, { get: () => () => {} }) as FileCmds;
@@ -207,10 +208,10 @@ function CustomKeys() {
   return (
     <div className="space-y-2 text-[12px]">
       <div className="flex gap-2">
-        <input className="vs-text-input flex-1" placeholder="Buscar orden…" aria-label="Buscar orden" value={q} onChange={(e) => setQ(e.target.value)} />
-        <button className="vs-btn" disabled={!Object.keys(km).length} onClick={() => { resetKeys(); setMsg("Atajos restablecidos."); }}>Restablecer todos</button>
+        <input className="vs-text-input flex-1" placeholder={tt("Buscar orden…")} aria-label={tt("Buscar orden")} value={q} onChange={(e) => setQ(e.target.value)} />
+        <button className="vs-btn" disabled={!Object.keys(km).length} onClick={() => { resetKeys(); setMsg("Atajos restablecidos."); }}>{tt("Restablecer todos")}</button>
       </div>
-      <p className="vs-muted text-[11px]" aria-live="polite">{msg || "Pulsa «Cambiar» y luego la combinación. Esc cancela; Retroceso vuelve al atajo de serie. Los atajos propios se guardan en este navegador."}</p>
+      <p className="vs-muted text-[11px]" aria-live="polite">{msg || tt("Pulsa «Cambiar» y luego la combinación. Esc cancela; Retroceso vuelve al atajo de serie. Los atajos propios se guardan en este navegador.")}</p>
       <ul className="max-h-[50vh] overflow-auto">
         {shown.map((c) => {
           const own = km[c.id];
@@ -218,10 +219,10 @@ function CustomKeys() {
             <li key={c.id} className="flex items-center gap-2 border-b border-border py-1">
               <span className="min-w-0 flex-1 truncate"><span className="vs-muted text-[10px]">{c.path} › </span>{c.label}</span>
               <span className={`font-mono text-[11px] ${own ? "vs-accent-text" : "vs-muted"}`}>{own ? showCombo(own) : c.sc ?? "—"}</span>
-              <button className="vs-btn text-[11px]" aria-label={`Cambiar atajo de ${c.label}`} autoFocus={cap === c.id} onClick={() => setCap(c.id)} onKeyDown={cap === c.id ? capture(c.id) : undefined} onBlur={() => cap === c.id && setCap(null)}>
-                {cap === c.id ? "Pulsa teclas…" : "Cambiar"}
+              <button className="vs-btn text-[11px]" aria-label={tt("Cambiar atajo de {0}", c.label)} autoFocus={cap === c.id} onClick={() => setCap(c.id)} onKeyDown={cap === c.id ? capture(c.id) : undefined} onBlur={() => cap === c.id && setCap(null)}>
+                {cap === c.id ? tt("Pulsa teclas…") : tt("Cambiar")}
               </button>
-              {own && <button className="vs-btn text-[11px]" aria-label={`Restablecer atajo de ${c.label}`} onClick={() => { setKey(c.id, null); setMsg(`«${c.label}» vuelve a su atajo de serie.`); }}>↺</button>}
+              {own && <button className="vs-btn text-[11px]" aria-label={tt("Restablecer atajo de {0}", c.label)} onClick={() => { setKey(c.id, null); setMsg(`«${c.label}» vuelve a su atajo de serie.`); }}>↺</button>}
             </li>
           );
         })}
@@ -235,8 +236,8 @@ function ShortcutsDlg() {
   return (
     <div className="space-y-2">
       <div className="flex gap-1" role="tablist">
-        <button role="tab" aria-selected={tab === "list"} className={`vs-seg ${tab === "list" ? "is-active" : ""}`} onClick={() => setTab("list")}>Resumen</button>
-        <button role="tab" aria-selected={tab === "custom"} className={`vs-seg ${tab === "custom" ? "is-active" : ""}`} onClick={() => setTab("custom")}>Personalizar</button>
+        <button role="tab" aria-selected={tab === "list"} className={`vs-seg ${tab === "list" ? "is-active" : ""}`} onClick={() => setTab("list")}>{tt("Resumen")}</button>
+        <button role="tab" aria-selected={tab === "custom"} className={`vs-seg ${tab === "custom" ? "is-active" : ""}`} onClick={() => setTab("custom")}>{tt("Personalizar")}</button>
       </div>
       {tab === "list" ? (
         <dl className="grid max-h-[60vh] grid-cols-[auto_1fr] gap-x-4 gap-y-1 overflow-auto text-[12px]">
@@ -250,11 +251,11 @@ function ShortcutsDlg() {
 function About() {
   return (
     <div className="space-y-2 text-[12px] leading-relaxed">
-      <p><b>Formatos admitidos</b>: documento nativo <code>.json</code> (capas, grupos, máscaras, estilos, degradados, curvas, imágenes incrustadas, mesas y guías); apertura e importación de SVG; exportación SVG, PNG y PDF vectorial (una página por mesa de trabajo).</p>
-      <p><b>Importación SVG</b>: rect, circle, ellipse, line, polyline, polygon, path (incluidos arcos), text simple, g e imágenes incrustadas. Se eliminan scripts, manejadores de eventos y enlaces externos. Se omiten use/symbol, filtros, máscaras, patrones y recortes del archivo original (se avisa).</p>
-      <p><b>Límites reales</b>: abre PDF y .ai guardados con compatibilidad PDF (una mesa por página, hasta 30; textos con una fuente de la app y sin los recortes del PDF); no lee EPS. En el PDF, las fuentes web se sustituyen por fuentes estándar. Color: valores CMYK en el panel de color, aviso de fuera de gama, prueba de impresión (Ver) y PDF en CMYK, todo con un modelo aproximado de imprenta estándar sin perfiles ICC; las imágenes del PDF siguen en RGB y no hay tintas planas. Contornear trazo convierte los trazos discontinuos como continuos; crear contornos de texto usa fuentes libres incluidas y sustituye Georgia, Verdana y fuentes desconocidas por equivalentes. Incluye borrador, tijeras, cuchillo y constructor de formas (solo sobre formas y trazados, no sobre texto ni imágenes). Símbolos: crea con F8, coloca copias desde su panel y redefínelos para actualizar todas. Efectos (sombra, desenfoque, ruido, cristal y modos de fusión): se ven en pantalla, PNG y SVG, pero el PDF los omite. El pincel «Variable» crea formas rellenas que siguen la presión del Apple Pencil. El pincel tiene texturas (lápiz, tiza, carboncillo, pincel seco), que como los demás efectos no salen en el PDF. Doble clic en un grupo lo aísla para editarlo (Esc para salir). PNG máximo 8192 px por lado.</p>
-      <p><b>Tableta</b>: en iPad se usa una interfaz táctil con botones grandes, menús en hojas y teclas Shift/Alt en pantalla. Se puede cambiar entre tableta y escritorio desde la barra superior.</p>
-      <p><b>Guardado</b>: autoguardado en este navegador (IndexedDB). Nada se sube a servidores.</p>
+      <p><b>{tt("Formatos admitidos")}</b>{tt(": documento nativo")} <code>.json</code> {tt("(capas, grupos, máscaras, estilos, degradados, curvas, imágenes incrustadas, mesas y guías); apertura e importación de SVG; exportación SVG, PNG y PDF vectorial (una página por mesa de trabajo).")}</p>
+      <p><b>{tt("Importación SVG")}</b>{tt(": rect, circle, ellipse, line, polyline, polygon, path (incluidos arcos), text simple, g e imágenes incrustadas. Se eliminan scripts, manejadores de eventos y enlaces externos. Se omiten use/symbol, filtros, máscaras, patrones y recortes del archivo original (se avisa).")}</p>
+      <p><b>{tt("Límites reales")}</b>{tt(": abre PDF y .ai guardados con compatibilidad PDF (una mesa por página, hasta 30; textos con una fuente de la app y sin los recortes del PDF); no lee EPS. En el PDF, las fuentes web se sustituyen por fuentes estándar. Color: valores CMYK en el panel de color, aviso de fuera de gama, prueba de impresión (Ver) y PDF en CMYK, todo con un modelo aproximado de imprenta estándar sin perfiles ICC; las imágenes del PDF siguen en RGB y no hay tintas planas. Contornear trazo convierte los trazos discontinuos como continuos; crear contornos de texto usa fuentes libres incluidas y sustituye Georgia, Verdana y fuentes desconocidas por equivalentes. Incluye borrador, tijeras, cuchillo y constructor de formas (solo sobre formas y trazados, no sobre texto ni imágenes). Símbolos: crea con F8, coloca copias desde su panel y redefínelos para actualizar todas. Efectos (sombra, desenfoque, ruido, cristal y modos de fusión): se ven en pantalla, PNG y SVG, pero el PDF los omite. El pincel «Variable» crea formas rellenas que siguen la presión del Apple Pencil. El pincel tiene texturas (lápiz, tiza, carboncillo, pincel seco), que como los demás efectos no salen en el PDF. Doble clic en un grupo lo aísla para editarlo (Esc para salir). PNG máximo 8192 px por lado.")}</p>
+      <p><b>{tt("Tableta")}</b>{tt(": en iPad se usa una interfaz táctil con botones grandes, menús en hojas y teclas Shift/Alt en pantalla. Se puede cambiar entre tableta y escritorio desde la barra superior.")}</p>
+      <p><b>{tt("Guardado")}</b>{tt(": autoguardado en este navegador (IndexedDB). Nada se sube a servidores.")}</p>
     </div>
   );
 }

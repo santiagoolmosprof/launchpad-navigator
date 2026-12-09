@@ -8,6 +8,7 @@ import { fontFaceCss } from "./fonts";
 import { style } from "./sample";
 import type { Artboard, Doc, Mat, Node, Paint, Stop, Style } from "./types";
 
+import { tt } from "@/suite/i18n";
 export const safeName = (s: string) => (s.trim() || "documento").replace(/[\\/:*?"<>|]+/g, "-").slice(0, 80);
 
 export function download(blob: Blob, filename: string) {
@@ -47,7 +48,7 @@ export async function exportRaster(doc: Doc, ab: Artboard, scale: number, backgr
   const MAX = 8192;
   const w = Math.round(ab.w * scale);
   const h = Math.round(ab.h * scale);
-  if (w > MAX || h > MAX || w * h > 50_000_000) throw new Error(`La imagen (${w}×${h}px) supera el límite de ${MAX}px por lado.`);
+  if (w > MAX || h > MAX || w * h > 50_000_000) throw new Error(tt("La imagen ({0}×{1}px) supera el límite de {2}px por lado.", w, h, MAX));
   const svg = await exportSVGString(doc, ab, background);
   const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
   try {
@@ -55,7 +56,7 @@ export async function exportRaster(doc: Doc, ab: Artboard, scale: number, backgr
     img.decoding = "sync";
     await new Promise<void>((res, rej) => {
       img.onload = () => res();
-      img.onerror = () => rej(new Error("No se pudo rasterizar el SVG."));
+      img.onerror = () => rej(new Error(tt("No se pudo rasterizar el SVG.")));
       img.src = url;
     });
     const c = document.createElement("canvas");
@@ -64,7 +65,7 @@ export async function exportRaster(doc: Doc, ab: Artboard, scale: number, backgr
     const ctx = c.getContext("2d")!;
     ctx.drawImage(img, 0, 0, w, h);
     const mime = `image/${fmt}`;
-    const blob = await new Promise<Blob>((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error(`Error al crear ${fmt.toUpperCase()}`))), mime, quality));
+    const blob = await new Promise<Blob>((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error(tt("Error al crear {0}", fmt.toUpperCase())))), mime, quality));
     // Safari no codifica WebP: devuelve PNG; se avisa con el tipo real.
     return blob;
   } finally {
@@ -85,7 +86,7 @@ export function selectionDoc(doc: Doc, ids: string[], pad = 0): Doc | null {
 export function validateDoc(x: unknown): Doc {
   const d = x as Doc;
   if (!d || d.version !== 1 || !Array.isArray(d.layers) || !Array.isArray(d.artboards) || !d.artboards.length)
-    throw new Error("El archivo no es un documento de Vector válido.");
+    throw new Error(tt("El archivo no es un documento de Vector válido."));
   d.guides ??= [];
   d.swatches ??= [];
   d.symbols ??= [];
@@ -184,9 +185,9 @@ const num = (el: Element, a: string) => parseFloat(el.getAttribute(a) || "0") ||
 export async function importSVG(text: string): Promise<{ node: Node | null; warnings: string[] }> {
   const warnings = new Set<string>();
   const parsed = new DOMParser().parseFromString(text, "image/svg+xml");
-  if (parsed.querySelector("parsererror")) throw new Error("El archivo SVG no es XML válido.");
+  if (parsed.querySelector("parsererror")) throw new Error(tt("El archivo SVG no es XML válido."));
   const svg = parsed.documentElement;
-  if (svg.tagName.toLowerCase() !== "svg") throw new Error("El archivo no contiene un elemento <svg>.");
+  if (svg.tagName.toLowerCase() !== "svg") throw new Error(tt("El archivo no contiene un elemento <svg>."));
   // sanitize
   svg.querySelectorAll("script, foreignObject, iframe").forEach((e) => {
     warnings.add(`Se eliminaron elementos <${e.tagName}> por seguridad.`);

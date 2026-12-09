@@ -10,6 +10,7 @@ import type { BlockType, ScriptBlock, ScriptFormat } from "../lib/types";
 import { comicNumbering, isHidden, keyElements, nextOnEnter, tabNext } from "../lib/formats";
 import { uid } from "../lib/utils";
 
+import { tt } from "@/suite/i18n";
 /**
  * Editor de guion sobre TipTap. El documento es una lista de bloques «scriptBlock» de texto
  * plano con dos atributos: id (el mismo que en el modelo) y el (tipo de elemento). La paginación
@@ -32,9 +33,9 @@ const TAB_PREV: Partial<Record<BlockType, BlockType>> = { action: "sceneHeading"
 export const KEY_ELEMENTS: BlockType[] = ["sceneHeading", "action", "character", "parenthetical", "dialogue", "transition", "shot", "section", "note"];
 
 export const PLACEHOLDERS: Partial<Record<BlockType, string>> = {
-  sceneHeading: "INT. LUGAR - DÍA", action: "Describe lo que se ve y se oye…", character: "NOMBRE", parenthetical: "(acotación)",
-  dialogue: "Diálogo…", transition: "CORTE A:", shot: "PLANO", centered: "Texto centrado", lyrics: "Letra de la canción", section: "ACTO", synopsis: "Sinopsis de la escena", note: "Nota", sound: "Sonido", music: "Música",
-  panel: "VIÑETA", caption: "Texto de la cartela", sfx: "¡BOOM!",
+  sceneHeading: tt("INT. LUGAR - DÍA"), action: tt("Describe lo que se ve y se oye…"), character: tt("NOMBRE"), parenthetical: tt("(acotación)"),
+  dialogue: tt("Diálogo…"), transition: tt("CORTE A:"), shot: tt("PLANO"), centered: tt("Texto centrado"), lyrics: tt("Letra de la canción"), section: tt("ACTO"), synopsis: tt("Sinopsis de la escena"), note: tt("Nota"), sound: tt("Sonido"), music: tt("Música"),
+  panel: tt("VIÑETA"), caption: tt("Texto de la cartela"), sfx: tt("¡BOOM!"),
 };
 
 export const ScriptBlockNode = Node.create({

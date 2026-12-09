@@ -4,6 +4,7 @@ import { comicNumbering, elementBox } from "./formats";
 import type { BlockType, ScreenplayDocument, ScriptBlock } from "./types";
 import { downloadText, uid } from "./utils";
 
+import { tt } from "@/suite/i18n";
 const slug = (t: string) => (t || "guion").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 const UPPER = new Set<BlockType>(["sceneHeading", "character", "transition", "shot"]);
 
@@ -235,7 +236,7 @@ export function exportFDX(doc: ScreenplayDocument) {
 
 export function parseFDX(xml: string): { title: string; author: string; blocks: ScriptBlock[] } {
   const dom = new DOMParser().parseFromString(xml, "application/xml");
-  if (dom.querySelector("parsererror")) throw new Error("El archivo .fdx no es un XML válido.");
+  if (dom.querySelector("parsererror")) throw new Error(tt("El archivo .fdx no es un XML válido."));
   const rev = new Map<string, BlockType>(FDX_TYPES.filter(([t]) => !["note", "sound", "music", "synopsis", "centered", "panel", "caption", "sfx"].includes(t)).map(([t, f]) => [f, t]));
   rev.set("General", "action");
   const content = dom.querySelector("FinalDraft > Content");
@@ -263,7 +264,7 @@ export function parseFDX(xml: string): { title: string; author: string; blocks: 
 export async function importScript(file: File): Promise<ScreenplayDocument> {
   const text = await file.text();
   const parsed = /\.fdx$/i.test(file.name) ? parseFDX(text) : parseFountain(text);
-  if (!parsed.blocks.length) throw new Error("No se ha encontrado texto de guion en el archivo.");
+  if (!parsed.blocks.length) throw new Error(tt("No se ha encontrado texto de guion en el archivo."));
   const base = blankDocument(parsed.title || file.name.replace(/\.[^.]+$/, ""));
   return { ...base, author: parsed.author, blocks: parsed.blocks, revisions: [{ ...base.revisions[0], baseline: structuredClone(parsed.blocks) }] };
 }

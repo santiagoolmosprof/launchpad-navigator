@@ -4,6 +4,7 @@ import type { Node as PMNode } from "@tiptap/pm/model";
 import { ChevronDown, ChevronUp, Replace, X } from "lucide-react";
 import { searchDocument, type MatchRange } from "../search";
 
+import { tt } from "@/suite/i18n";
 export type FindScope = { id: string; label: string; test: (node: PMNode) => boolean };
 
 /**
@@ -56,33 +57,33 @@ export function FindReplace({ editor, onClose, scopes = [] }: { editor: Editor |
   return (
     <div className="st-find no-print" role="search" onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
       <div className="st-find-head">
-        <span>Buscar y reemplazar</span>
-        <button type="button" className="st-tool" onClick={onClose} aria-label="Cerrar buscador"><X size={14} /></button>
+        <span>{tt("Buscar y reemplazar")}</span>
+        <button type="button" className="st-tool" onClick={onClose} aria-label={tt("Cerrar buscador")}><X size={14} /></button>
       </div>
       <div className="st-find-row">
-        <input className="st-input" autoFocus value={query} placeholder="Buscar…" aria-label="Buscar"
+        <input className="st-input" autoFocus value={query} placeholder={tt("Buscar…")} aria-label={tt("Buscar")}
           onChange={(e) => { setQuery(e.target.value); setActive(0); }}
           onKeyDown={(e) => { if (e.key === "Enter") focus(active + (e.shiftKey ? -1 : 1)); }} />
         <span className="st-find-count" aria-live="polite">{matches.length ? `${Math.min(active + 1, matches.length)}/${matches.length}` : "0/0"}</span>
-        <button type="button" className="st-tool" disabled={!matches.length} onClick={() => focus(active - 1)} aria-label="Anterior"><ChevronUp size={14} /></button>
-        <button type="button" className="st-tool" disabled={!matches.length} onClick={() => focus(active + 1)} aria-label="Siguiente"><ChevronDown size={14} /></button>
+        <button type="button" className="st-tool" disabled={!matches.length} onClick={() => focus(active - 1)} aria-label={tt("Anterior")}><ChevronUp size={14} /></button>
+        <button type="button" className="st-tool" disabled={!matches.length} onClick={() => focus(active + 1)} aria-label={tt("Siguiente")}><ChevronDown size={14} /></button>
       </div>
       <div className="st-find-row">
-        <input className="st-input" value={replacement} placeholder="Reemplazar por…" aria-label="Reemplazar por" onChange={(e) => setReplacement(e.target.value)} />
+        <input className="st-input" value={replacement} placeholder={tt("Reemplazar por…")} aria-label={tt("Reemplazar por")} onChange={(e) => setReplacement(e.target.value)} />
       </div>
       <div className="st-find-opts">
-        <label><input type="checkbox" checked={matchCase} onChange={(e) => setMatchCase(e.target.checked)} /> Mayúsculas</label>
-        <label><input type="checkbox" checked={wholeWord} onChange={(e) => setWholeWord(e.target.checked)} /> Palabra completa</label>
+        <label><input type="checkbox" checked={matchCase} onChange={(e) => setMatchCase(e.target.checked)} /> {tt("Mayúsculas")}</label>
+        <label><input type="checkbox" checked={wholeWord} onChange={(e) => setWholeWord(e.target.checked)} /> {tt("Palabra completa")}</label>
         {scopes.length > 0 && (
-          <select className="st-select" aria-label="Buscar en" value={scope} onChange={(e) => { setScope(e.target.value); setActive(0); }}>
-            <option value="all">En todo</option>
+          <select className="st-select" aria-label={tt("Buscar en")} value={scope} onChange={(e) => { setScope(e.target.value); setActive(0); }}>
+            <option value="all">{tt("En todo")}</option>
             {scopes.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
           </select>
         )}
       </div>
       <div className="st-find-actions">
-        <button type="button" className="st-action" disabled={!matches.length} onClick={replaceOne}><Replace size={13} /> Reemplazar</button>
-        <button type="button" className="st-action is-primary" disabled={!matches.length} onClick={replaceAll}>Reemplazar todo</button>
+        <button type="button" className="st-action" disabled={!matches.length} onClick={replaceOne}><Replace size={13} /> {tt("Reemplazar")}</button>
+        <button type="button" className="st-action is-primary" disabled={!matches.length} onClick={replaceAll}>{tt("Reemplazar todo")}</button>
       </div>
     </div>
   );

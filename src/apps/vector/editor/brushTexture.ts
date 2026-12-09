@@ -1,13 +1,14 @@
 import type { BrushTexture } from "./store";
 import type { Texture } from "./types";
 
+import { tt } from "@/suite/i18n";
 /** Pinceles con textura: nombre y efecto según el grosor del pincel. */
 export const BRUSH_TEXTURES: { id: BrushTexture; label: string; tip: string }[] = [
-  { id: "none", label: "Liso", tip: "Sin textura" },
-  { id: "pencil", label: "Lápiz", tip: "Grafito: grano fino y bordes casi limpios" },
-  { id: "chalk", label: "Tiza", tip: "Tiza sobre papel: mucho grano y bordes rotos" },
-  { id: "charcoal", label: "Carboncillo", tip: "Carboncillo: bordes irregulares y grano grueso" },
-  { id: "dry", label: "Pincel seco", tip: "Pincel con poca pintura: poros grandes y bordes desflecados" },
+  { id: "none", label: tt("Liso"), tip: tt("Sin textura") },
+  { id: "pencil", label: tt("Lápiz"), tip: tt("Grafito: grano fino y bordes casi limpios") },
+  { id: "chalk", label: tt("Tiza"), tip: tt("Tiza sobre papel: mucho grano y bordes rotos") },
+  { id: "charcoal", label: tt("Carboncillo"), tip: tt("Carboncillo: bordes irregulares y grano grueso") },
+  { id: "dry", label: tt("Pincel seco"), tip: tt("Pincel con poca pintura: poros grandes y bordes desflecados") },
 ];
 
 export function brushTexture(kind: BrushTexture, size: number): Texture | undefined {
