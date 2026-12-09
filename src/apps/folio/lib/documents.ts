@@ -33,6 +33,8 @@ export interface FolioDocument {
   versions?: FolioVersion[];
   /** Control de cambios activado en este documento. */
   trackChanges?: boolean;
+  /** Documento compartido para editar a la vez (sala de colaboración). */
+  collab?: { room: string; server?: string; host?: boolean };
   createdAt: string;
   updatedAt: string;
 }

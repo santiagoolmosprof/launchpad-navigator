@@ -206,9 +206,11 @@ export const ScriptParagraph = Extension.create({
   },
 });
 
-export function createFolioExtensions() {
+/** `collab`: el documento está compartido (Yjs lleva su propio deshacer). */
+export function createFolioExtensions({ collab = false }: { collab?: boolean } = {}) {
   return [
     StarterKit.configure({
+      ...(collab ? { undoRedo: false as const } : {}),
       heading: { levels: [1, 2, 3] },
       link: false,
       underline: false,

@@ -7,7 +7,10 @@ import { uid } from "./utils";
 
 /** Guion completo en el formato común de la suite (sin pérdidas). */
 export function guionToAtelier(doc: ScreenplayDocument): AtelierFile<ScreenplayDocument> {
-  return wrapAtelier("guion", { id: doc.id, title: doc.title, createdAt: doc.createdAt, updatedAt: doc.updatedAt, preview: guionEntry(doc).preview }, doc);
+  // La sala de colaboración es de este navegador: no viaja en el archivo.
+  const { collab: _c, ...rest } = doc;
+  void _c;
+  return wrapAtelier("guion", { id: doc.id, title: doc.title, createdAt: doc.createdAt, updatedAt: doc.updatedAt, preview: guionEntry(doc).preview }, rest);
 }
 
 /** Solo se aceptan imágenes incrustadas: un archivo de fuera no debe hacer peticiones a la red. */

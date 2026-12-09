@@ -25,6 +25,14 @@ import { scriptBlocksToHtml, type ScriptLike } from "@/suite/bridges/script-html
 import { downloadAtelier, isAtelierName, readAtelierFile } from "@/suite/storage/atelier";
 import { putInbox, takeDocParam, takeInbox } from "@/suite/storage/registry";
 import { flattenEmbeds } from "@/suite/embeds";
+import Collaboration from "@tiptap/extension-collaboration";
+import CollaborationCaret from "@tiptap/extension-collaboration-caret";
+import { forgetRoom, newRoomId, takeRoomParam } from "@/suite/collab/session";
+import { htmlToNode, writeFragment } from "@/suite/collab/seed";
+import { getSchema } from "@tiptap/core";
+import { useCollabSession } from "@/suite/collab/useCollab";
+import { bindFields, type FieldBinding } from "@/suite/collab/fields";
+import { CollabBadge, CollabDialog } from "@/suite/collab/CollabDialog";
 import { EmbedDialog } from "./components/EmbedDialog";
 import "./folio.css";
 import {
@@ -83,9 +91,32 @@ export default function FolioApp() {
   const importRef = useRef<HTMLInputElement>(null);
   const imageRef = useRef<HTMLInputElement>(null);
   const active = docs.find((d) => d.id === activeId);
+  // Documento compartido: el texto vive en el Y.Doc de la sala y el editor se crea ligado a él.
+  const openRoom = useCollabSession(active?.collab?.room, active?.collab?.server ?? "");
+  const [collabOpen, setCollabOpen] = useState(false);
+  // El editor se liga a la sala solo cuando ya está sincronizada y, si estaba vacía, con el texto
+  // de quien la comparte: así nunca arranca vacío ni borra la copia local.
+  const [session, setSession] = useState<typeof openRoom>(null);
+  useEffect(() => {
+    setSession(null);
+    if (!openRoom) return;
+    let off = false;
+    void openRoom.ready.then(() => {
+      if (off) return;
+      const d = live.current.docs.find((x) => x.id === activeRef.current);
+      if (d?.collab?.host && openRoom.ydoc.getXmlFragment("default").length === 0) {
+        writeFragment(openRoom.ydoc, htmlToNode(getSchema([...createFolioExtensions(), TrackChanges]), d.content));
+      }
+      setSession(openRoom);
+    });
+    return () => { off = true; };
+  }, [openRoom]);
 
   const editor = useEditor({
-    extensions: [...createFolioExtensions(), TrackChanges.configure({ author: suiteAuthor }), SpellCheck, Comments.configure({
+    extensions: [...createFolioExtensions({ collab: !!session }), ...(session ? [
+      Collaboration.configure({ document: session.ydoc }),
+      CollaborationCaret.configure({ provider: session.provider, user: session.awareness.getLocalState()?.user ?? { name: suiteAuthor(), color: "#2563eb" } }),
+    ] : []), TrackChanges.configure({ author: suiteAuthor }), SpellCheck, Comments.configure({
       // Las anclas se mueven al escribir: se guardan con el documento activo.
       onAnchors: (anchors) => { const id = activeRef.current; setDocs((p) => p.map((d) => (d.id === id && d.comments ? { ...d, comments: mergeAnchors(d.comments, anchors) } : d))); },
       onActivate: (id) => { setActiveComment(id); if (id) setReview("comments"); },
@@ -108,7 +139,7 @@ export default function FolioApp() {
       setRevision((r) => r + 1);
     },
     onSelectionUpdate: () => setRevision((r) => r + 1),
-  });
+  }, [session]);
   // Doble clic en una nota al pie: editar su texto.
   useEffect(() => {
     if (!editor) return;
@@ -141,6 +172,17 @@ export default function FolioApp() {
         let current = saved.activeId;
         const wanted = takeDocParam();
         if (wanted && list.some((d) => d.id === wanted)) current = wanted;
+        // Enlace de invitación (?room=): se abre la copia de esa sala o se crea una nueva.
+        const invite = takeRoomParam();
+        if (invite) {
+          const mine = list.find((d) => d.collab?.room === invite.room);
+          if (mine) current = mine.id;
+          else {
+            const doc: FolioDocument = { ...createDocumentFromTemplate(), title: "Documento compartido", content: "<p></p>", collab: { room: invite.room, ...(invite.server ? { server: invite.server } : {}), host: false } };
+            list = [...list, doc]; current = doc.id;
+            toast.success("Te has unido al documento compartido");
+          }
+        }
         const inbox = await takeInbox("folio");
         if (inbox) {
           const { folioFromAtelier } = await import("./lib/io");
@@ -161,7 +203,7 @@ export default function FolioApp() {
     activeRef.current = activeId;
     if (editor && loaded) {
       const d = docs.find((x) => x.id === activeId);
-      editor.commands.setContent(d?.content ?? "<p></p>", { emitUpdate: false });
+      if (!session) editor.commands.setContent(d?.content ?? "<p></p>", { emitUpdate: false });
       editor.commands.setComments(d?.comments ?? []);
       editor.commands.setTrackChanges(!!d?.trackChanges);
       setActiveComment(null);
@@ -175,6 +217,43 @@ export default function FolioApp() {
     // El contenido cambia a través de TipTap; solo un cambio de documento lo sustituye.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeId, editor, loaded]);
+
+  // Colaboración: al sincronizar, quien comparte sube su texto si la sala está vacía, y los
+  // datos del documento (título, comentarios, página, estilos, control de cambios) se comparten.
+  const fields = useRef<FieldBinding<FolioDocument> | null>(null);
+  useEffect(() => {
+    if (!session || !editor) return;
+    let off = false;
+    void Promise.resolve().then(() => {
+      if (off || editor.isDestroyed) return;
+      const id = activeRef.current;
+      const d = live.current.docs.find((x) => x.id === id);
+      if (!d) return;
+      const host = !!d.collab?.host;
+      fields.current = bindFields<FolioDocument>(session.ydoc, ["title", "comments", "pageSettings", "styles", "trackChanges"], d, host, (patch) => {
+        setDocs((p) => p.map((x) => (x.id === id ? { ...x, ...patch } : x)));
+        if (patch.comments) editor.commands.setComments(patch.comments);
+        if ("trackChanges" in patch) editor.commands.setTrackChanges(!!patch.trackChanges);
+      });
+      // El texto que llega de la sala también se guarda en la copia local.
+      setDocs((p) => p.map((x) => (x.id === id ? { ...x, content: editor.getHTML() } : x)));
+    });
+    return () => { off = true; fields.current?.destroy(); fields.current = null; };
+  }, [session, editor]);
+  useEffect(() => { if (active && fields.current) fields.current.push(active); }, [active]);
+  const shareDoc = (server: string) => {
+    if (!active) return;
+    update(active.id, { collab: { room: newRoomId(), ...(server ? { server } : {}), host: true } });
+    toast.success("Documento compartido. Copia el enlace para invitar.");
+  };
+  const stopSharing = () => {
+    if (!active?.collab) return;
+    const room = active.collab.room;
+    update(active.id, { collab: undefined, content: editor?.getHTML() ?? active.content });
+    void forgetRoom(room);
+    setCollabOpen(false);
+    toast.info("El documento ya no se comparte. Tu copia se queda como está.");
+  };
   const persist = useCallback(async () => {
     if (!storageReadable.current) return;
     const r = await saveFolioDocuments(live.current.docs, live.current.activeId, savedRef.current);
@@ -331,7 +410,7 @@ export default function FolioApp() {
   const text = editor?.getText() ?? "";
   const words = text.trim() ? text.trim().split(/\s+/).length : 0;
   const pagesEstimate = paged ? pageCount(editor) : Math.max(1, Math.ceil(words / 450));
-  const menus = useFolioMenus({ openDictionary: () => setDictOpen(true), tracking, toggleTrack, finalView, setFinalView, review, setReview, newComment, saveVersion: () => { setVersions([...versions, snapshot(`Versión ${versions.length + 1}`)]); setReview("versions"); toast.success("Versión guardada"); }, editor, settings, setPage, outline, setOutline, focus, setFocus, setFind, zoom, setZoom, create, openLibrary: () => setView("library"), importDoc: () => importRef.current?.click(), exportFile, insertImage: () => imageRef.current?.click(), insertLink: () => setLinkOpen(true), insertEmbed: () => setEmbedOpen(true), saveNow, hasDoc: !!active, openStyles: () => setStylesOpen(true), paged, setPaged, openChrome: () => setChromeOpen(true), newNote: () => setNote({ pos: null, text: "" }) });
+  const menus = useFolioMenus({ openDictionary: () => setDictOpen(true), tracking, toggleTrack, finalView, setFinalView, review, setReview, newComment, saveVersion: () => { setVersions([...versions, snapshot(`Versión ${versions.length + 1}`)]); setReview("versions"); toast.success("Versión guardada"); }, editor, settings, setPage, outline, setOutline, focus, setFocus, setFind, zoom, setZoom, create, openLibrary: () => setView("library"), importDoc: () => importRef.current?.click(), exportFile, insertImage: () => imageRef.current?.click(), insertLink: () => setLinkOpen(true), insertEmbed: () => setEmbedOpen(true), openCollab: () => setCollabOpen(true), saveNow, hasDoc: !!active, openStyles: () => setStylesOpen(true), paged, setPaged, openChrome: () => setChromeOpen(true), newNote: () => setNote({ pos: null, text: "" }) });
   const items = useMemo(() => docs.map((d) => ({ id: d.id, title: d.title, updatedAt: d.updatedAt, preview: stripHtmlToText(d.content).slice(0, 300), meta: PAGE_DIMENSIONS_PX[d.pageSettings.size].label.split(" ")[0] })), [docs]);
 
   return (
@@ -352,6 +431,7 @@ export default function FolioApp() {
           saveTip={status === "error" ? saveError ?? undefined : "Se guarda automáticamente en este dispositivo"}
           menus={view === "editor" ? menus : undefined}
           actions={view === "editor" ? <>
+            <CollabBadge session={openRoom} onClick={() => setCollabOpen(true)} />
             <ActionButton onClick={() => void exportFile("pdf")} title="Descargar en PDF (Imprimir está en Archivo)"><Printer /> PDF</ActionButton>
             <ActionButton primary onClick={() => void exportFile("docx")} title="Exportar como Word (.docx)"><Download /> DOCX</ActionButton>
           </> : <ActionButton onClick={() => setView("editor")} disabled={!active}>Volver al documento</ActionButton>}
@@ -416,6 +496,7 @@ export default function FolioApp() {
         )}
       </>}
       <LinkDialog open={linkOpen} editor={editor} onClose={() => setLinkOpen(false)} />
+      {collabOpen && active && <CollabDialog kind="folio" shared={active.collab} session={openRoom} onShare={shareDoc} onStop={stopSharing} onClose={() => setCollabOpen(false)} />}
       {embedOpen && editor && <EmbedDialog editor={editor} onClose={() => setEmbedOpen(false)} />}
       <HeaderFooterDialog open={chromeOpen} settings={settings} onClose={() => setChromeOpen(false)} onSave={(p) => { setPage(p); setPaged(true); }} />
       <StylesDialog open={stylesOpen} editor={editor} styles={active?.styles} onClose={() => setStylesOpen(false)} onSave={(st) => activeId && update(activeId, { styles: st })} />
@@ -571,7 +652,7 @@ type MenuArgs = {
   editor: Editor | null; settings: PageSettings; setPage: (p: Partial<PageSettings>) => void;
   outline: boolean; setOutline: (v: boolean) => void; focus: boolean; setFocus: (v: boolean) => void; setFind: (v: boolean) => void;
   zoom: number; setZoom: (v: number) => void; create: (t?: string) => void; openLibrary: () => void; importDoc: () => void;
-  exportFile: (t: ExportType) => void; insertImage: () => void; insertLink: () => void; insertEmbed: () => void; saveNow: () => void; hasDoc: boolean;
+  exportFile: (t: ExportType) => void; insertImage: () => void; insertLink: () => void; insertEmbed: () => void; openCollab: () => void; saveNow: () => void; hasDoc: boolean;
   openStyles: () => void; paged: boolean; setPaged: (v: boolean) => void; openChrome: () => void; newNote: () => void;
 };
 
@@ -586,6 +667,7 @@ function useFolioMenus(a: MenuArgs): MenuDef[] {
       { label: "Nuevo documento", run: () => a.create() },
       { sub: "Nuevo desde plantilla", items: DOCUMENT_TEMPLATES.map((t) => ({ label: t.name, run: () => a.create(t.id) })) },
       { label: "Mis documentos…", run: a.openLibrary },
+      { label: "Colaborar…", run: a.openCollab, disabled: !a.hasDoc },
       "-",
       { label: "Abrir o importar (Atelier, Word, ODT, Markdown, texto, HTML)…", run: a.importDoc },
       { label: "Guardar ahora", sc: `${mod}S`, run: a.saveNow },

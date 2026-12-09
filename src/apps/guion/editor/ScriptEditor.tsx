@@ -12,6 +12,10 @@ import { cleanCharacterName, parseHeading, uid } from "../lib/utils";
 import { Comments, mergeAnchors } from "@/suite/review/comments";
 import { SpellCheck } from "@/suite/spell/extension";
 import { blocksToContent, paginationKey, readBlocks, scriptExtensions, Pagination, type PaginationOptions } from "./schema";
+import Collaboration from "@tiptap/extension-collaboration";
+import CollaborationCaret from "@tiptap/extension-collaboration-caret";
+import { UndoRedo } from "@tiptap/extensions";
+import { useGuionCollab } from "../lib/collab";
 
 const UPPER = new Set<BlockType>(["sceneHeading", "character", "transition", "shot"]);
 const TIMES = ["DÍA", "NOCHE", "AMANECER", "ATARDECER", "CONTINUO", "MÁS TARDE", "MOMENTOS DESPUÉS"];
@@ -70,6 +74,9 @@ function pasteBlocks(view: EditorView, ev: ClipboardEvent) {
   return true;
 }
 
+/** El editor sigue vivo (al ligarse a la sala se recrea y el anterior se destruye). */
+const alive = (e: Editor | null): e is Editor => !!e && !e.isDestroyed && !(e as unknown as { destroyed?: boolean }).destroyed;
+
 type Suggest = { items: string[]; index: number; from: number; to: number; x: number; y: number } | null;
 
 /** Pasa los bloques de ProseMirror al modelo, conservando los datos extra (sinopsis, color…). */
@@ -127,8 +134,13 @@ export function ScriptEditor({ doc, zoom, sceneNumbers, onEditor, onPages, onCom
     setSuggest(null);
   };
 
-  const editor = useEditor({
-    extensions: [...scriptExtensions().map((x) => (x === Pagination ? Pagination.configure({ options: opts }) : x)), SpellCheck.configure({
+  // Guion compartido: el texto viene de la sala (Yjs lleva su propio deshacer).
+  const session = useGuionCollab((s) => (s.ready ? s.session : null));
+  const rawEditor = useEditor({
+    extensions: [...scriptExtensions().filter((x) => !(session && x.name === UndoRedo.name)).map((x) => (x === Pagination ? Pagination.configure({ options: opts }) : x)), ...(session ? [
+      Collaboration.configure({ document: session.ydoc }),
+      CollaborationCaret.configure({ provider: session.provider, user: session.awareness.getLocalState()?.user ?? { name: "Yo", color: "#2563eb" } }),
+    ] : []), SpellCheck.configure({
       // Los personajes y localizaciones del guion no se marcan como errores.
       ignore: () => {
         const d = docRef.current;
@@ -141,7 +153,7 @@ export function ScriptEditor({ doc, zoom, sceneNumbers, onEditor, onPages, onCom
       onAnchors: (anchors) => updateDoc((d) => { const c = d.comments && mergeAnchors(d.comments, anchors); return c && c !== d.comments ? { ...d, comments: c } : d; }),
       onActivate: (id) => onCommentRef.current?.(id),
     })],
-    content: blocksToContent(doc.blocks),
+    content: session ? undefined : blocksToContent(doc.blocks),
     immediatelyRender: false,
     editorProps: {
       attributes: { class: "gs-editor", spellcheck: "false", lang: "es", "aria-label": "Texto del guion" },
@@ -167,16 +179,25 @@ export function ScriptEditor({ doc, zoom, sceneNumbers, onEditor, onPages, onCom
       timer.current = setTimeout(() => push(e), 150);
     },
     onBlur: ({ editor: e }) => { if (timer.current) push(e); setTimeout(() => setSuggest(null), 120); },
-  });
+  }, [session]);
+  // Al ligarse a la sala el editor se recrea: mientras tanto, el anterior ya no se usa.
+  const editor = alive(rawEditor) ? rawEditor : null;
   const editorRef = useRef<Editor | null>(null);
   editorRef.current = editor;
+  // Con el editor ligado a la sala, él sincroniza el texto (y no el módulo de colaboración).
+  useEffect(() => {
+    if (!session || !editor) return;
+    useGuionCollab.setState({ editorBound: true });
+    return () => useGuionCollab.setState({ editorBound: false });
+  }, [session, editor]);
 
   useEffect(() => { onEditor(editor); return () => onEditor(null); }, [editor, onEditor]);
 
   // Opciones de paginación nuevas (numeración bloqueada, revisión…): se redibujan las decoraciones.
   useEffect(() => {
-    if (!editor) return;
-    (editor.storage as unknown as Record<string, { options: PaginationOptions }>).guionPagination.options = opts;
+    const storage = editor && !editor.isDestroyed ? (editor.storage as unknown as Record<string, { options: PaginationOptions } | undefined>).guionPagination : undefined;
+    if (!editor || !storage) return;
+    storage.options = opts;
     editor.view.dispatch(editor.state.tr.setMeta(paginationKey, true).setMeta("addToHistory", false));
     onPages(paginationKey.getState(editor.state)?.pages.length ?? 1);
   }, [editor, opts, onPages]);
@@ -184,7 +205,7 @@ export function ScriptEditor({ doc, zoom, sceneNumbers, onEditor, onPages, onCom
   // Cambios hechos fuera del editor (tarjetas, renombrar, cambiar de guion): se carga el contenido.
   const lastId = useRef(doc.id);
   useEffect(() => {
-    if (!editor) return;
+    if (!editor || !alive(editor)) return;
     const switched = lastId.current !== doc.id;
     lastId.current = doc.id;
     if (!switched && doc.blocks === pushed.current) return;
@@ -202,11 +223,11 @@ export function ScriptEditor({ doc, zoom, sceneNumbers, onEditor, onPages, onCom
 
   // Comentarios: las anclas se cargan al abrir el guion y cuando cambia la lista (añadir, resolver…).
   const comments = doc.comments;
-  useEffect(() => { editor?.commands.setComments(comments ?? []); }, [editor, doc.id, comments]);
+  useEffect(() => { if (editor && alive(editor)) editor.commands.setComments(comments ?? []); }, [editor, doc.id, comments]);
 
   // Autocompletado: personajes, encabezados (INT./EXT., localizaciones, momento del día) y transiciones.
   useEffect(() => {
-    if (!editor) return;
+    if (!editor || !alive(editor)) return;
     const update = () => {
       const { state } = editor;
       const { $from, empty } = state.selection;
@@ -253,7 +274,7 @@ export function ScriptEditor({ doc, zoom, sceneNumbers, onEditor, onPages, onCom
 
   // Número de páginas para la barra de estado.
   useEffect(() => {
-    if (!editor) return;
+    if (!editor || !alive(editor)) return;
     let last = -1;
     const f = () => { const n = paginationKey.getState(editor.state)?.pages.length ?? 1; if (n !== last) { last = n; onPages(n); } };
     f();
@@ -264,7 +285,7 @@ export function ScriptEditor({ doc, zoom, sceneNumbers, onEditor, onPages, onCom
   useEffect(() => () => { const e = editorRef.current; if (e && timer.current) push(e); }, []);
 
   useEffect(() => {
-    if (!editor) return;
+    if (!editor || !alive(editor)) return;
     const f = () => { if (timer.current) push(editor); };
     window.addEventListener("pagehide", f);
     return () => window.removeEventListener("pagehide", f);
@@ -273,7 +294,7 @@ export function ScriptEditor({ doc, zoom, sceneNumbers, onEditor, onPages, onCom
   return (
     <div className={`gs-pages paper-${doc.paper ?? "letter"}`} style={{ zoom: zoom / 100 } as React.CSSProperties}>
       <TitleBlock doc={doc} />
-      <div className={`gs-sheet format-${doc.format} paper-${doc.paper ?? "letter"}`} style={{ "--rev-color": revColor(doc) } as React.CSSProperties}><EditorContent editor={editor} /></div>
+      <div className={`gs-sheet format-${doc.format} paper-${doc.paper ?? "letter"}`} style={{ "--rev-color": revColor(doc) } as React.CSSProperties}><EditorContent editor={rawEditor} /></div>
       {suggest && editor && (
         <ul className="gs-suggest" style={{ left: suggest.x, top: suggest.y + 4 }} role="listbox">
           {suggest.items.map((it, i) => (

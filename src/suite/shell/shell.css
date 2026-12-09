@@ -315,3 +315,22 @@ html[data-theme="dark"] .st-comment { background: oklch(0.88 0.12 85 / 0.45); }
 .st-dict-list li { display: flex; align-items: center; justify-content: space-between; padding: 3px 4px 3px 12px; border-bottom: 1px solid var(--border); font-size: 13px; }
 .st-dict-list li:last-child { border-bottom: 0; }
 .st-dict-list li.st-muted { padding: 10px 12px; font-size: 12px; }
+
+/* Colaboración */
+.st-collab-link { display: flex; gap: 6px; margin-top: 10px; }
+.st-collab-link .st-input { flex: 1; font-size: 12px; }
+.st-collab-users { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+.st-collab-users li { display: flex; align-items: center; gap: 8px; }
+.st-collab-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.st-collab-badge { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 8px; border: 1px solid var(--border); border-radius: 999px; font-size: 12px; background: var(--background); color: var(--foreground); }
+.st-collab-badge svg { width: 14px; height: 14px; }
+.st-collab-badge.is-offline { border-color: oklch(0.6 0.15 40); color: oklch(0.55 0.15 40); }
+.st-collab-avatar { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-size: 11px; font-weight: 600; margin-left: -6px; border: 2px solid var(--background); }
+.st-collab-avatar:first-of-type { margin-left: 0; }
+/* Cursores de los demás (extensión de TipTap) */
+.collaboration-carets__caret { position: relative; margin: 0 -1px; border-left: 1px solid; border-right: 1px solid; word-break: normal; pointer-events: none; }
+.collaboration-carets__label { position: absolute; top: -1.4em; left: -1px; font: 600 11px/1 system-ui, sans-serif; color: #fff; padding: 2px 5px; border-radius: 3px 3px 3px 0; white-space: nowrap; user-select: none; text-transform: none; letter-spacing: normal; }
+@media print { .collaboration-carets__caret, .collaboration-carets__label { display: none; } }
+.st-field { display: flex; flex-direction: column; gap: 5px; margin-top: 10px; font-size: 11px; font-weight: 500; color: var(--muted-foreground); }
+.st-field > .st-input { font-weight: 400; color: var(--foreground); }
+.st-field > .st-input[aria-invalid="true"] { border-color: oklch(0.58 0.2 25); }

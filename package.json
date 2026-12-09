@@ -10,7 +10,8 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "collab-server": "node server/collab-server.mjs"
   },
   "dependencies": {
     "@fontsource/arimo": "^5.3.0",
@@ -27,6 +28,8 @@
     "@tailwindcss/vite": "^4.2.1",
     "@tiptap/core": "^3.35.2",
     "@tiptap/extension-character-count": "^3.35.2",
+    "@tiptap/extension-collaboration": "^3.35.2",
+    "@tiptap/extension-collaboration-caret": "^3.35.2",
     "@tiptap/extension-color": "^3.35.2",
     "@tiptap/extension-document": "^3.35.2",
     "@tiptap/extension-font-family": "^3.35.2",
@@ -45,6 +48,7 @@
     "@tiptap/pm": "^3.35.2",
     "@tiptap/react": "^3.35.2",
     "@tiptap/starter-kit": "^3.35.2",
+    "@tiptap/y-tiptap": "^3.3.2",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "dictionary-es": "^4.0.0",
@@ -55,6 +59,7 @@
     "immer": "^11.2.9",
     "jspdf": "^4.2.1",
     "jszip": "^3.10.2",
+    "lib0": "^0.2.120",
     "lucide-react": "^0.575.0",
     "mammoth": "^1.13.1",
     "marked": "^18.4.1",
@@ -71,6 +76,10 @@
     "tailwind-merge": "^3.5.0",
     "tailwindcss": "^4.2.1",
     "tw-animate-css": "^1.3.4",
+    "ws": "^8.23.1",
+    "y-protocols": "^1.0.7",
+    "y-websocket": "^3.1.0",
+    "yjs": "^13.6.33",
     "zustand": "^5.0.16"
   },
   "devDependencies": {
@@ -82,6 +91,7 @@
     "@types/opentype.js": "^1.3.10",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
+    "@types/ws": "^8.18.2",
     "@vitejs/plugin-react-swc": "^3.11.0",
     "eslint": "^9.32.0",
     "eslint-plugin-react-hooks": "^5.2.0",

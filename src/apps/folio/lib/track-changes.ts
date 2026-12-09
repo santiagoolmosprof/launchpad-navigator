@@ -96,7 +96,8 @@ function collectOps(trs: readonly Transaction[], oldState: EditorState, ins: Mar
   };
   const through = (maps: Mapping[], pos: number, assoc: number) => maps.reduce((p, m) => m.map(p, assoc), pos);
   trs.forEach((tr, ti) => {
-    if (!tr.docChanged || tr.getMeta(SKIP) || tr.getMeta("history$") || tr.getMeta("preventUpdate")) return;
+    // Los cambios que llegan de otros colaboradores ya vienen marcados (o no) desde su editor.
+    if (!tr.docChanged || tr.getMeta(SKIP) || tr.getMeta("history$") || tr.getMeta("preventUpdate") || tr.getMeta("y-sync$")) return;
     const before = ti === 0 ? oldState.selection : null;
     tr.steps.forEach((step, si) => {
       if (!(step instanceof ReplaceStep)) return;

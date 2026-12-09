@@ -168,6 +168,8 @@ export interface ScreenplayDocument {
   avRows: AVRow[];
   dailyGoal: number;
   activity: ActivityDay[];
+  /** Guion compartido para escribir a la vez (sala de colaboración). */
+  collab?: { room: string; server?: string; host?: boolean };
 }
 
 export interface Scene {

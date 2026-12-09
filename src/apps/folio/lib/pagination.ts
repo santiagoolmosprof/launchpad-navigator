@@ -295,9 +295,11 @@ export const Pagination = Extension.create<Record<string, never>, PaginationStor
       },
       props: { decorations: (state) => key.getState(state) },
       view: (view) => {
-        let frame = 0; let sig = "";
+        let frame = 0; let sig = ""; let dead = false;
         const run = () => {
           frame = 0;
+          // El editor se recrea (p. ej. al compartir el documento): este ya no se mide.
+          if (dead || view.isDestroyed) return;
           const g = storage.geometry;
           if (!g) { if (sig) { sig = ""; view.dispatch(view.state.tr.setMeta(key, DecorationSet.empty)); } return; }
           const contentH = g.height - 2 * g.padY;
@@ -318,7 +320,7 @@ export const Pagination = Extension.create<Record<string, never>, PaginationStor
           view.dispatch(view.state.tr.setMeta(key, DecorationSet.create(view.state.doc, decos)).setMeta("addToHistory", false));
           view.dom.dispatchEvent(new CustomEvent("folio-pages", { detail: lay.pages }));
         };
-        const schedule = () => { if (!frame) frame = requestAnimationFrame(run); };
+        const schedule = () => { if (!frame && !dead) frame = requestAnimationFrame(run); };
         const onLoad = () => schedule();
         view.dom.addEventListener("load", onLoad, true);
         window.addEventListener("resize", onLoad);
@@ -327,7 +329,7 @@ export const Pagination = Extension.create<Record<string, never>, PaginationStor
         schedule();
         return {
           update: (v, prev) => { if (!v.state.doc.eq(prev.doc)) schedule(); },
-          destroy: () => { cancelAnimationFrame(frame); view.dom.removeEventListener("load", onLoad, true); window.removeEventListener("resize", onLoad); },
+          destroy: () => { dead = true; cancelAnimationFrame(frame); view.dom.removeEventListener("load", onLoad, true); window.removeEventListener("resize", onLoad); },
         };
       },
     })];

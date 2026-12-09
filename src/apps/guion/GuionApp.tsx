@@ -11,12 +11,16 @@ import { DictionaryDialog, useSpellMenuItems } from "@/suite/spell/SpellMenu";
 import { KEY_ELEMENTS, setElement, toggleDual } from "./editor/schema";
 import { FindReplace, type FindScope } from "@/suite/shell/FindReplace";
 import { exportFDX, exportFountain, exportScreenplayPDF, importScript } from "./lib/io";
-import { addImportedDoc, createDoc, createSnapshot, deleteDoc, duplicateDoc, elementLabel, flush, loadLibrary, openDoc, patchDoc, recordActivity, renameDoc, SCRIPT_ELEMENTS, useGuion, useScenes } from "./lib/store";
+import { addImportedDoc, blankDocument, createDoc, createSnapshot, deleteDoc, duplicateDoc, elementLabel, flush, loadLibrary, openDoc, patchDoc, recordActivity, renameDoc, SCRIPT_ELEMENTS, useGuion, useScenes } from "./lib/store";
 import type { BlockType, ScreenplayDocument } from "./lib/types";
 import { PromptDialog } from "./ui";
 import { exportScriptDocx, guionFromAtelier, guionToAtelier, guionToFolioAtelier } from "./lib/atelier";
 import { downloadAtelier, isAtelierName, readAtelierFile } from "@/suite/storage/atelier";
 import { putInbox, takeDocParam, takeInbox } from "@/suite/storage/registry";
+import { forgetRoom, newRoomId, rememberRoom, roomDoc, takeRoomParam } from "@/suite/collab/session";
+import { useCollabSession } from "@/suite/collab/useCollab";
+import { CollabBadge, CollabDialog } from "@/suite/collab/CollabDialog";
+import { startGuionCollab } from "./lib/collab";
 import { BoardView, OutlineView, ProfilesView, StatsView } from "./views/PlanViews";
 import { AVView, BreakdownView, DoodView, ReportsView, ScheduleView, ShotsView, StoryboardView } from "./views/ProduceViews";
 import { addGuionComment, jumpToBlock, WriteView, type WriteUI } from "./views/WriteView";
@@ -45,6 +49,29 @@ const loadUI = (): { mode: Mode; sub: Record<Mode, string>; write: WriteUI } => 
 export default function GuionApp() {
   const loaded = useGuion((s) => s.loaded);
   const doc = useGuion((s) => s.doc);
+  // Guion compartido: sala abierta mientras esté abierto.
+  const openRoom = useCollabSession(doc?.collab?.room, doc?.collab?.server ?? "");
+  const [collabOpen, setCollabOpen] = useState(false);
+  useEffect(() => {
+    if (!openRoom) return;
+    return startGuionCollab(openRoom, !!useGuion.getState().doc?.collab?.host);
+  }, [openRoom]);
+  const shareDoc = (server: string) => {
+    if (!doc) return;
+    const room = newRoomId();
+    patchDoc({ collab: { room, ...(server ? { server } : {}), host: true } });
+    rememberRoom("guion", room, doc.id);
+    toast.success("Guion compartido. Copia el enlace para invitar.");
+  };
+  const stopSharing = () => {
+    const room = doc?.collab?.room;
+    if (!room) return;
+    patchDoc({ collab: undefined });
+    rememberRoom("guion", room, null);
+    void forgetRoom(room);
+    setCollabOpen(false);
+    toast.info("El guion ya no se comparte. Tu copia se queda como está.");
+  };
   const index = useGuion((s) => s.index);
   const save = useGuion((s) => s.save);
   const error = useGuion((s) => s.error);
@@ -68,6 +95,18 @@ export default function GuionApp() {
     booted.current = true;
     void (async () => {
       await loadLibrary(takeDocParam());
+      // Enlace de invitación (?room=): se abre la copia local de esa sala o se crea una.
+      const invite = takeRoomParam();
+      if (invite) {
+        const known = roomDoc("guion", invite.room);
+        if (known && useGuion.getState().index.some((e) => e.id === known)) await openDoc(known);
+        else {
+          const d = { ...blankDocument("Guion compartido"), collab: { room: invite.room, ...(invite.server ? { server: invite.server } : {}), host: false } };
+          await addImportedDoc(d);
+          rememberRoom("guion", invite.room, useGuion.getState().doc?.id ?? d.id);
+          toast.success("Te has unido al guion compartido");
+        }
+      }
       const inbox = await takeInbox("guion");
       if (!inbox) return;
       try { const d = guionFromAtelier(inbox); await addImportedDoc(d); toast.success(`Abierto «${d.title}»`); }
@@ -145,7 +184,7 @@ export default function GuionApp() {
   const comment = () => { if (!addGuionComment(editor, () => setWrite({ inspector: true, tab: "comments" }))) toast.info("Selecciona el texto del guion que quieres comentar."); };
   const commentRef = useRef(comment);
   commentRef.current = comment;
-  const menus = useMenus({ openDictionary: () => setDictOpen(true), focus, setFocus: (v: boolean) => { if (v) go("write", "script"); setFocus(v); }, comment, doc, editor, ui, setWrite, go, newDoc, dual, openFind, importDoc: () => importRef.current?.click(), openLibrary: () => setLibrary(true), saveVersion: () => setNaming(true), setEl, currentEl, sendToFolio: () => void sendToFolio() });
+  const menus = useMenus({ openDictionary: () => setDictOpen(true), focus, setFocus: (v: boolean) => { if (v) go("write", "script"); setFocus(v); }, comment, doc, editor, ui, setWrite, go, newDoc, dual, openFind, importDoc: () => importRef.current?.click(), openLibrary: () => setLibrary(true), openCollab: () => setCollabOpen(true), saveVersion: () => setNaming(true), setEl, currentEl, sendToFolio: () => void sendToFolio() });
 
   const items = useMemo(() => index.map((e) => ({ id: e.id, title: e.title, updatedAt: e.updatedAt, preview: e.preview, meta: e.meta })), [index]);
 
@@ -189,7 +228,7 @@ export default function GuionApp() {
         )}
         actions={showLibrary
           ? doc && <ActionButton onClick={() => setLibrary(false)}>Volver al guion</ActionButton>
-          : <ActionButton primary onClick={() => void exportScreenplayPDF(doc!)} title="Exportar el guion en PDF con formato profesional"><Download /> PDF</ActionButton>}
+          : <><CollabBadge session={openRoom} onClick={() => setCollabOpen(true)} /><ActionButton primary onClick={() => void exportScreenplayPDF(doc!)} title="Exportar el guion en PDF con formato profesional"><Download /> PDF</ActionButton></>}
       />}
 
       {showLibrary ? (
@@ -240,6 +279,7 @@ export default function GuionApp() {
         {!focusing && <GuionStatus doc={doc!} pages={pages} el={ui.mode === "write" && sub === "script" ? currentEl : null} zoom={ui.write.zoom} setZoom={(z) => setWrite({ zoom: z })} />}
       </>}
       <DictionaryDialog open={dictOpen} onClose={() => setDictOpen(false)} />
+      {collabOpen && doc && <CollabDialog kind="guion" shared={doc.collab} session={openRoom} onShare={shareDoc} onStop={stopSharing} onClose={() => setCollabOpen(false)} />}
       <PromptDialog open={naming} title="Guardar versión" label="Nombre de la versión" initial={`Borrador ${(doc?.history.length ?? 0) + 1}`} confirm="Guardar" onClose={() => setNaming(false)} onSubmit={(n) => { createSnapshot(n); toast.success("Versión guardada"); }} />
     </AppFrame>
   );
@@ -263,7 +303,7 @@ function GuionStatus({ doc, pages, el, zoom, setZoom }: { doc: ScreenplayDocumen
 
 type MenuArgs = {
   doc: ScreenplayDocument | null; editor: Editor | null; ui: ReturnType<typeof loadUI>; setWrite: (p: Partial<WriteUI>) => void;
-  go: (m: Mode, sub?: string) => void; newDoc: (k?: string) => void; importDoc: () => void; openLibrary: () => void; saveVersion: () => void;
+  go: (m: Mode, sub?: string) => void; newDoc: (k?: string) => void; importDoc: () => void; openLibrary: () => void; openCollab: () => void; saveVersion: () => void;
   setEl: (el: BlockType) => void; currentEl: BlockType; sendToFolio: () => void; dual: () => void; openFind: () => void; comment: () => void;
   focus: boolean; setFocus: (v: boolean) => void; openDictionary: () => void;
 };
@@ -302,6 +342,7 @@ function useMenus(a: MenuArgs): MenuDef[] {
       { label: "Nuevo guion", run: () => a.newDoc() },
       { sub: "Nuevo desde plantilla", items: TEMPLATES.map((t) => ({ label: t.name, run: () => a.newDoc(t.id) })) },
       { label: "Mis guiones…", run: a.openLibrary },
+      { label: "Colaborar…", run: a.openCollab },
       "-",
       { label: "Abrir o importar (Atelier, Fountain, Final Draft, texto)…", run: a.importDoc },
       { label: "Guardar versión…", run: a.saveVersion },
