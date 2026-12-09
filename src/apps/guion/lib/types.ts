@@ -186,5 +186,7 @@ export interface Scene {
   intExt: "INT" | "EXT" | "INT/EXT";
   dayNight: string;
   location: string;
+  /** Decorado dentro de la localización («FARO - CUARTO DE LAS MÁQUINAS - DÍA» → «CUARTO DE LAS MÁQUINAS»). */
+  set: string;
   characters: string[];
 }

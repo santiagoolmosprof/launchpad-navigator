@@ -1,6 +1,6 @@
 import type { SheetData } from "@/suite/sheets";
 import { reportRows } from "./export";
-import { breakdownSheets, dood, SHEET_CATEGORIES, STRIP_LABELS, stripKind } from "./production-docs";
+import { breakdownSheets, dood, place, SHEET_CATEGORIES, STRIP_LABELS, stripKind } from "./production-docs";
 import type { ScreenplayDocument } from "./types";
 import { deriveScenes, formatEighths } from "./utils";
 
@@ -28,7 +28,7 @@ export function breakdownSheet(doc: ScreenplayDocument): SheetData {
   return {
     name: "Desglose",
     headers: ["Hoja", "Escena", "INT/EXT", "DÍA/NOCHE", "Decorado", "Páginas", "Jornada", ...SHEET_CATEGORIES],
-    rows: breakdownSheets(doc).map((s) => [s.sheetNumber, s.scene.number, s.scene.intExt, s.scene.dayNight, s.scene.location, formatEighths(s.scene.eighths), s.day?.name ?? "", ...SHEET_CATEGORIES.map((c) => s.items[c].join(", "))]),
+    rows: breakdownSheets(doc).map((s) => [s.sheetNumber, s.scene.number, s.scene.intExt, s.scene.dayNight, place(s.scene), formatEighths(s.scene.eighths), s.day?.name ?? "", ...SHEET_CATEGORIES.map((c) => s.items[c].join(", "))]),
   };
 }
 
@@ -38,7 +38,7 @@ export function scheduleSheet(doc: ScreenplayDocument): SheetData {
   const rows: SheetData["rows"] = [];
   doc.days.forEach((d, i) => d.sceneIds.forEach((id) => {
     const s = scenes.get(id);
-    if (s) rows.push([i + 1, d.date, d.callTime, s.number, STRIP_LABELS[stripKind(s)], s.location, formatEighths(s.eighths), s.characters.join(", ")]);
+    if (s) rows.push([i + 1, d.date, d.callTime, s.number, STRIP_LABELS[stripKind(s)], place(s), formatEighths(s.eighths), s.characters.join(", ")]);
   }));
   return { name: "Plan de rodaje", headers: ["Jornada", "Fecha", "Citación", "Escena", "Tipo", "Localización", "Páginas", "Personajes"], rows };
 }

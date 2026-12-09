@@ -1,5 +1,6 @@
 /// <reference lib="webworker" />
 import nspell from "nspell";
+import { encliticOk, EXTRA_WORDS } from "./rules";
 
 /**
  * Corrector ortográfico (Hunspell es_ES con nspell) en un worker: construir el diccionario
@@ -31,14 +32,14 @@ self.onmessage = async (e: MessageEvent<In>) => {
     ready = (async () => {
       const [aff, dic] = await Promise.all([fetch(msg.aff).then((r) => r.text()), fetch(msg.dic).then((r) => r.text())]);
       spell = nspell(aff, dic);
-      for (const w of msg.personal) spell.add(w);
+      for (const w of [...EXTRA_WORDS, ...msg.personal]) spell.add(w);
     })();
     try { await ready; self.postMessage({ type: "ready" }); } catch (err) { self.postMessage({ type: "error", message: String(err) }); }
     return;
   }
   await ready;
   if (!spell) return;
-  const ok = (w: string) => spell!.correct(w) || (/['’-]/.test(w) && w.split(/['’-]/).every((p) => p.length < 2 || spell!.correct(p)));
+  const ok = (w: string) => spell!.correct(w) || encliticOk(w, (x) => spell!.correct(x)) || (/['’-]/.test(w) && w.split(/['’-]/).every((p) => p.length < 2 || spell!.correct(p)));
   if (msg.type === "check") self.postMessage({ type: "check", id: msg.id, wrong: msg.words.filter((w) => !ok(w)) });
   else if (msg.type === "suggest") {
     const w = msg.word;

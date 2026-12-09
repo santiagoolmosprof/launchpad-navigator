@@ -187,3 +187,10 @@ html[data-theme="dark"] .folio-change.is-deletion p { color: oklch(0.75 0.14 25)
 .folio-embed-thumb svg { width: 16px; height: 16px; }
 .folio-embed-part { display: flex; align-items: center; gap: 6px; padding: 4px 2px; font-size: 12px; min-width: 0; }
 .folio-embed-part .truncate { flex: 1; }
+
+/* Marcas de párrafo cambiadas (Intro o unión de párrafos con el control de cambios). */
+.folio-editor [data-tc-break]::after { content: "¶"; margin-left: 2px; font-size: 0.85em; }
+.folio-editor [data-tc-break="ins"]::after { color: oklch(0.5 0.15 150); background: oklch(0.94 0.05 150 / 0.6); }
+.folio-editor [data-tc-break="del"]::after { color: oklch(0.52 0.18 25); text-decoration: line-through; background: oklch(0.95 0.04 25 / 0.45); }
+.folio-sheet.tc-final .folio-editor [data-tc-break]::after { content: none; }
+@media print { .folio-editor [data-tc-break]::after { content: none; } }

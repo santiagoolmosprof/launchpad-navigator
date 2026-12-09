@@ -59,11 +59,14 @@ export function parseHeading(text: string) {
       ? "INT"
       : "EXT";
   const withoutPrefix = normalized.replace(/^(INT\.\/EXT\.|INT\.|EXT\.|I\/E)\s*/, "");
-  const [locationPart, ...timeParts] = withoutPrefix.split(/\s+-\s+/);
+  // «LUGAR - DECORADO - MOMENTO»: el momento es el último tramo y lo de en medio, el decorado.
+  const [locationPart, ...rest] = withoutPrefix.split(/\s+[-–—]\s+/);
+  const dayNight = rest.length ? rest[rest.length - 1] : "";
   return {
     intExt: intExt as Scene["intExt"],
     location: (locationPart || "SIN LOCALIZACIÓN").trim(),
-    dayNight: (timeParts.join(" - ") || "DÍA").trim(),
+    set: rest.slice(0, -1).join(" - ").trim(),
+    dayNight: (dayNight || "DÍA").trim(),
   };
 }
 

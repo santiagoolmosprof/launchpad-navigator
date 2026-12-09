@@ -16,3 +16,18 @@ describe("Corrector: troceado de palabras", () => {
     expect(skipWord("casa")).toBe(false);
   });
 });
+
+import { readFileSync } from "fs";
+import nspell from "nspell";
+import { encliticOk } from "@/suite/spell/rules";
+
+describe("Corrector: pronombres pegados", () => {
+  const sp = nspell(readFileSync("node_modules/dictionary-es/index.aff", "utf8"), readFileSync("node_modules/dictionary-es/index.dic", "utf8"));
+  const ok = (w: string) => sp.correct(w) || encliticOk(w, (x) => sp.correct(x));
+  it("acepta infinitivos, gerundios e imperativos con enclíticos", () => {
+    for (const w of ["apagarlo", "decírselo", "dándole", "apágalo", "dime", "hazlo", "comprándolas", "llevarnos"]) expect(ok(w), w).toBe(true);
+  });
+  it("no da por buenas palabras inventadas", () => {
+    for (const w of ["apagarlox", "xyzlo", "cassala", "perroslo"]) expect(ok(w), w).toBe(false);
+  });
+});

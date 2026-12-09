@@ -8,6 +8,8 @@ import { deriveScenes, documentCharacters } from "./utils";
  */
 
 export type StripKind = "int-day" | "ext-day" | "int-night" | "ext-night";
+/** Localización con su decorado: «FARO · CUARTO DE LAS MÁQUINAS». */
+export const place = (s: Pick<Scene, "location" | "set">) => (s.set ? `${s.location} · ${s.set}` : s.location);
 export const isNight = (dayNight: string) => /NOCHE|ANOCHECER|MADRUGADA|NIGHT|DUSK/i.test(dayNight);
 /** Convención de colores de las tiras: blanco INT/DÍA, amarillo EXT/DÍA, azul INT/NOCHE, verde EXT/NOCHE. */
 export function stripKind(s: Pick<Scene, "intExt" | "dayNight">): StripKind {

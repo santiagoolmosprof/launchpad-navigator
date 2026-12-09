@@ -1,5 +1,5 @@
 import type { jsPDF as JsPDF } from "jspdf";
-import { breakdownSheets, callSheet, castList, dood, SHEET_CATEGORIES, STRIP_COLORS, STRIP_LABELS, stripKind } from "./production-docs";
+import { breakdownSheets, place, callSheet, castList, dood, SHEET_CATEGORIES, STRIP_COLORS, STRIP_LABELS, stripKind } from "./production-docs";
 import { doodTable } from "./reports";
 import type { Scene, ScreenplayDocument } from "./types";
 import { BREAKDOWN_COLORS, deriveScenes, formatEighths } from "./utils";
@@ -102,7 +102,7 @@ export async function exportBreakdownSheets(doc: ScreenplayDocument, sceneIds?: 
     });
     y += 24;
     pdf.setFont("helvetica", "bold"); pdf.setFontSize(7); pdf.setTextColor(90); pdf.text("DECORADO / LOCALIZACIÓN", M, y); pdf.setTextColor(20);
-    pdf.setFontSize(11); pdf.text(s.location, M, y + 5);
+    pdf.setFontSize(11); pdf.text(place(s), M, y + 5);
     y += 10;
     pdf.setFont("helvetica", "bold"); pdf.setFontSize(7); pdf.setTextColor(90); pdf.text("SINOPSIS", M, y); pdf.setTextColor(20);
     pdf.setFont("helvetica", "normal"); pdf.setFontSize(9);
@@ -173,7 +173,7 @@ export async function exportStripboard(doc: ScreenplayDocument) {
     pdf.setFont("helvetica", "normal"); pdf.setFontSize(7.5);
     pdf.text(STRIP_LABELS[stripKind(s)], M + 14, y + 5);
     pdf.setFont("helvetica", "bold");
-    pdf.text(pdf.splitTextToSize(s.location, 70)[0] as string, M + 38, y + 5);
+    pdf.text(pdf.splitTextToSize(place(s), 70)[0] as string, M + 38, y + 5);
     pdf.setFont("helvetica", "normal");
     pdf.text(pdf.splitTextToSize(s.synopsis === "Sin sinopsis" ? "" : s.synopsis, 95)[0] as string ?? "", M + 112, y + 5);
     pdf.text(s.characters.map((c) => cast.get(c)).filter(Boolean).join(", "), M + 210, y + 5);
@@ -246,7 +246,7 @@ export async function exportCallSheetPdf(doc: ScreenplayDocument, dayId: string)
   const allCast = new Map(castList(doc).map((c) => [c.name, c.id]));
   y = table(pdf, y, [
     { title: "Esc.", w: 6, align: "center" }, { title: "Decorado / descripción", w: 40 }, { title: "D/N", w: 9, align: "center" }, { title: "Pág.", w: 7, align: "center" }, { title: "Reparto", w: 14 },
-  ], cs.scenes.map((s) => [s.number, `${s.intExt}. ${s.location}${s.synopsis !== "Sin sinopsis" ? `\n${s.synopsis}` : ""}`, isNightLabel(s.dayNight), formatEighths(s.eighths), s.characters.map((c) => castIds.get(c) ?? allCast.get(c)).filter(Boolean).join(", ")]), { size: 8 });
+  ], cs.scenes.map((s) => [s.number, `${s.intExt}. ${place(s)}${s.synopsis !== "Sin sinopsis" ? `\n${s.synopsis}` : ""}`, isNightLabel(s.dayNight), formatEighths(s.eighths), s.characters.map((c) => castIds.get(c) ?? allCast.get(c)).filter(Boolean).join(", ")]), { size: 8 });
   y += 4;
   section("REPARTO");
   y = table(pdf, y, [
@@ -269,7 +269,7 @@ export async function exportCallSheetPdf(doc: ScreenplayDocument, dayId: string)
   if (cs.next) {
     section(`AVANCE · Jornada ${cs.dayNumber + 1} · ${fmtDate(cs.next.day.date)}`);
     y = table(pdf, y, [{ title: "Esc.", w: 6, align: "center" }, { title: "Decorado", w: 40 }, { title: "D/N", w: 9, align: "center" }, { title: "Pág.", w: 7, align: "center" }],
-      cs.next.scenes.map((s) => [s.number, `${s.intExt}. ${s.location}`, isNightLabel(s.dayNight), formatEighths(s.eighths)]), { size: 8, head: [245, 240, 225] });
+      cs.next.scenes.map((s) => [s.number, `${s.intExt}. ${place(s)}`, isNightLabel(s.dayNight), formatEighths(s.eighths)]), { size: 8, head: [245, 240, 225] });
   }
   footer(pdf, `${doc.title} · Hoja de citación · Jornada ${cs.dayNumber}`);
   pdf.save(`${slug(doc.title)}-citacion-jornada-${cs.dayNumber}.pdf`);

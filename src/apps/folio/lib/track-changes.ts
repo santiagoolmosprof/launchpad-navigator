@@ -17,6 +17,9 @@ export type ChangeKind = "insertion" | "deletion";
 export interface TrackedChange { id: string; kind: ChangeKind; author: string; date: string; text: string; from: number; to: number }
 
 const SKIP = "folioTrackSkip";
+/** Marca de párrafo cambiada (Intro o unión de párrafos): vive en el párrafo cuyo final cambia. */
+export interface BreakChange { kind: "ins" | "del"; id: string; author: string; date: string }
+const BLOCKS = ["paragraph", "heading"];
 export const trackKey = new PluginKey("folioTrackChanges");
 
 const changeAttrs = {
@@ -69,7 +72,20 @@ function withoutInsertions(frag: Fragment, ins: MarkType): Fragment {
 }
 const hasText = (frag: Fragment) => { let t = false; frag.descendants((n) => { if (n.isText && n.text) t = true; return !t; }); return t; };
 
-type Op = { kind: "ins"; from: number; to: number } | { kind: "del"; at: number; slice: Slice; backward: boolean };
+type Op = { kind: "ins"; from: number; to: number } | { kind: "del"; at: number; slice: Slice; backward: boolean } | { kind: "clear"; at: number };
+
+/** Finales de párrafo dentro de [from, to). */
+function blockEnds(doc: PMNode, from: number, to: number) {
+  const out: { pos: number; node: PMNode }[] = [];
+  doc.nodesBetween(from, to, (n, pos) => {
+    if (!n.isTextblock) return true;
+    const end = pos + n.nodeSize - 1;
+    if (end >= from && end < to) out.push({ pos, node: n });
+    return false;
+  });
+  return out;
+}
+const isBreak = (b: unknown): b is BreakChange => !!b && typeof b === "object" && "kind" in (b as object);
 
 function collectOps(trs: readonly Transaction[], oldState: EditorState, ins: MarkType): Op[] {
   const ops: Op[] = [];
@@ -91,10 +107,13 @@ function collectOps(trs: readonly Transaction[], oldState: EditorState, ins: Mar
       if (to > from) {
         const removed = doc.slice(from, to);
         const keep = withoutInsertions(removed.content, ins);
-        if (hasText(keep)) {
+        // Finales de párrafo afectados: los que eran inserciones propias se borran de verdad.
+        const ends = blockEnds(doc, from, to);
+        const realEnds = ends.filter((e) => !(isBreak(e.node.attrs.tcBreak) && e.node.attrs.tcBreak.kind === "ins"));
+        if (hasText(keep) || realEnds.length) {
           const backward = !!before && before.empty && before.head === to;
           ops.push({ kind: "del", at: through(maps, from, -1), slice: new Slice(keep, removed.openStart, removed.openEnd), backward });
-        }
+        } else if (ends.length) ops.push({ kind: "clear", at: through(maps, from, -1) });
       }
       if (slice.size > 0) ops.push({ kind: "ins", from: through(maps, from, 1), to: through(maps, from + slice.size, -1) });
     });
@@ -107,6 +126,25 @@ export const TrackChanges = Extension.create<TrackOptions, Storage>({
   addOptions() { return { author: () => "Yo" }; },
   addStorage() { return { enabled: false }; },
   addExtensions() { return [Insertion, Deletion, CommentRef]; },
+  addGlobalAttributes() {
+    return [{
+      types: BLOCKS,
+      attributes: {
+        tcBreak: {
+          default: null,
+          keepOnSplit: false,
+          parseHTML: (el: HTMLElement) => {
+            const kind = el.getAttribute("data-tc-break");
+            return kind === "ins" || kind === "del" ? { kind, id: el.getAttribute("data-tc-id") ?? "", author: el.getAttribute("data-tc-author") ?? "", date: el.getAttribute("data-tc-date") ?? "" } : null;
+          },
+          renderHTML: (a: Record<string, unknown>) => {
+            const b = a.tcBreak;
+            return isBreak(b) ? { "data-tc-break": b.kind, "data-tc-id": b.id, "data-tc-author": b.author, "data-tc-date": b.date } : {};
+          },
+        },
+      },
+    }];
+  },
   addCommands() {
     const resolve = (accept: boolean, id?: string) => ({ state, tr, dispatch }: { state: EditorState; tr: Transaction; dispatch?: (tr: Transaction) => void }) => {
       const ins = state.schema.marks.insertion!;
@@ -117,13 +155,27 @@ export const TrackChanges = Extension.create<TrackOptions, Storage>({
         for (const m of n.marks) if ((m.type === ins || m.type === del) && (!id || m.attrs.id === id)) ranges.push({ from: pos, to: pos + n.nodeSize, kind: m.type === ins ? "insertion" : "deletion", mark: m });
         return false;
       });
-      if (!ranges.length) return false;
+      const breaks: { pos: number; node: PMNode; b: BreakChange }[] = [];
+      state.doc.descendants((n, pos) => {
+        if (n.isTextblock && isBreak(n.attrs.tcBreak) && (!id || n.attrs.tcBreak.id === id)) breaks.push({ pos, node: n, b: n.attrs.tcBreak });
+        return !n.isTextblock;
+      });
+      if (!ranges.length && !breaks.length) return false;
       if (!dispatch) return true;
       // De atrás hacia delante para que las posiciones sigan valiendo.
       for (const r of ranges.sort((a, b) => b.from - a.from)) {
         const remove = (r.kind === "insertion") !== accept;
         if (remove) tr.delete(r.from, r.to);
         else tr.removeMark(r.from, r.to, r.mark.type);
+      }
+      // Marcas de párrafo: aceptar una eliminación o rechazar una inserción une los párrafos.
+      for (const { pos, node, b } of breaks.sort((x, y) => y.pos - x.pos)) {
+        const at = tr.mapping.map(pos);
+        tr.setNodeAttribute(at, "tcBreak", null);
+        const join = (b.kind === "del") === accept;
+        const end = at + tr.doc.nodeAt(at)!.nodeSize;
+        if (join && tr.doc.resolve(end).nodeAfter?.isTextblock) tr.join(end);
+        void node;
       }
       tr.setMeta(SKIP, true);
       return true;
@@ -153,16 +205,34 @@ export const TrackChanges = Extension.create<TrackOptions, Storage>({
         const date = new Date().toISOString();
         const tr = newState.tr;
         let cursor: number | null = null;
+        const breaks: [number, number, string][] = [];
         for (const op of ops) {
           if (op.kind === "ins") {
             const from = tr.mapping.map(op.from, 1);
             const to = tr.mapping.map(op.to, -1);
             if (to <= from) continue;
+            if (!hasText(tr.doc.slice(from, to).content)) { breaks.push([from, to, newId()]); continue; }
             // Mismo autor escribiendo seguido: el mismo cambio.
             const prev = tr.doc.resolve(from).nodeBefore;
             const near = prev && ins.isInSet(prev.marks);
-            const same = near && near.attrs.author === author ? near : null;
-            tr.removeMark(from, to, del).addMark(from, to, ins.create({ id: same ? String(same.attrs.id) : newId(), author, date: same ? String(same.attrs.date) : date }));
+            let same: { id: string; date: string } | null = near && near.attrs.author === author ? { id: String(near.attrs.id), date: String(near.attrs.date) } : null;
+            // Escribir justo tras un Intro propio: el párrafo nuevo y su texto son el mismo cambio.
+            if (!same && tr.doc.resolve(from).parentOffset === 0) {
+              let last: BreakChange | null = null;
+              tr.doc.nodesBetween(Math.max(0, from - 8), from, (n, pos) => {
+                if (n.isTextblock && pos + n.nodeSize <= from) last = isBreak(n.attrs.tcBreak) ? n.attrs.tcBreak : null;
+                return !n.isTextblock;
+              });
+              const lb = last as BreakChange | null;
+              if (lb && lb.kind === "ins" && lb.author === author) same = { id: lb.id, date: lb.date };
+            }
+            const insId = same ? same.id : newId();
+            tr.removeMark(from, to, del).addMark(from, to, ins.create({ id: insId, author, date: same ? same.date : date }));
+            breaks.push([from, to, insId]);
+          } else if (op.kind === "clear") {
+            // Se ha deshecho un Intro propio: el párrafo unido ya no tiene marca de párrafo nueva.
+            const $at = tr.doc.resolve(Math.min(tr.mapping.map(op.at, -1), tr.doc.content.size));
+            if ($at.parent.isTextblock && isBreak($at.parent.attrs.tcBreak) && $at.parent.attrs.tcBreak.kind === "ins") tr.setNodeAttribute($at.before(), "tcBreak", null);
           } else {
             const at = tr.mapping.map(op.at, -1);
             const before = tr.doc.content.size;
@@ -175,8 +245,22 @@ export const TrackChanges = Extension.create<TrackOptions, Storage>({
             tr.doc.nodesBetween(at, end, (n, pos) => {
               if (n.isText && !del.isInSet(n.marks)) tr.addMark(Math.max(pos, at), Math.min(pos + n.nodeSize, end), mark);
             });
+            for (const e of blockEnds(tr.doc, at, end)) {
+              if (!isBreak(e.node.attrs.tcBreak)) tr.setNodeAttribute(e.pos, "tcBreak", { kind: "del", id: mark.attrs.id, author, date: mark.attrs.date } satisfies BreakChange);
+            }
             if (op.backward) cursor = at;
             else if (cursor === null && trs.length === 1 && oldState.selection.empty) cursor = end;
+          }
+        }
+        // Intro (o pegar varios párrafos): el párrafo que se parte lleva la marca de párrafo nueva.
+        // Si ya tenía un cambio de final de párrafo, ese pasa al párrafo siguiente.
+        for (const [from, to, id] of breaks) {
+          const a = tr.mapping.slice(tr.steps.length).map(from);
+          for (const e of blockEnds(tr.doc, a, a + (to - from))) {
+            const old = e.node.attrs.tcBreak;
+            const next = tr.doc.resolve(e.pos + e.node.nodeSize).nodeAfter;
+            if (isBreak(old) && next?.isTextblock && !isBreak(next.attrs.tcBreak)) tr.setNodeAttribute(e.pos + e.node.nodeSize, "tcBreak", old);
+            tr.setNodeAttribute(e.pos, "tcBreak", { kind: "ins", id, author, date } satisfies BreakChange);
           }
         }
         if (cursor !== null) tr.setSelection(TextSelection.create(tr.doc, Math.min(cursor, tr.doc.content.size)));
@@ -190,12 +274,19 @@ export const TrackChanges = Extension.create<TrackOptions, Storage>({
 export function listChanges(doc: PMNode): TrackedChange[] {
   const map = new Map<string, TrackedChange>();
   doc.descendants((n, pos) => {
+    if (n.isTextblock && isBreak(n.attrs.tcBreak)) {
+      const b = n.attrs.tcBreak;
+      const end = pos + n.nodeSize - 1;
+      const c = map.get(b.id);
+      if (c) { c.text = `${c.text} ¶`; c.from = Math.min(c.from, end); c.to = Math.max(c.to, end); }
+      else map.set(b.id, { id: b.id, kind: b.kind === "ins" ? "insertion" : "deletion", author: b.author, date: b.date, text: b.kind === "ins" ? "¶ (párrafo nuevo)" : "¶ (unión de párrafos)", from: end, to: end });
+    }
     if (!n.isText) return true;
     for (const m of n.marks) {
       if (m.type.name !== "insertion" && m.type.name !== "deletion") continue;
       const id = String(m.attrs.id || `${m.type.name}-${pos}`);
       const c = map.get(id);
-      if (c) { c.text += n.text; c.to = pos + n.nodeSize; }
+      if (c) { c.text = c.text.replace(/ \(párrafo nuevo\)$/, " ") + n.text; c.to = pos + n.nodeSize; }
       else map.set(id, { id, kind: m.type.name as ChangeKind, author: String(m.attrs.author || ""), date: String(m.attrs.date || ""), text: n.text ?? "", from: pos, to: pos + n.nodeSize });
     }
     return false;
@@ -209,6 +300,12 @@ export function finalHtml(html: string): string {
   const body = new DOMParser().parseFromString(html, "text/html").body;
   body.querySelectorAll("del[data-tc]").forEach((d) => d.remove());
   body.querySelectorAll("ins[data-tc]").forEach((i) => i.replaceWith(...Array.from(i.childNodes)));
+  // Uniones de párrafo pendientes: el texto del párrafo siguiente pasa a este.
+  for (const p of Array.from(body.querySelectorAll("[data-tc-break]")).reverse()) {
+    const next = p.nextElementSibling;
+    if (p.getAttribute("data-tc-break") === "del" && next && /^(P|H[1-6])$/.test(next.tagName)) { p.append(...Array.from(next.childNodes)); next.remove(); }
+    for (const a of ["data-tc-break", "data-tc-id", "data-tc-author", "data-tc-date"]) p.removeAttribute(a);
+  }
   return body.innerHTML;
 }
 

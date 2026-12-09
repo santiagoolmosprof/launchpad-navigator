@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, ClipboardCopy, Download, FileSpreadsheet, FileText,
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { copyTable, downloadCsv, downloadXlsx, fileSlug, type SheetData } from "@/suite/sheets";
-import { callSheet, castList, dood, STRIP_LABELS, stripKind } from "../lib/production-docs";
+import { callSheet, castList, dood, place, STRIP_LABELS, stripKind } from "../lib/production-docs";
 import { allReports, doodSheet } from "../lib/reports";
 import { reportRows } from "../lib/export";
 import { exportStoryboard, moveSceneToDay } from "../lib/production";
@@ -193,7 +193,7 @@ export function ScheduleView() {
     return (
       <div key={id} className={`gs-strip is-${kind}`} title={`${STRIP_LABELS[kind]} · ${s.heading.text}`} draggable onDragStart={() => setDrag(id)} onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); }} onDrop={(e) => { e.preventDefault(); e.stopPropagation(); move(dayId, id); }}>
         <strong className="font-mono text-[11px]">{s.number}</strong><span className="text-[10px] st-muted whitespace-nowrap">{STRIP_LABELS[kind]}</span>
-        <span className="truncate">{s.location}<span className="st-muted"> · {s.characters.map((c) => castIds.get(c) ?? c).join(", ")}</span></span>
+        <span className="truncate">{place(s)}<span className="st-muted"> · {s.characters.map((c) => castIds.get(c) ?? c).join(", ")}</span></span>
         <span className="font-mono text-[11px]">{formatEighths(s.eighths)}</span>
       </div>
     );
