@@ -21,7 +21,7 @@ export type Comp = { w: number; h: number; ops: Op[] };
 
 const TONE: Record<string, keyof Tones> = { d: "dark", m: "main", md: "medium", l: "light", s: "sel" };
 
-function paint(p: Paint, tones: Tones, base: string): string {
+export function paint(p: Paint, tones: Tones, base: string): string {
   if (p.startsWith("#")) return p;
   if (p === "c") return CREAM;
   if (p === "lt") return mix(base, "#ffffff", 0.13);

@@ -3,6 +3,7 @@ import { ArrowUpRight, Plus, Search, Trash2 } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { getApp, SUITE_APPS, tonesOf, type SuiteApp } from "./apps";
 import { AppGlyph, Wordmark } from "./brand/AppGlyph";
+import { LiveBanner } from "./brand/LiveBanner";
 import { CardMenu } from "./brand/CardMenu";
 import { BauhausArt, HOME_BANNER, HOME_BRAND, TILES } from "./brand/Pattern";
 import { GREMIO_ORANGE } from "./brand/palette";
@@ -227,7 +228,9 @@ export default function Launcher() {
             <BauhausArt comp={HOME_BRAND} className="gr-hero-brand-art" enter={entering ? [0, 0.4] : undefined} />
             <HeroWord />
           </div>
-          <BauhausArt comp={HOME_BANNER} align="left" className="gr-hero-art" enter={entering ? [0.4, 1] : undefined} />
+          {entering
+            ? <BauhausArt comp={HOME_BANNER} align="left" className="gr-hero-art" enter={[0.4, 1]} />
+            : <LiveBanner className="gr-hero-art" />}
         </div>
       </section>
 
