@@ -17,7 +17,7 @@ import type { BlockType, ScreenplayDocument } from "./lib/types";
 import { PromptDialog } from "./ui";
 import { exportScriptDocx, guionFromAtelier, guionToAtelier, guionToFolioAtelier } from "./lib/atelier";
 import { downloadAtelier, isAtelierName, readAtelierFile } from "@/suite/storage/atelier";
-import { putInbox, takeDocParam, takeInbox } from "@/suite/storage/registry";
+import { clearMenuParam, menuRequested, putInbox, takeDocParam, takeInbox } from "@/suite/storage/registry";
 import { forgetRoom, newRoomId, rememberRoom, roomDoc, takeRoomParam } from "@/suite/collab/session";
 import { useCollabSession } from "@/suite/collab/useCollab";
 import { CollabBadge, CollabDialog } from "@/suite/collab/CollabDialog";
@@ -83,7 +83,8 @@ export default function GuionApp() {
   const index = useGuion((s) => s.index);
   const save = useGuion((s) => s.save);
   const error = useGuion((s) => s.error);
-  const [library, setLibrary] = useState(false);
+  const [library, setLibrary] = useState(menuRequested);
+  useEffect(clearMenuParam, []);
   const [ui, setUIState] = useState(loadUI);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [pages, setPages] = useState(1);
@@ -218,7 +219,7 @@ export default function GuionApp() {
       <Toaster position="bottom-center" richColors closeButton />
       <input ref={importRef} type="file" accept=".gremio,.atelier,.fountain,.spmd,.fdx,.txt" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void doImport(f); e.target.value = ""; }} />
       {focusing && <button type="button" className="st-action gs-exit-focus no-print" onClick={() => setFocus(false)} title={tt("Esc")}><Focus size={14} /> {tt("Salir de concentración")}</button>}
-      {!focusing && <AppHeader
+      {!focusing && !showLibrary && <AppHeader
         app="guion"
         onAppClick={() => doc && setLibrary(!library)}
         title={showLibrary ? tt("Mis guiones") : doc!.title}
@@ -240,7 +241,7 @@ export default function GuionApp() {
       />}
 
       {showLibrary ? (
-        <Library app="guion" heading={tt("Mis guiones")} newLabel={tt("Nuevo guion")} items={items} templates={TEMPLATES} thumb="script"
+        <Library back={doc ? { label: tt("Volver al guion"), onClick: () => setLibrary(false) } : undefined} app="guion" heading={tt("Mis guiones")} newLabel={tt("Nuevo guion")} items={items} templates={TEMPLATES} thumb="script"
           accept=".gremio,.atelier,.fountain,.spmd,.fdx,.txt" onImport={(f) => void doImport(f)}
           onOpen={(id) => { void openDoc(id).then(() => { setLibrary(false); go("write", "script"); }); }}
           onCreate={(t) => void newDoc(t)} onDuplicate={(id) => void duplicateDoc(id)} onRename={(id, t) => void renameDoc(id, t)} onDelete={(id) => void deleteDoc(id)} />

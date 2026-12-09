@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from "react";
-import { Copy, FolderOpen, Grid2X2, HardDrive, List, Pencil, Plus, Search, Trash2, Upload } from "lucide-react";
+import { Link } from "react-router-dom";
+import { ArrowRight, Copy, FolderOpen, Grid2X2, HardDrive, List, Pencil, Plus, Search, Trash2, Upload } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { getApp, tonesOf, type SuiteAppId } from "../apps";
@@ -13,6 +14,8 @@ export type LibraryItem = { id: string; title: string; updatedAt: string | numbe
 export type LibraryTemplate = { id: string; name: string; description: string; tag?: string; /** Primera línea bajo el nombre (tipo de documento). */ kind?: string; /** Miniatura que se usa (por defecto, la del mismo id). */ art?: string };
 
 type Props = {
+  /** Botón del banner para volver al archivo abierto (no hay barra superior en el menú principal). */
+  back?: { label: string; onClick: () => void };
   app: SuiteAppId;
   heading: string;
   items: LibraryItem[];
@@ -39,7 +42,7 @@ const when = (t: string | number) => {
 };
 
 /** Biblioteca de archivos común de Gremio: la misma página de «Mis …» en todas las apps. */
-export function Library({ app, heading, items, templates = [], newLabel = "Nuevo", accept, onOpen, onCreate, onRename, onDuplicate, onDelete, onImport, thumb = "doc" }: Props) {
+export function Library({ back, app, heading, items, templates = [], newLabel = "Nuevo", accept, onOpen, onCreate, onRename, onDuplicate, onDelete, onImport, thumb = "doc" }: Props) {
   const def = getApp(app);
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<"recent" | "old" | "name">("recent");
@@ -59,6 +62,12 @@ export function Library({ app, heading, items, templates = [], newLabel = "Nuevo
   return (
     <main className="st-library gr-lib no-print" style={vars}>
       <section className="gr-app-banner" aria-label={def.name}>
+        <div className="gr-app-banner-bar">
+          <Link to="/" className="gr-banner-home" title={tt("Portada de Gremio")} aria-label={tt("Volver a la portada de Gremio")}>
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 12 12">{[[0, 0], [7, 0], [0, 7], [7, 7]].map(([x, y]) => <rect key={`${x}${y}`} x={x} y={y} width="5" height="5" rx="1" fill="currentColor" />)}</svg>
+          </Link>
+          {back && <button type="button" className="gr-banner-back" onClick={back.onClick}>{back.label} <ArrowRight size={14} aria-hidden /></button>}
+        </div>
         <div className="gr-app-banner-id">
           <div className="gr-app-banner-row">
             <AppGlyph app={app} size={64} color="#fff" className="gr-app-banner-glyph" />

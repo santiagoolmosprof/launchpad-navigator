@@ -9,7 +9,7 @@ import { autosave, download, exportPDF, exportSVGString, importSVG, loadAutosave
 import { uid, walk } from "./ops";
 import { exportAtelier, openRecent, openWithPicker, saveDoc, touchRecent, vectorFromAtelier } from "./files";
 import { isAtelierName, readAtelierFile } from "@/suite/storage/atelier";
-import { putInbox, takeDocParam, takeInbox } from "@/suite/storage/registry";
+import { clearMenuParam, menuRequested, putInbox, takeDocParam, takeInbox } from "@/suite/storage/registry";
 import { RightPanels } from "./Panels";
 import { blankDoc, sampleDoc } from "./sample";
 import { installClipboard } from "./clipboard";
@@ -30,7 +30,8 @@ export default function Editor() {
   const imgRef = useRef<HTMLInputElement>(null);
   const ui = useEd((s) => s.ui);
   const toast = useEd((s) => s.toast);
-  const [library, setLibrary] = useState(false);
+  const [library, setLibrary] = useState(menuRequested);
+  useEffect(clearMenuParam, []);
 
   // Carga inicial: archivo enviado desde otra app (bandeja), `?doc=` del menú principal,
   // o el autoguardado (o el ejemplo).

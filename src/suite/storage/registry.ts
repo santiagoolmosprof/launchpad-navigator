@@ -91,6 +91,17 @@ export async function takeInbox(kind: AtelierKind): Promise<AtelierFile | null> 
 }
 
 /** Ruta para abrir un documento concreto en su app. */
+/** ¿Se pidió abrir la app en su menú principal? */
+export const menuRequested = () => typeof window !== "undefined" && new URL(window.location.href).searchParams.has("menu");
+/** Quita el `?menu` de la URL una vez leído. */
+export function clearMenuParam() {
+  if (typeof window === "undefined") return;
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has("menu")) return;
+  url.searchParams.delete("menu");
+  window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+}
+
 export const openPath = (kind: AtelierKind, id?: string) => (id ? `/${kind}?doc=${encodeURIComponent(id)}` : `/${kind}`);
 
 /** Lee el `?doc=` de la URL y lo quita para que recargar no vuelva a abrirlo. */

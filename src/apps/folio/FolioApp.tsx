@@ -23,7 +23,7 @@ import { currentStyle, resolveStyle, STYLE_FONTS, STYLE_LIST, styleFromSelection
 import { readClip } from "@/suite/clipboard";
 import { scriptBlocksToHtml, type ScriptLike } from "@/suite/bridges/script-html";
 import { downloadAtelier, isAtelierName, readAtelierFile } from "@/suite/storage/atelier";
-import { putInbox, takeDocParam, takeInbox } from "@/suite/storage/registry";
+import { clearMenuParam, menuRequested, putInbox, takeDocParam, takeInbox } from "@/suite/storage/registry";
 import { flattenEmbeds } from "@/suite/embeds";
 import Collaboration from "@tiptap/extension-collaboration";
 import CollaborationCaret from "@tiptap/extension-collaboration-caret";
@@ -101,7 +101,8 @@ export default function FolioApp() {
   const [docs, setDocs] = useState<FolioDocument[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
-  const [view, setView] = useState<"editor" | "library">("editor");
+  const [view, setView] = useState<"editor" | "library">(() => (menuRequested() ? "library" : "editor"));
+  useEffect(clearMenuParam, []);
   const [status, setStatus] = useState<SaveState>("saved");
   const [saveError, setSaveError] = useState<string | null>(null);
   const [outline, setOutline] = useState(() => !isCompact());
@@ -513,10 +514,10 @@ export default function FolioApp() {
       <input ref={imageRef} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) insertImage(f); e.target.value = ""; }} />
       {saveError && <div role="alert" className="folio-save-error no-print">{tt("Error al guardar:")} {saveError} {tt("· Exporta tu documento para conservar una copia.")}</div>}
 
-      {!focus && (
+      {!focus && view !== "library" && (
         <AppHeader
           app="folio"
-          onAppClick={() => setView(view === "library" ? "editor" : "library")}
+          onAppClick={() => setView("library")}
           title={view === "editor" ? active?.title ?? "" : tt("Mis documentos")}
           onTitle={view === "editor" && activeId ? (title) => update(activeId, { title }) : undefined}
           titlePlaceholder={tt("Documento sin título")}
@@ -533,6 +534,7 @@ export default function FolioApp() {
 
       {view === "library" ? (
         <Library
+          back={active ? { label: tt("Volver al documento"), onClick: () => setView("editor") } : undefined}
           app="folio" heading={tt("Mis documentos")} newLabel={tt("Nuevo documento")} items={items}
           templates={allTemplates.map((t) => ({ id: t.id, name: t.name, description: FOLIO_CARDS[t.id]?.description ?? t.description, kind: FOLIO_CARDS[t.id]?.kind, tag: t.user ? tt("Mía") : FOLIO_CARDS[t.id]?.tag }))}
           accept=".docx,.odt,.md,.markdown,.txt,.html,.htm,.gremio,.atelier" onImport={(f) => void importFile(f)}

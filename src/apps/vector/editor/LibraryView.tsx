@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { ActionButton, AppHeader } from "@/suite/shell/AppShell";
 import { Library, type LibraryItem, type LibraryTemplate } from "@/suite/shell/Library";
 import { tt } from "@/suite/i18n";
 import * as A from "./actions";
@@ -28,9 +27,8 @@ export function LibraryView({ onClose, onImport }: { onClose: () => void; onImpo
 
   return (
     <div className="vs-library">
-      <AppHeader app="vector" title={tt("Mis proyectos")} onAppClick={current ? onClose : undefined}
-        actions={<ActionButton onClick={onClose}>{tt("Volver al dibujo")}</ActionButton>} />
       <Library
+        back={{ label: tt("Volver al dibujo"), onClick: onClose }}
         app="vector" heading={tt("Mis proyectos")} newLabel={tt("Nuevo proyecto")} items={items} templates={TEMPLATES}
         accept=".gremio,.atelier,.json,.svg,.pdf,.ai" onImport={(f) => { onImport(f); onClose(); }}
         onOpen={(id) => { if (id === current) return done(); void openRecent(id).then(done); }}
