@@ -85,12 +85,17 @@ type HeaderProps = {
   onAppClick?: () => void;
 };
 
+/** Icono de cuadrícula 2 × 2 que acompaña a «gremio.» (vuelve a la portada). */
+function GridDots() {
+  return <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" className="st-home-grid">{[[0, 0], [7, 0], [0, 7], [7, 7]].map(([x, y]) => <rect key={`${x}${y}`} x={x} y={y} width="5" height="5" rx="1" fill="currentColor" />)}</svg>;
+}
+
 export function AppHeader({ app, title, onTitle, titlePlaceholder = "Sin título", save, saveLabel, saveTip, menus, center, actions, onAppClick }: HeaderProps) {
   const def = getApp(app);
   const badge = <span className="st-badge" aria-hidden><AppGlyph app={app} size={17} color="#fff" /></span>;
   return (
     <header className="st-header no-print">
-      <Link to="/" className="st-home" title={tt("Portada de Gremio")} aria-label={tt("Volver a la portada de Gremio")}><Wordmark text="gremio" /></Link>
+      <Link to="/" className="st-home" title={tt("Portada de Gremio")} aria-label={tt("Volver a la portada de Gremio")}><GridDots /><Wordmark text="gremio" /></Link>
       <span className="st-home-sep" aria-hidden />
       {onAppClick ? <button type="button" className="st-badge-btn" onClick={onAppClick} title={tt("Mis archivos de {0}", def.name)} aria-label={tt("Mis archivos de {0}", def.name)}>{badge}</button> : badge}
       <div className="st-header-main">

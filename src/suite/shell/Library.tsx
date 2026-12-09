@@ -5,12 +5,12 @@ import { cn } from "@/lib/utils";
 import { getApp, tonesOf, type SuiteAppId } from "../apps";
 import { AppGlyph, Wordmark } from "../brand/AppGlyph";
 import { CardMenu } from "../brand/CardMenu";
-import { BAND, Pattern } from "../brand/Pattern";
+import { APP_BANNERS, BauhausArt } from "../brand/Pattern";
 import { TemplateArt } from "../brand/TemplateArt";
 
 import { locale, tt } from "@/suite/i18n";
 export type LibraryItem = { id: string; title: string; updatedAt: string | number; meta?: string; preview?: string; /** Miniatura en imagen (Gaudí). */ thumb?: string };
-export type LibraryTemplate = { id: string; name: string; description: string; tag?: string; /** Miniatura que se usa (por defecto, la del mismo id). */ art?: string };
+export type LibraryTemplate = { id: string; name: string; description: string; tag?: string; /** Primera línea bajo el nombre (tipo de documento). */ kind?: string; /** Miniatura que se usa (por defecto, la del mismo id). */ art?: string };
 
 type Props = {
   app: SuiteAppId;
@@ -58,17 +58,17 @@ export function Library({ app, heading, items, templates = [], newLabel = "Nuevo
 
   return (
     <main className="st-library gr-lib no-print" style={vars}>
-      <div className="st-lib-inner">
-        <section className="gr-app-banner" aria-label={def.name}>
-          <div className="gr-app-banner-id">
-            <span className="gr-app-badge" aria-hidden><AppGlyph app={app} size={30} color="#fff" /></span>
-            <div>
-              <h1 className="gr-app-banner-word"><Wordmark text={def.name} /></h1>
-              <span className="gr-caps">{def.kind}</span>
-            </div>
+      <section className="gr-app-banner" aria-label={def.name}>
+        <div className="gr-app-banner-id">
+          <div className="gr-app-banner-row">
+            <AppGlyph app={app} size={64} color="#fff" className="gr-app-banner-glyph" />
+            <h1 className="gr-app-banner-word"><Wordmark text={def.name} /></h1>
           </div>
-          <Pattern palette={app} align="right" className="gr-app-banner-art" />
-        </section>
+          <span className="gr-caps">{def.kind}</span>
+        </div>
+        {APP_BANNERS[app] && <BauhausArt comp={APP_BANNERS[app]} palette={app} align="left" className="gr-app-banner-art" />}
+      </section>
+      <div className="st-lib-inner">
 
         <div className="gr-lib-head">
           <div>
@@ -92,6 +92,7 @@ export function Library({ app, heading, items, templates = [], newLabel = "Nuevo
                 <span className="gr-template-body">
                   <span className="gr-template-tag">{t.tag ?? def.kind}</span>
                   <strong>{t.name}</strong>
+                  {t.kind && <span className="gr-template-kind">{t.kind}</span>}
                   <span className="gr-template-desc">{t.description}</span>
                 </span>
               </button>
@@ -125,7 +126,6 @@ export function Library({ app, heading, items, templates = [], newLabel = "Nuevo
                   </span>
                 </button>
                 <div className="gr-file-band">
-                  <Pattern cells={BAND} cols={6} rows={1} ghost={{ color: "#fff", opacity: 0.2 }} align="right" className="gr-band-art" />
                   <span className="gr-file-text">
                     <strong>{d.title || tt("Sin título")}</strong>
                     <span>{d.meta ? `${d.meta} · ` : ""}{when(d.updatedAt)}</span>

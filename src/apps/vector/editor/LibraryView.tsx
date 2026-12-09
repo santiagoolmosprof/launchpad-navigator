@@ -9,13 +9,13 @@ import { ed, useEd } from "./store";
 
 /** Plantillas de Gaudí: tamaño de la mesa de trabajo de cada tipo de proyecto. */
 const TEMPLATES: (LibraryTemplate & { size?: [number, number] })[] = [
-  { id: "illustration", name: tt("Ilustración libre"), description: tt("Lienzo apaisado para dibujar con la pluma, el pincel y las formas."), tag: tt("Ilustración"), size: [1600, 1200] },
-  { id: "poster", name: tt("Póster editorial"), description: tt("Mesa A3 en vertical; cámbiala a A2 o A4 desde la mesa de trabajo."), tag: tt("Impresión"), size: [842, 1191] },
-  { id: "identity", name: tt("Identidad visual"), description: tt("Logotipo, colores y aplicaciones de una marca."), tag: tt("Marca"), size: [1200, 800] },
-  { id: "icons", name: tt("Iconografía"), description: tt("Mesa cuadrada de 512 px con rejilla para iconos."), tag: tt("Iconos"), size: [512, 512] },
-  { id: "social", name: tt("Redes sociales"), description: tt("Publicación cuadrada de 1080 × 1080 px."), tag: tt("Social"), size: [1080, 1080] },
-  { id: "ui", name: tt("Diseño de interfaces"), description: tt("Pantalla de escritorio de 1440 × 1024 px."), tag: tt("Interfaz"), size: [1440, 1024] },
-  { id: "sample", name: tt("Póster Vector (ejemplo)"), description: tt("Un póster con capas, degradados y texto para explorar Gaudí."), tag: tt("Ejemplo") },
+  { id: "illustration", name: tt("Ilustración libre"), kind: tt("Lienzo personalizable"), description: tt("Crea sin restricciones."), tag: tt("Ilustración"), size: [1600, 1200] },
+  { id: "poster", name: tt("Póster editorial"), kind: tt("Composición vertical"), description: tt("Formatos A2, A3 y A4."), tag: tt("Impresión"), size: [842, 1191] },
+  { id: "identity", name: tt("Identidad visual"), kind: tt("Logotipos y marca"), description: tt("Mesas de trabajo múltiples."), tag: tt("Branding"), size: [1200, 800] },
+  { id: "icons", name: tt("Iconografía"), kind: tt("Retícula de iconos"), description: tt("Diseño modular y escalable."), tag: tt("Iconos"), size: [512, 512] },
+  { id: "social", name: tt("Redes sociales"), kind: tt("Contenido digital"), description: tt("Formatos cuadrados y verticales."), tag: tt("Digital"), size: [1080, 1080] },
+  { id: "ui", name: tt("Diseño de interfaces"), kind: tt("Pantallas y componentes"), description: tt("Escritorio, móvil y tableta."), tag: tt("UI"), size: [1440, 1024] },
+  { id: "sample", name: tt("Póster Vector"), kind: tt("Proyecto de ejemplo"), description: tt("Explora las herramientas de Gaudí."), tag: tt("Ejemplo") },
 ];
 
 /** «Mis proyectos» de Gaudí: la misma biblioteca de Gremio que en Pardo y Lope. */

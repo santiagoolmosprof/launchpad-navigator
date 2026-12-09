@@ -32,3 +32,10 @@ export const PALETTES = {
 } satisfies Record<string, Tones>;
 
 export type PaletteId = keyof typeof PALETTES;
+
+/** Mezcla dos colores hexadecimales (t = 0 → a, t = 1 → b). */
+export function mix(a: string, b: string, t: number): string {
+  const p = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const [x, y] = [p(a), p(b)];
+  return "#" + x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, "0")).join("");
+}

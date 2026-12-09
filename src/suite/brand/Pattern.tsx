@@ -1,107 +1,141 @@
 /**
- * Retícula constructiva Bauhaus de Gremio: módulos cuadrados con cuartos de círculo,
- * semicírculos y círculos. La misma geometría sirve para el banner multicolor de la
- * portada y para los banners monocromos de cada app; así todas comparten estructura.
+ * Composiciones Bauhaus de Gremio, copiadas de la retícula constructiva: módulos cuadrados con
+ * cuartos de círculo de radio 1 y 2 y semicírculos. Cada composición es una lista de figuras
+ * (rectángulos y círculos recortados a su módulo) con el tono de su paleta.
  */
-import { PALETTES, CREAM, type PaletteId, type Tones } from "./palette";
-
-export type Shape = "solid" | "qTL" | "qTR" | "qBL" | "qBR" | "hT" | "hB" | "hL" | "hR" | "dot";
-/** Tono de la paleta: oscuro, principal, medio, claro, selección o crema común. */
-export type Tone = "d" | "m" | "md" | "l" | "s" | "c";
-/** x, y, ancho, alto (en módulos), forma, fondo (o null) y color de la forma. */
-export type Cell = [number, number, number, number, Shape, Tone | null, Tone?];
-
-function shapePath(shape: Shape, x: number, y: number, w: number, h: number): string {
-  switch (shape) {
-    case "qTL": return `M${x} ${y}H${x + w}A${w} ${h} 0 0 1 ${x} ${y + h}Z`;
-    case "qTR": return `M${x + w} ${y}V${y + h}A${w} ${h} 0 0 1 ${x} ${y}Z`;
-    case "qBR": return `M${x + w} ${y + h}H${x}A${w} ${h} 0 0 1 ${x + w} ${y}Z`;
-    case "qBL": return `M${x} ${y + h}V${y}A${w} ${h} 0 0 1 ${x + w} ${y + h}Z`;
-    case "hT": { const r = Math.min(h, w / 2); return `M${x} ${y}H${x + w}A${w / 2} ${r} 0 0 1 ${x} ${y}Z`; }
-    case "hB": { const r = Math.min(h, w / 2); return `M${x} ${y + h}H${x + w}A${w / 2} ${r} 0 0 0 ${x} ${y + h}Z`; }
-    case "hL": { const r = Math.min(w, h / 2); return `M${x} ${y}V${y + h}A${r} ${h / 2} 0 0 0 ${x} ${y}Z`; }
-    case "hR": { const r = Math.min(w, h / 2); return `M${x + w} ${y}V${y + h}A${r} ${h / 2} 0 0 1 ${x + w} ${y}Z`; }
-    default: return "";
-  }
-}
-
-const toneColor = (tones: Tones, t: Tone) =>
-  t === "d" ? tones.dark : t === "m" ? tones.main : t === "md" ? tones.medium : t === "l" ? tones.light : t === "s" ? tones.sel : CREAM;
-
-/** Composición del banner (8 × 2 módulos). Se repite en horizontal si hace falta más ancho. */
-export const BANNER: Cell[] = [
-  [0, 0, 2, 2, "qBR", "l", "m"],
-  [1, 1, 1, 1, "qBR", null, "c"],
-  [2, 0, 1, 1, "hB", "c", "d"],
-  [2, 1, 1, 1, "qTL", "md", "d"],
-  [3, 0, 1, 1, "qBL", "m", "c"],
-  [3, 1, 1, 1, "qTR", "l", "m"],
-  [4, 0, 1, 1, "qTR", "d", "md"],
-  [4, 1, 1, 1, "hT", "c", "l"],
-  [5, 0, 1, 2, "hL", "md", "c"],
-  [6, 0, 2, 2, "qBL", "c", "m"],
-  [6, 1, 1, 1, "qBL", null, "d"],
-  [7, 0, 1, 1, "qTR", null, "l"],
-];
-export const BANNER_COLS = 8;
+import { useId } from "react";
+import { CREAM, mix, PALETTES, type PaletteId, type Tones } from "./palette";
 
 /**
- * Colores por grupo de columnas en la portada: cada pareja de columnas toma el color de una app.
- * Así el núcleo es multicolor con la misma geometría que los banners de cada app.
+ * Pintura de una figura: tono de la paleta activa (d, m, md, l, s), «c» crema común,
+ * «app:tono» para otra paleta (portada multicolor), «lt»/«dk» aclarado u oscurecido
+ * del color base (patrones tono sobre tono de los bloques) o un color literal.
  */
-const HOME_GROUPS: PaletteId[] = ["folio", "guion", "hojas", "mesa", "diapositivas", "foto", "folio", "guion"];
+export type Paint = string;
+type Clip = [number, number, number, number];
+export type Op =
+  | ["R", number, number, number, number, Paint]
+  | ["C", number, number, number, Paint, Clip?]
+  | ["P", string, Paint, Clip?];
+export type Comp = { w: number; h: number; ops: Op[] };
 
-type PatternProps = {
-  cells?: Cell[];
-  cols?: number;
-  rows?: number;
-  /** Paleta monocroma; si se omite y `multicolor` está activo, cada columna usa una app. */
+const TONE: Record<string, keyof Tones> = { d: "dark", m: "main", md: "medium", l: "light", s: "sel" };
+
+function paint(p: Paint, tones: Tones, base: string): string {
+  if (p.startsWith("#")) return p;
+  if (p === "c") return CREAM;
+  if (p === "lt") return mix(base, "#ffffff", 0.13);
+  if (p === "lt2") return mix(base, "#ffffff", 0.24);
+  if (p === "dk") return mix(base, "#000000", 0.075);
+  if (p === "bg") return base;
+  const [app, tone] = p.includes(":") ? p.split(":") : [null, p];
+  const t = app ? PALETTES[app as PaletteId] : tones;
+  return t[TONE[tone]];
+}
+
+type ArtProps = {
+  comp: Comp;
   palette?: PaletteId;
-  multicolor?: boolean;
-  /** Veces que se repite la composición en horizontal. */
-  repeat?: number;
-  /** Solo las formas, en un color y con opacidad (patrones al 25 % de tarjetas y botones). */
-  ghost?: { color: string; opacity: number };
+  /** Color base para «lt», «dk» y «bg» (por defecto, el principal de la paleta). */
+  base?: string;
+  /** Lado que se conserva cuando la caja no tiene la proporción de la composición. */
+  align?: "left" | "right";
   className?: string;
   style?: React.CSSProperties;
-  align?: "left" | "right";
 };
 
-export function Pattern({ cells = BANNER, cols = BANNER_COLS, rows = 2, palette = "vector", multicolor, repeat = 1, ghost, className, style, align = "left" }: PatternProps) {
-  const U = 90;
-  const all = Array.from({ length: repeat }, (_, i) => cells.map((c) => [c[0] + i * cols, ...c.slice(1)] as Cell)).flat();
-  const tonesAt = (x: number): Tones => multicolor ? PALETTES[HOME_GROUPS[Math.floor(x / 2) % HOME_GROUPS.length]] : PALETTES[palette];
+export function BauhausArt({ comp, palette = "vector", base, align = "right", className, style }: ArtProps) {
+  const uid = useId().replace(/:/g, "");
+  const tones = PALETTES[palette];
+  const b = base ?? tones.main;
+  const clips: Clip[] = [];
+  const clipId = (c?: Clip) => {
+    if (!c) return undefined;
+    let i = clips.findIndex((k) => k.every((v, j) => v === c[j]));
+    if (i < 0) i = clips.push(c) - 1;
+    return `url(#${uid}c${i})`;
+  };
+  const shapes = comp.ops.map((op, i) => {
+    if (op[0] === "R") return <rect key={i} x={op[1]} y={op[2]} width={op[3]} height={op[4]} fill={paint(op[5], tones, b)} />;
+    if (op[0] === "C") return <circle key={i} cx={op[1]} cy={op[2]} r={op[3]} fill={paint(op[4], tones, b)} clipPath={clipId(op[5])} />;
+    return <path key={i} d={op[1]} fill={paint(op[2], tones, b)} clipPath={clipId(op[3])} />;
+  });
   return (
-    <svg aria-hidden="true" className={className} style={style} viewBox={`0 0 ${cols * repeat * U} ${rows * U}`} preserveAspectRatio={`${align === "left" ? "xMinYMid" : "xMaxYMid"} slice`}>
-      {all.map(([cx, cy, cw, ch, shape, bg, fg], i) => {
-        const x = cx * U, y = cy * U, w = cw * U, h = ch * U;
-        const tones = tonesAt(cx);
-        const d = shape === "solid" || shape === "dot" ? "" : shapePath(shape, x, y, w, h);
-        return (
-          <g key={i}>
-            {bg && !ghost && <rect x={x} y={y} width={w} height={h} fill={toneColor(tones, bg)} />}
-            {fg && shape === "dot" && <circle cx={x + w / 2} cy={y + h / 2} r={Math.min(w, h) / 2} fill={ghost ? ghost.color : toneColor(tones, fg)} opacity={ghost?.opacity} />}
-            {fg && d && <path d={d} fill={ghost ? ghost.color : toneColor(tones, fg)} opacity={ghost?.opacity} />}
-          </g>
-        );
-      })}
+    <svg aria-hidden="true" className={className} style={style} viewBox={`0 0 ${comp.w} ${comp.h}`}
+      preserveAspectRatio={`${align === "left" ? "xMin" : "xMax"}YMid slice`}>
+      <defs>{clips.map((c, i) => <clipPath key={i} id={`${uid}c${i}`}><rect x={c[0]} y={c[1]} width={c[2]} height={c[3]} /></clipPath>)}</defs>
+      {shapes}
     </svg>
   );
 }
 
-/**
- * Patrón de los bloques de app (3 × 2 módulos, ocupa todo el bloque). Las formas quedan a la
- * derecha para dejar libre el nombre de la app.
- */
-export const TILE: Cell[] = [
-  [2, 0, 1, 1, "qBL", null, "m"],
-  [1, 0, 1, 1, "hB", null, "m"],
-  [2, 1, 1, 1, "dot", null, "m"],
-];
+/* ——— Banners (8 × 2 módulos) ——— */
 
-/** Patrón de las bandas de archivo (6 × 1 módulos): solo en el tercio derecho. */
-export const BAND: Cell[] = [
-  [3, 0, 1, 1, "qBR", null, "m"],
-  [4, 0, 1, 1, "hT", null, "m"],
-  [5, 0, 1, 1, "qTL", null, "m"],
-];
+const B = (ops: Op[]): Comp => ({ w: 8, h: 2, ops });
+
+/** Portada: cada bloque toma el color de una app. */
+export const HOME_BANNER = B([
+  ["R", 0, 0, 2, 2, "folio:l"], ["C", 2, 2, 2, "folio:m", [0, 0, 2, 2]], ["C", 2, 2, 1, "c", [1, 1, 1, 1]],
+  ["R", 2, 0, 1, 2, "c"], ["C", 2, 0, 1, "guion:m", [2, 0, 1, 1]], ["C", 3, 1, 1, "guion:d", [2, 1, 1, 1]],
+  ["R", 3, 0, 2, 2, "hojas:m"], ["C", 4, 0, 1, "c", [3, 0, 1, 1]], ["C", 4, 1, 1, "mesa:m", [3, 1, 1, 1]],
+  ["C", 5, 0, 1, "hojas:d", [4, 0, 1, 1]], ["C", 5, 2, 1, "hojas:l", [4, 1, 1, 1]],
+  ["R", 5, 0, 1, 2, "diapositivas:m"], ["C", 5, 1, 1, "diapositivas:l", [5, 0, 1, 1]], ["C", 5, 1, 1, "c", [5, 1, 1, 1]],
+  ["R", 6, 0, 2, 2, "foto:l"], ["C", 8, 2, 2, "foto:m", [6, 0, 2, 2]], ["C", 7, 2, 1, "foto:d", [6, 1, 2, 1]],
+]);
+
+/** Banners monocromos de cada app. */
+export const APP_BANNERS: Partial<Record<PaletteId, Comp>> = {
+  guion: B([
+    ["R", 0, 0, 2, 2, "d"], ["C", 2, 2, 2, "md", [0, 0, 2, 2]],
+    ["R", 2, 0, 2, 2, "l"], ["C", 2, 0, 2, "m", [2, 0, 2, 2]],
+    ["R", 4, 0, 2, 2, "d"], ["C", 4, 2, 1, "d", [3, 1, 2, 1]],
+    ["C", 5, 0, 1, "l", [4, 0, 1, 1]], ["C", 5, 0, 1, "md", [5, 0, 1, 1]],
+    ["C", 5, 2, 1, "m", [4, 1, 1, 1]], ["C", 6, 1, 1, "l", [5, 1, 1, 1]],
+    ["R", 6, 0, 2, 2, "md"], ["C", 8, 2, 2, "m", [6, 0, 2, 2]], ["C", 7, 2, 1, "d", [6, 1, 2, 1]],
+  ]),
+  folio: B([
+    ["R", 0, 0, 2, 2, "l"], ["C", 2, 0, 2, "d", [0, 0, 2, 2]], ["C", 2, 0, 1, "md", [0, 0, 2, 2]],
+    ["R", 2, 0, 2, 2, "md"], ["C", 4, 2, 2, "l", [2, 0, 2, 2]], ["C", 4, 2, 1, "m", [2, 0, 2, 2]],
+    ["R", 4, 0, 2, 2, "d"],
+    ["C", 5, 0, 1, "l", [4, 0, 1, 1]], ["C", 5, 0, 1, "md", [5, 0, 1, 1]],
+    ["C", 5, 2, 1, "m", [4, 1, 1, 1]], ["C", 6, 1, 1, "l", [5, 1, 1, 1]],
+    ["R", 6, 0, 2, 2, "l"], ["C", 6, 0, 2, "m", [6, 0, 2, 2]], ["C", 8, 0, 1, "d", [6, 0, 2, 2]],
+  ]),
+  vector: B([
+    ["R", 0, 0, 2, 2, "d"], ["C", 2, 2, 2, "l", [0, 0, 2, 2]], ["C", 2, 2, 1, "m", [0, 0, 2, 2]],
+    ["R", 2, 0, 2, 2, "l"], ["C", 2, 0, 2, "m", [2, 0, 2, 2]], ["C", 2, 0, 1, "d", [2, 0, 2, 2]],
+    ["R", 4, 0, 2, 2, "md"],
+    ["C", 5, 0, 1, "d", [4, 0, 1, 1]], ["C", 5, 0, 1, "l", [5, 0, 1, 1]],
+    ["C", 5, 2, 1, "l", [4, 1, 1, 1]], ["C", 6, 1, 1, "m", [5, 1, 1, 1]],
+    ["R", 6, 0, 2, 2, "d"], ["C", 8, 2, 2, "md", [6, 0, 2, 2]], ["C", 8, 2, 1, "l", [6, 0, 2, 2]],
+  ]),
+};
+
+/* ——— Bloques de app (211 × 95, tono sobre tono a la derecha) ——— */
+
+const T = (ops: Op[]): Comp => ({ w: 211, h: 95, ops });
+const TOP: Clip = [0, 0, 211, 47];
+
+export const TILES: Record<string, Comp> = {
+  vector: T([["C", 210, -60, 110, "dk"], ["C", 211, 95, 96, "lt"], ["C", 211, 95, 48, "dk"]]),
+  folio: T([
+    ["C", 164, 0, 48, "lt", [116, 0, 48, 48]], ["R", 164, 0, 47, 48, "lt"], ["R", 164, 48, 47, 47, "dk"],
+    ["C", 164, 48, 47, "lt", [164, 48, 47, 47]],
+  ]),
+  guion: T([["C", 211, 0, 95, "dk"], ["C", 187, 22, 23, "lt"], ["C", 162, 95, 46, "lt"]]),
+  mesa: T([
+    ["C", 163, 0, 47, "lt", [116, 0, 47, 47]], ["C", 163, 0, 48, "dk", [163, 0, 48, 48]],
+    ["C", 163, 95, 48, "dk", [115, 47, 48, 48]], ["C", 187, 71, 24, "lt"],
+  ]),
+  hojas: T([
+    ["R", 148, 0, 32, 32, "dk"], ["R", 180, 0, 31, 32, "lt"], ["C", 195.5, 16, 15.5, "dk"],
+    ["R", 148, 32, 32, 31, "lt"], ["R", 180, 32, 31, 31, "dk"],
+    ["R", 148, 63, 32, 32, "dk"], ["R", 180, 63, 31, 32, "lt"],
+  ]),
+  diapositivas: T([
+    ["P", "M212 0V95H117Z", "dk"], ["P", "M118 0H212L165 47Z", "lt"],
+    ["P", "M133 47A32 32 0 0 1 197 47Z", "lt"], ["P", "M133 47A32 32 0 0 0 197 47Z", "bg"],
+  ]),
+  foto: T([["C", 211, 47, 72, "lt", TOP], ["C", 211, 47, 49, "dk", TOP], ["C", 211, 47, 25, "lt", TOP]]),
+  extras: T([["C", 211, 95, 97, "dk"]]),
+};

@@ -88,7 +88,14 @@ async function flattenForExport(html: string, type: string): Promise<string> {
  * los documentos que cambian, con volcado al ocultar la página. Importar/exportar DOCX carga sus librerías solo cuando se usan.
  */
 /** Categoría de cada plantilla de serie, en la etiqueta de su tarjeta. */
-const FOLIO_TAGS: Record<string, string> = { propuesta: tt("Empresa"), carta: tt("Correspondencia"), acta: tt("Reuniones"), academico: tt("Académico"), combinar: tt("Combinación") };
+/** Texto de las tarjetas de plantilla: etiqueta, tipo de documento y contenido. */
+const FOLIO_CARDS: Record<string, { tag: string; kind: string; description: string }> = {
+  propuesta: { tag: tt("Propuesta"), kind: tt("Estructura ejecutiva"), description: tt("Objetivos, alcance y presupuesto.") },
+  carta: { tag: tt("Carta"), kind: tt("Correspondencia formal"), description: tt("Membrete, fecha y firma.") },
+  acta: { tag: tt("Acta"), kind: tt("Registro de reuniones"), description: tt("Asistentes, acuerdos y tareas.") },
+  academico: { tag: tt("Académico"), kind: tt("Documentación académica"), description: tt("Citas, ecuaciones y bibliografía.") },
+  combinar: { tag: tt("Combinar"), kind: tt("Correspondencia múltiple"), description: tt("Una carta por destinatario.") },
+};
 
 export default function FolioApp() {
   const [docs, setDocs] = useState<FolioDocument[]>([]);
@@ -527,7 +534,7 @@ export default function FolioApp() {
       {view === "library" ? (
         <Library
           app="folio" heading={tt("Mis documentos")} newLabel={tt("Nuevo documento")} items={items}
-          templates={allTemplates.map((t) => ({ id: t.id, name: t.name, description: t.description, tag: t.user ? tt("Mía") : FOLIO_TAGS[t.id] }))}
+          templates={allTemplates.map((t) => ({ id: t.id, name: t.name, description: FOLIO_CARDS[t.id]?.description ?? t.description, kind: FOLIO_CARDS[t.id]?.kind, tag: t.user ? tt("Mía") : FOLIO_CARDS[t.id]?.tag }))}
           accept=".docx,.odt,.md,.markdown,.txt,.html,.htm,.gremio,.atelier" onImport={(f) => void importFile(f)}
           onOpen={(id) => { setActiveId(id); setView("editor"); }} onCreate={create} onDuplicate={duplicate} onRename={(id, title) => update(id, { title })} onDelete={remove}
         />

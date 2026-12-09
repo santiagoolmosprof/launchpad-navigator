@@ -1,216 +1,163 @@
 /**
- * Miniaturas de plantilla de Gremio: pequeñas composiciones Bauhaus en la paleta de la app
- * (lienzo de 160 × 100). Comparten módulos, cuartos de círculo y semicírculos con los banners,
- * así que una plantilla de Lope y una de Pardo se leen como parte del mismo sistema.
+ * Miniaturas de plantilla de Gremio (56 × 56): pequeñas composiciones Bauhaus en la paleta de
+ * la app, copiadas de las bibliotecas de Lope, Pardo y Gaudí. Cada formato tiene su figura:
+ * el arco del teatro, las ondas del audio, el sobre de la carta, la retícula de iconos…
  */
-import { CREAM, PALETTES, type PaletteId, type Tones } from "./palette";
+import { useId } from "react";
+import { PALETTES, type PaletteId, type Tones } from "./palette";
 
-const W = "#FFFFFF";
-type Art = (t: Tones) => React.ReactNode;
+type Art = (t: Tones, id: string) => React.ReactNode;
+const PAPER = "#F6F1EA";
 
-/** Hoja blanca con renglones, base de varias miniaturas. */
-const page = (x: number, y: number, w: number, h: number, ink: string, lines = 4, rot = 0) => (
-  <g transform={rot ? `rotate(${rot} ${x + w / 2} ${y + h / 2})` : undefined}>
-    <rect x={x} y={y} width={w} height={h} rx="2" fill={W} />
-    {Array.from({ length: lines }, (_, i) => (
-      <rect key={i} x={x + w * 0.16} y={y + h * 0.3 + i * h * 0.13} width={w * (i % 2 ? 0.5 : 0.68)} height={Math.max(1.6, h * 0.04)} rx="1" fill={ink} opacity="0.35" />
-    ))}
-  </g>
-);
+/** Renglones blancos sobre una hoja de color. */
+const lines = (x: number, y: number, ws: number[], gap = 5, h = 2.2) =>
+  ws.map((w, i) => <rect key={i} x={x} y={y + i * gap} width={w} height={h} rx="0.6" fill="#fff" />);
 
 const ARTS: Partial<Record<PaletteId, Record<string, Art>>> = {
   guion: {
     film: (t) => <>
-      <rect width="160" height="100" fill={t.sel} />
-      <circle cx="52" cy="54" r="30" fill={t.main} />
-      <circle cx="52" cy="54" r="9" fill={t.sel} />
-      {[0, 72, 144, 216, 288].map((a) => <circle key={a} cx={52 + 19 * Math.cos((a * Math.PI) / 180)} cy={54 + 19 * Math.sin((a * Math.PI) / 180)} r="5" fill={t.dark} />)}
-      <rect x="92" y="42" width="48" height="36" fill={t.dark} />
-      <path d="M92 30h48v10H92z" fill={t.medium} />
-      {[0, 1, 2, 3].map((i) => <path key={i} d={`M${96 + i * 12} 30l8 10h-5l-8-10z`} fill={CREAM} />)}
-      <path d="M140 78V60a18 18 0 0 1-18 18z" fill={t.light} />
+      <circle cx="56" cy="56" r="54" fill={t.medium} />
+      <circle cx="56" cy="56" r="27" fill={t.main} />
     </>,
-    "tv-hour": (t) => <>
-      <rect width="160" height="100" fill={t.light} />
-      <rect x="34" y="18" width="92" height="58" rx="4" fill={t.dark} />
-      <rect x="40" y="24" width="80" height="46" fill={t.sel} />
-      <path d="M40 70V24a46 46 0 0 1 46 46z" fill={t.main} />
-      <circle cx="104" cy="40" r="8" fill={t.medium} />
-      <path d="M72 76h16l6 10H66z" fill={t.dark} />
+    "tv-hour": (t, id) => <>
+      <rect y="28" width="56" height="9" fill={t.medium} />
+      <circle cx="28" cy="0" r="27" fill={t.main} clipPath={`url(#${id}h)`} />
+      <circle cx="28" cy="59" r="29" fill={t.main} />
+      <defs><clipPath id={`${id}h`}><rect width="56" height="28" /></clipPath></defs>
     </>,
-    multicam: (t) => <>
-      <rect width="160" height="100" fill={t.sel} />
-      <rect y="68" width="160" height="32" fill={t.light} />
-      {[[38, t.dark], [80, t.main], [122, t.medium]].map(([x, c]) => <g key={x as number}>
-        <rect x={(x as number) - 16} y="44" width="32" height="22" rx="3" fill={c as string} />
-        <circle cx={(x as number) - 6} cy="36" r="8" fill={c as string} />
-        <circle cx={(x as number) + 8} cy="36" r="8" fill={c as string} />
-        <path d={`M${(x as number) - 4} 66h8l5 16h-18z`} fill={t.dark} opacity="0.55" />
-      </g>)}
+    multicam: (t, id) => <>
+      <rect x="28" y="28" width="28" height="28" fill={t.medium} />
+      <circle cx="0" cy="0" r="28" fill={t.main} />
+      <circle cx="56" cy="0" r="28" fill={t.main} />
+      <circle cx="28" cy="56" r="28" fill={t.main} clipPath={`url(#${id}b)`} />
+      <rect x="27.6" width="0.8" height="56" fill={t.sel} opacity="0.35" />
+      <defs><clipPath id={`${id}b`}><rect y="28" width="56" height="28" /></clipPath></defs>
     </>,
     theatre: (t) => <>
-      <rect width="160" height="100" fill={t.dark} />
-      <path d="M30 100a50 30 0 0 1 100 0z" fill={t.medium} />
-      <circle cx="80" cy="56" r="10" fill={CREAM} />
-      <path d="M0 0h52a52 100 0 0 1-52 100z" fill={t.main} />
-      <path d="M160 0h-52a52 100 0 0 0 52 100z" fill={t.main} />
-      <rect width="160" height="10" fill={t.light} />
+      <path d="M2 56V28a26 26 0 0 1 52 0v28z" fill={t.main} />
+      <path d="M12 56V28a16 16 0 0 1 32 0v28z" fill={t.medium} />
     </>,
     audio: (t) => <>
-      <rect width="160" height="100" fill={t.sel} />
-      <path d="M20 100V8a92 92 0 0 1 92 92z" fill={t.light} />
-      <path d="M20 100V30a70 70 0 0 1 70 70z" fill={t.medium} />
-      <path d="M20 100V52a48 48 0 0 1 48 48z" fill={t.main} />
-      <path d="M20 100V74a26 26 0 0 1 26 26z" fill={t.dark} />
-      {[0, 1, 2, 3, 4].map((i) => <rect key={i} x={118 + i * 7} y={50 - [10, 22, 30, 18, 8][i]} width="4" height={[10, 22, 30, 18, 8][i] * 2} rx="2" fill={t.dark} />)}
+      {[[9, 20], [18.5, 36], [28, 46], [37.5, 34], [47, 20]].map(([x, h]) => <rect key={x} x={x - 2.5} y={28 - h / 2} width="5" height={h} rx="2.5" fill={t.main} />)}
     </>,
     comic: (t) => <>
-      <rect width="160" height="100" fill={CREAM} />
-      <rect x="14" y="12" width="62" height="36" fill={t.main} />
-      <rect x="84" y="12" width="62" height="36" fill={t.light} />
-      <rect x="14" y="54" width="132" height="34" fill={t.sel} />
-      <path d="M14 88V54a34 34 0 0 1 34 34z" fill={t.dark} />
-      <ellipse cx="114" cy="30" rx="18" ry="10" fill={W} />
-      <path d="M104 37l-6 8 12-5z" fill={W} />
-      <circle cx="110" cy="71" r="10" fill={t.medium} />
+      <rect width="26" height="27" fill={t.main} />
+      <rect x="29" width="27" height="27" fill={t.medium} />
+      <circle cx="42.5" cy="13" r="7.5" fill={t.sel} />
+      <rect y="30" width="56" height="26" fill={t.main} />
     </>,
     sample: (t) => <>
-      <rect width="160" height="100" fill={t.light} />
-      <path d="M86 26 160 6v40z" fill={CREAM} opacity="0.85" />
-      <path d="M72 32h14l6 52H66z" fill={t.dark} />
-      <rect x="70" y="20" width="18" height="12" fill={t.main} />
-      <circle cx="79" cy="26" r="4" fill={CREAM} />
-      <path d="M0 100V80a80 26 0 0 1 160 0v20z" fill={t.main} />
-      <path d="M0 100V90a40 14 0 0 1 80 0v10z" fill={t.dark} />
+      <circle cx="28" cy="28" r="26" fill={t.medium} />
+      <circle cx="28" cy="28" r="17" fill={t.main} />
+      <circle cx="28" cy="28" r="8.5" fill={t.sel} />
     </>,
   },
   folio: {
     propuesta: (t) => <>
-      <rect width="160" height="100" fill={t.sel} />
-      <g transform="rotate(-3 80 50)">
-        <rect x="50" y="10" width="60" height="82" rx="2" fill={W} />
-        <rect x="50" y="10" width="60" height="34" fill={t.main} />
-        <path d="M110 44V10a34 34 0 0 0-34 34z" fill={t.dark} />
-        <circle cx="64" cy="27" r="7" fill={t.light} />
-        <rect x="58" y="52" width="38" height="4" rx="1" fill={t.dark} />
-        {[0, 1, 2].map((i) => <rect key={i} x="58" y={62 + i * 7} width={i === 2 ? 26 : 44} height="2" rx="1" fill={t.dark} opacity="0.3" />)}
-      </g>
+      <rect width="28" height="56" fill={t.main} />
+      {lines(6, 12, [15, 10], 7, 3)}
+      <path d="M28 0h28v28A28 28 0 0 1 28 0z" fill={t.light} />
+      <path d="M28 56A28 28 0 0 1 56 28v28z" fill={t.medium} />
     </>,
     carta: (t) => <>
-      <rect width="160" height="100" fill={t.light} />
-      {page(58, 8, 46, 58, t.dark, 4, 6)}
-      <rect x="34" y="42" width="92" height="48" rx="2" fill={CREAM} />
-      <path d="M34 42h92L80 72z" fill={t.dark} />
-      <circle cx="80" cy="70" r="6" fill={t.main} />
+      <rect x="8" y="8" width="40" height="40" fill={t.light} />
+      <path d="M8 8h40L28 28z" fill={t.dark} />
+      <path d="M8 48h40L28 28z" fill={t.main} />
     </>,
     acta: (t) => <>
-      <rect width="160" height="100" fill={t.sel} />
-      <rect x="46" y="8" width="68" height="86" rx="2" fill={W} />
-      <rect x="46" y="8" width="68" height="14" fill={t.main} />
-      {[0, 1, 2, 3, 4].map((i) => <g key={i}>
-        <circle cx="58" cy={34 + i * 12} r="3.5" fill={i < 3 ? t.main : "none"} stroke={t.main} strokeWidth="1.5" />
-        <rect x="66" y={33 + i * 12} width={[38, 30, 36, 24, 32][i]} height="2.4" rx="1" fill={t.dark} opacity="0.35" />
+      {[12, 28, 44].map((y) => <g key={y}>
+        <circle cx="11" cy={y} r="5" fill={t.main} />
+        <rect x="21" y={y - 3.5} width="27" height="3.2" fill={t.medium} />
+        <rect x="21" y={y + 1.6} width="18" height="2.4" fill={t.light} />
       </g>)}
-      <path d="M114 94V72a22 22 0 0 0-22 22z" fill={t.light} />
     </>,
-    academico: (t) => <>
-      <rect width="160" height="100" fill={t.medium} />
-      <path d="M80 22c-14-6-30-6-44-2v62c14-4 30-4 44 2z" fill={W} />
-      <path d="M80 22c14-6 30-6 44-2v62c-14-4-30-4-44 2z" fill={CREAM} />
-      <rect x="78" y="20" width="4" height="66" fill={t.dark} />
-      {[0, 1, 2, 3].map((i) => <rect key={i} x="44" y={34 + i * 9} width={i === 3 ? 18 : 28} height="2" rx="1" fill={t.dark} opacity="0.35" />)}
-      <circle cx="102" cy="44" r="12" fill={t.main} />
-      <path d="M90 74h24V62a12 12 0 0 0-24 12z" fill={t.dark} opacity="0.75" />
+    academico: (t, id) => <>
+      <rect x="6" y="8" width="22" height="40" fill={t.main} />
+      {lines(10, 17, [9, 9, 7], 5.5)}
+      <rect x="28" y="8" width="22" height="40" fill={t.light} />
+      <circle cx="50" cy="8" r="21" fill={t.dark} clipPath={`url(#${id}p)`} />
+      {lines(33, 37, [10, 7], 5)}
+      <defs><clipPath id={`${id}p`}><rect x="28" y="8" width="22" height="40" /></clipPath></defs>
     </>,
     combinar: (t) => <>
-      <rect width="160" height="100" fill={t.sel} />
-      <rect x="40" y="22" width="50" height="66" rx="2" fill={t.light} />
-      <rect x="55" y="16" width="50" height="66" rx="2" fill={t.medium} />
-      {page(70, 10, 50, 66, t.dark, 3)}
-      <path d="M70 10h26a26 26 0 0 1-26 26z" fill={t.main} />
+      <rect x="7" y="7" width="26" height="36" fill={t.light} />
+      <rect x="15" y="12" width="26" height="36" fill={t.medium} />
+      <rect x="23" y="17" width="26" height="37" fill={t.main} />
+      {lines(29, 26, [14, 14, 10], 6)}
     </>,
   },
   vector: {
     illustration: (t) => <>
-      <rect width="160" height="100" fill={t.sel} />
-      <circle cx="58" cy="52" r="32" fill={t.main} />
-      <path d="M90 84V52a32 32 0 0 1 32 32z" fill={t.dark} />
-      <path d="M22 76C48 20 104 96 138 30" fill="none" stroke={t.dark} strokeWidth="2.5" />
-      <path d="M138 30 150 14M138 30l-18 6" stroke={t.dark} strokeWidth="1" />
-      {[[22, 76], [138, 30]].map(([x, y]) => <rect key={x} x={x - 3.5} y={y - 3.5} width="7" height="7" fill={W} stroke={t.dark} strokeWidth="1.5" />)}
-      <circle cx="150" cy="14" r="3" fill={t.dark} /><circle cx="120" cy="36" r="3" fill={t.dark} />
+      <circle cx="56" cy="56" r="54" fill={t.medium} />
+      <circle cx="40" cy="22" r="14" fill={t.main} />
+      <path d="M8 45h40L28 10z" fill={t.dark} />
     </>,
     poster: (t) => <>
-      <rect width="160" height="100" fill={t.light} />
-      <rect x="52" y="8" width="56" height="84" fill={CREAM} />
-      <circle cx="80" cy="38" r="20" fill={t.main} />
-      <path d="M52 92V70a22 22 0 0 1 22 22z" fill={t.dark} />
-      <rect x="60" y="66" width="40" height="5" fill={t.dark} />
-      <rect x="60" y="75" width="26" height="2.4" fill={t.dark} opacity="0.4" />
-      <path d="M108 8v24a24 24 0 0 1-24-24z" fill={t.medium} />
+      <rect x="10" y="4" width="36" height="52" fill={PAPER} />
+      <circle cx="28" cy="21" r="13" fill={t.main} />
+      <rect x="15" y="40" width="26" height="4" fill={t.dark} />
+      <rect x="17" y="47" width="16" height="2.5" fill={t.medium} />
     </>,
-    identity: (t) => <>
-      <rect width="160" height="100" fill={t.sel} />
-      <rect x="18" y="20" width="56" height="56" fill={t.main} />
-      <path d="M18 76V20a56 56 0 0 1 56 56z" fill={t.dark} />
-      <circle cx="58" cy="36" r="10" fill={CREAM} />
-      <g transform="rotate(-8 116 56)">
-        <rect x="88" y="38" width="58" height="36" rx="2" fill={W} />
-        <circle cx="100" cy="50" r="5" fill={t.main} />
-        <rect x="96" y="62" width="30" height="3" rx="1" fill={t.dark} />
-      </g>
+    identity: (t, id) => <>
+      <circle cx="28" cy="0" r="28" fill={t.main} clipPath={`url(#${id}l)`} />
+      <circle cx="28" cy="0" r="28" fill={t.dark} clipPath={`url(#${id}r)`} />
+      <circle cx="28" cy="56" r="28" fill={t.medium} clipPath={`url(#${id}q)`} />
+      <circle cx="42" cy="42" r="14" fill={t.main} />
+      <defs>
+        <clipPath id={`${id}l`}><rect width="28" height="28" /></clipPath>
+        <clipPath id={`${id}r`}><rect x="28" width="28" height="28" /></clipPath>
+        <clipPath id={`${id}q`}><rect y="28" width="28" height="28" /></clipPath>
+      </defs>
     </>,
     icons: (t) => <>
-      <rect width="160" height="100" fill={CREAM} />
-      {[[0, 0, t.main, "c"], [1, 0, t.dark, "q"], [2, 0, t.medium, "h"], [0, 1, t.light, "q"], [1, 1, t.main, "h"], [2, 1, t.dark, "c"]].map(([cx, cy, c, k]) => {
-        const x = 30 + (cx as number) * 40, y = 14 + (cy as number) * 40, s = 30;
-        return <g key={`${cx}${cy}`}>
-          <rect x={x} y={y} width={s} height={s} rx="6" fill={t.sel} />
-          {k === "c" && <circle cx={x + s / 2} cy={y + s / 2} r="9" fill={c as string} />}
-          {k === "q" && <path d={`M${x + 7} ${y + 23}V${y + 7}a16 16 0 0 1 16 16z`} fill={c as string} />}
-          {k === "h" && <path d={`M${x + 6} ${y + 12}h18a9 9 0 0 1-18 0z`} fill={c as string} />}
-        </g>;
-      })}
+      {[11, 28, 45].map((y) => <g key={y}>
+        <circle cx="11" cy={y} r="6.5" fill={t.main} />
+        <rect x="21.5" y={y - 6.5} width="13" height="13" fill={t.dark} />
+        <path d={`M38 ${y - 6.5}a12 12 0 0 1 12 12v1H38z`} fill={t.medium} />
+      </g>)}
     </>,
     social: (t) => <>
-      <rect width="160" height="100" fill={t.medium} />
-      <g transform="rotate(-6 56 52)"><rect x="28" y="24" width="56" height="56" rx="3" fill={CREAM} /><circle cx="56" cy="52" r="16" fill={t.main} /></g>
-      <g transform="rotate(5 106 48)"><rect x="80" y="18" width="56" height="56" rx="3" fill={W} /><path d="M80 74V50a24 24 0 0 1 24 24z" fill={t.dark} /><rect x="112" y="26" width="16" height="16" fill={t.light} /></g>
+      <rect x="6" y="6" width="26" height="26" fill={t.main} />
+      <circle cx="19" cy="19" r="9" fill={t.light} />
+      <rect x="6" y="35" width="26" height="15" fill={t.medium} />
+      <rect x="35" y="6" width="15" height="44" fill={t.dark} />
     </>,
     ui: (t) => <>
-      <rect width="160" height="100" fill={t.sel} />
-      <rect x="20" y="14" width="120" height="76" rx="4" fill={W} />
-      <rect x="20" y="14" width="120" height="12" rx="4" fill={t.dark} />
-      {[0, 1, 2].map((i) => <circle key={i} cx={28 + i * 7} cy="20" r="2" fill={CREAM} />)}
-      <rect x="28" y="34" width="40" height="48" rx="2" fill={t.main} />
-      <path d="M28 82V58a24 24 0 0 1 24 24z" fill={t.dark} opacity="0.6" />
-      <rect x="76" y="34" width="56" height="6" rx="2" fill={t.dark} opacity="0.7" />
-      <rect x="76" y="46" width="44" height="3" rx="1" fill={t.dark} opacity="0.3" />
-      <rect x="76" y="70" width="28" height="10" rx="5" fill={t.medium} />
+      <rect x="5" y="10" width="46" height="30" rx="2" fill={t.dark} />
+      <rect x="8" y="13" width="40" height="24" fill={PAPER} />
+      <rect x="10" y="15" width="13" height="20" fill={t.medium} />
+      <rect x="25" y="15" width="21" height="9" fill={t.main} />
+      <rect x="25" y="26" width="21" height="9" fill={t.light} />
+      <rect x="25" y="40" width="6" height="5" fill={t.dark} />
+      <rect x="19" y="44" width="18" height="2.5" fill={t.dark} />
     </>,
-    sample: (t) => <>
-      <rect width="160" height="100" fill={t.main} />
-      <circle cx="80" cy="50" r="34" fill={t.light} />
-      <path d="M46 50a34 34 0 0 1 68 0z" fill={t.dark} />
-      <path d="M0 100V68a32 32 0 0 1 32 32z" fill={CREAM} />
-      <path d="M160 0v32a32 32 0 0 1-32-32z" fill={t.sel} />
-      <rect x="118" y="70" width="22" height="22" fill={t.dark} />
+    sample: (t, id) => <>
+      <rect x="9" y="4" width="38" height="52" fill={PAPER} />
+      <circle cx="28" cy="24" r="13" fill={t.main} clipPath={`url(#${id}s)`} />
+      {[[26.5, 2.2], [30, 2], [33.4, 1.8]].map(([y, h]) => <rect key={y} x="15" y={y} width="26" height={h} fill={t.main} clipPath={`url(#${id}c)`} />)}
+      <text x="28" y="49" textAnchor="middle" fontSize="7" fontFamily="Inter, sans-serif" fontWeight="500" fill={t.dark}>Vector</text>
+      <defs>
+        <clipPath id={`${id}s`}><rect width="56" height="25" /></clipPath>
+        <clipPath id={`${id}c`}><circle cx="28" cy="24" r="13" /></clipPath>
+      </defs>
     </>,
   },
 };
 
 const fallback: Art = (t) => <>
-  <rect width="160" height="100" fill={t.sel} />
-  {page(56, 10, 48, 80, t.dark, 5)}
-  <path d="M104 90V66a24 24 0 0 0-24 24z" fill={t.main} />
+  <rect x="12" y="6" width="32" height="44" fill="#fff" />
+  {[16, 22, 28, 34].map((y, i) => <rect key={y} x="17" y={y} width={i % 2 ? 14 : 22} height="2.2" fill={t.light} />)}
+  <path d="M44 50V36a14 14 0 0 0-14 14z" fill={t.main} />
 </>;
 
 export function TemplateArt({ app, id, className }: { app: PaletteId; id: string; className?: string }) {
+  const uid = useId().replace(/:/g, "");
   const tones = PALETTES[app];
   const art = ARTS[app]?.[id] ?? fallback;
   return (
-    <svg aria-hidden="true" viewBox="0 0 160 100" preserveAspectRatio="xMidYMid slice" className={className}>
-      {art(tones)}
+    <svg aria-hidden="true" viewBox="0 0 56 56" className={className}>
+      <rect width="56" height="56" fill={tones.sel} />
+      {art(tones, uid)}
     </svg>
   );
 }

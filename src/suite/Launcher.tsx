@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUpRight, FolderOpen, Plus, Search, Trash2 } from "lucide-react";
+import { ArrowUpRight, Plus, Search, Trash2 } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { getApp, SUITE_APPS, tonesOf, type SuiteApp } from "./apps";
 import { AppGlyph, Wordmark } from "./brand/AppGlyph";
 import { CardMenu } from "./brand/CardMenu";
-import { BAND, Pattern, TILE } from "./brand/Pattern";
-import { GREMIO_ORANGE, INK, PALETTES } from "./brand/palette";
+import { BauhausArt, HOME_BANNER, TILES } from "./brand/Pattern";
+import { GREMIO_ORANGE } from "./brand/palette";
 import { ATELIER_ACCEPT, readAtelierFile, type AtelierKind } from "./storage/atelier";
 import { listEntries, onRegistryChange, openPath, putInbox, removeEntry, type SuiteEntry } from "./storage/registry";
 import { useAppTheme } from "./useAppTheme";
@@ -20,37 +20,26 @@ const toneVars = (app: SuiteApp) => {
   return { "--tone-dark": t.dark, "--tone-main": t.main, "--tone-medium": t.medium, "--tone-light": t.light, "--tone-sel": t.sel } as React.CSSProperties;
 };
 
-/** Bloque de color de una app: patrón al 25 %, icono, nombre y tipo de programa. */
-function AppTile({ app }: { app: SuiteApp }) {
+/** Bloque de color de una app: patrón tono sobre tono a la derecha, icono, nombre y tipo. */
+function AppTile({ app }: { app?: SuiteApp }) {
+  const { resolved } = useTheme();
+  const color = app ? tonesOf(app.id).main : resolved === "dark" ? "#3A3530" : "#E6E0D5";
   const inner = (
     <>
-      <Pattern cells={TILE} cols={3} rows={2} ghost={{ color: "#fff", opacity: 0.25 }} align="right" className="gr-tile-art" />
-      <span className="gr-tile-icon" aria-hidden><AppGlyph app={app.id} size={26} color="#fff" /></span>
-      <span className="gr-tile-text">
-        <strong>{app.name}</strong>
-        <span>{app.kind}</span>
-      </span>
-      {app.path ? <ArrowUpRight className="gr-tile-go" size={18} aria-hidden /> : <span className="gr-chip">{tt("Pronto")}</span>}
-    </>
-  );
-  return app.path ? (
-    <Link to={app.path} className="gr-tile" style={toneVars(app)} aria-label={tt("Abrir {0}, {1}", app.name, app.kind)} title={app.description}>{inner}</Link>
-  ) : (
-    <div className="gr-tile is-soon" style={toneVars(app)} aria-disabled="true" title={app.description}>{inner}</div>
-  );
-}
-
-/** Tarjeta de «Próximamente»: marfil con el color de la app solo en el icono. */
-function SoonTile({ app }: { app?: SuiteApp }) {
-  const color = app ? app.color : INK;
-  return (
-    <div className="gr-soon" aria-disabled="true" title={app?.description}>
-      <span className="gr-soon-icon" style={{ background: color }} aria-hidden>{app ? <AppGlyph app={app.id} size={20} color="#fff" /> : <Plus size={20} color="#fff" />}</span>
+      <BauhausArt comp={TILES[app?.id ?? "extras"] ?? TILES.vector} base={color} className="gr-tile-art" />
+      <span className="gr-tile-icon" aria-hidden>{app ? <AppGlyph app={app.id} size={30} color="#fff" /> : <Plus size={30} strokeWidth={2.2} />}</span>
       <span className="gr-tile-text">
         <strong>{app ? app.name : tt("Extras")}</strong>
-        <span>{app ? app.kind : tt("Complementos y plantillas")}</span>
+        <span>{app ? app.kind : tt("Próximas aplicaciones")}</span>
       </span>
-    </div>
+      {app?.path && <ArrowUpRight className="gr-tile-go" size={18} aria-hidden />}
+    </>
+  );
+  const style = app ? toneVars(app) : undefined;
+  return app?.path ? (
+    <Link to={app.path} className="gr-tile" style={style} aria-label={tt("Abrir {0}, {1}", app.name, app.kind)} title={app.description}>{inner}</Link>
+  ) : (
+    <div className={`gr-tile is-soon${app ? "" : " is-extras"}`} style={style} aria-disabled="true" title={app?.description ?? tt("Próximas aplicaciones")}>{inner}</div>
   );
 }
 
@@ -121,8 +110,8 @@ function RecentFiles() {
             {kinds.map((k) => <option key={k} value={k}>{getApp(k).name}</option>)}
           </select>
           <input ref={fileRef} type="file" accept={ATELIER_ACCEPT} hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void openFile(f); e.target.value = ""; }} />
-          <button type="button" className="gr-btn-dark" onClick={() => fileRef.current?.click()}>
-            <FolderOpen size={15} aria-hidden /> {tt("Abrir archivo .gremio")}
+          <button type="button" className="gr-btn-pill" onClick={() => fileRef.current?.click()}>
+            <Plus size={13} aria-hidden /> {tt("Abrir archivo .gremio")}
           </button>
         </div>
       </div>
@@ -146,8 +135,7 @@ function RecentFiles() {
                   </span>
                 </Link>
                 <div className="gr-file-band">
-                  <Pattern cells={BAND} cols={6} rows={1} ghost={{ color: "#fff", opacity: 0.2 }} align="right" className="gr-band-art" />
-                  <span className="gr-band-icon" aria-hidden><AppGlyph app={app.id} size={16} color="#fff" /></span>
+                  <span className="gr-band-icon" aria-hidden><AppGlyph app={app.id} size={20} color="#fff" /></span>
                   <span className="gr-file-text">
                     <strong>{title}</strong>
                     <span>{app.name} · {e.meta ? `${e.meta} · ` : ""}{when(e.updatedAt)}</span>
@@ -210,26 +198,14 @@ export default function Launcher() {
 
   return (
     <div className="gr-home">
+      <section className="gr-hero" aria-label="Gremio">
+        <div className="gr-hero-brand" style={{ background: GREMIO_ORANGE }}>
+          <h1 className="gr-hero-word"><Wordmark text="gremio" /></h1>
+        </div>
+        <BauhausArt comp={HOME_BANNER} align="left" className="gr-hero-art" />
+      </section>
+
       <div className="gr-home-inner">
-        <header className="gr-topbar">
-          <span className="gr-topbar-name">{tt("Suite creativa")}</span>
-          <div className="flex items-center gap-2">
-            <InstallButton />
-            <LanguageSwitch />
-            <ThemeSwitch />
-          </div>
-        </header>
-
-        <section className="gr-hero" aria-label="Gremio">
-          <div className="gr-hero-brand" style={{ background: GREMIO_ORANGE }}>
-            <h1 className="gr-hero-word"><Wordmark text="gremio" /></h1>
-            <p className="gr-hero-sub">{tt("Un taller de apps para dibujar, escribir y producir.")}</p>
-          </div>
-          <div className="gr-hero-art" style={{ background: PALETTES.folio.sel }}>
-            <Pattern multicolor repeat={2} className="gr-hero-pattern" />
-          </div>
-        </section>
-
         <main>
           <RecentFiles />
 
@@ -240,18 +216,23 @@ export default function Launcher() {
             </ul>
           </section>
 
-          <section aria-labelledby="soon-title" className="gr-section">
-            <div className="gr-section-head"><h2 id="soon-title" className="gr-h2 is-quiet">{tt("Próximamente")}</h2></div>
+          <section aria-labelledby="soon-title" className="gr-section is-tight">
+            <div className="gr-section-head"><h2 id="soon-title" className="gr-h3">{tt("Próximamente")}</h2></div>
             <ul className="gr-tile-grid">
-              {soon.map((a) => <li key={a.id}><SoonTile app={a} /></li>)}
-              <li><SoonTile /></li>
+              {soon.map((a) => <li key={a.id}><AppTile app={a} /></li>)}
+              <li><AppTile /></li>
             </ul>
           </section>
         </main>
 
         <footer className="gr-footer">
           <Wordmark text="gremio" className="gr-footer-word" />
-          <span>{tt("Tus archivos se guardan en este dispositivo y funcionan sin conexión.")}</span>
+          <span className="gr-footer-note">{tt("Tus archivos se guardan en este dispositivo y funcionan sin conexión.")}</span>
+          <div className="gr-footer-tools">
+            <InstallButton />
+            <LanguageSwitch />
+            <ThemeSwitch />
+          </div>
         </footer>
       </div>
     </div>

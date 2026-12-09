@@ -37,13 +37,13 @@ const SUBVIEWS: Record<Mode, { id: string; label: string }[]> = {
   produce: [{ id: "breakdown", label: tt("Desglose") }, { id: "shots", label: tt("Planos") }, { id: "storyboard", label: tt("Storyboard") }, { id: "schedule", label: tt("Plan de rodaje") }, { id: "dood", label: tt("DOOD") }, { id: "reports", label: tt("Informes") }],
 };
 const TEMPLATES = [
-  { id: "film", name: tt("Largometraje o corto"), description: tt("Formato cinematográfico estándar con encabezados, acción y diálogo."), tag: tt("Cine") },
-  { id: "tv-hour", name: tt("Serie de una hora"), description: tt("Drama de televisión con teaser y cuatro actos."), tag: tt("TV") },
-  { id: "multicam", name: tt("Comedia multicámara"), description: tt("Sitcom en dos actos: diálogo a doble espacio y acción en mayúsculas."), tag: tt("TV") },
-  { id: "theatre", name: tt("Obra de teatro"), description: tt("Actos y escenas con acotaciones y diálogo."), tag: tt("Teatro") },
-  { id: "audio", name: tt("Audio o pódcast"), description: tt("Elementos de sonido y música para ficción sonora."), tag: tt("Audio") },
-  { id: "comic", name: tt("Cómic o novela gráfica"), description: tt("Páginas y viñetas numeradas solas, globos, cartelas y onomatopeyas."), tag: tt("Cómic") },
-  { id: "sample", name: tt("Ejemplo: La última luz"), description: tt("Un guion completo con tarjetas, planos y plan de rodaje para explorar."), tag: tt("Ejemplo") },
+  { id: "film", name: tt("Largometraje o corto"), kind: tt("Formato cinematográfico"), description: tt("Encabezados, acción y diálogo."), tag: tt("Cine") },
+  { id: "tv-hour", name: tt("Serie de una hora"), kind: tt("Drama de televisión"), description: tt("Teaser y cuatro actos."), tag: tt("TV") },
+  { id: "multicam", name: tt("Comedia multicámara"), kind: tt("Sitcom en dos actos"), description: tt("Diálogo a doble espacio."), tag: tt("TV") },
+  { id: "theatre", name: tt("Obra de teatro"), kind: tt("Escritura dramática"), description: tt("Actos, escenas y acotaciones."), tag: tt("Teatro") },
+  { id: "audio", name: tt("Audio o pódcast"), kind: tt("Ficción sonora"), description: tt("Sonido, música y narración."), tag: tt("Audio") },
+  { id: "comic", name: tt("Cómic o novela gráfica"), kind: tt("Narrativa secuencial"), description: tt("Páginas, viñetas y globos."), tag: tt("Cómic") },
+  { id: "sample", name: tt("La última luz"), kind: tt("Proyecto de ejemplo"), description: tt("Explora todas las herramientas."), tag: tt("Ejemplo") },
 ];
 
 const loadUI = (): { mode: Mode; sub: Record<Mode, string>; write: WriteUI } => {
