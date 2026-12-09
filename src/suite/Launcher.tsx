@@ -3,7 +3,7 @@ import { ArrowUpRight, Plus, Search, Trash2 } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { getApp, SUITE_APPS, tonesOf, type SuiteApp } from "./apps";
 import { AppGlyph, Wordmark } from "./brand/AppGlyph";
-import { LiveBanner } from "./brand/LiveBanner";
+import { LiveBanner, LiveBrand } from "./brand/LiveBanner";
 import { CardMenu } from "./brand/CardMenu";
 import { BauhausArt, HOME_BANNER, HOME_BRAND, TILES } from "./brand/Pattern";
 import { GREMIO_ORANGE } from "./brand/palette";
@@ -99,7 +99,7 @@ function RecentFiles() {
 
   return (
     <section aria-labelledby="recent-title" className="gr-section">
-      <div className="gr-section-head gr-enter" style={{ "--i": 0 } as React.CSSProperties}>
+      <div className="gr-section-head gr-enter" style={{ "--i": 5 } as React.CSSProperties}>
         <h2 id="recent-title" className="gr-h2">{tt("Recientes")} {entries.length > 0 && <span className="gr-count">{entries.length}</span>}</h2>
         <div className="gr-controls">
           <label className="gr-search">
@@ -127,9 +127,9 @@ function RecentFiles() {
             const app = getApp(e.kind);
             const title = e.title || tt("Sin título");
             return (
-              <li key={`${e.kind}:${e.id}`} className="gr-file gr-enter" style={{ ...toneVars(app), "--i": 1 + Math.min(n, 5) } as React.CSSProperties}>
+              <li key={`${e.kind}:${e.id}`} className="gr-file gr-enter" style={{ ...toneVars(app), "--i": 6 + Math.min(n, 4) } as React.CSSProperties}>
                 <Link to={openPath(e.kind, e.id)} className="gr-file-open" aria-label={tt("Abrir {0} en {1}", title, app.name)}>
-                  <span className="gr-file-preview" aria-hidden>
+                  <span className="gr-file-preview" data-kind={e.kind} aria-hidden>
                     {e.thumb
                       ? <img src={e.thumb} alt="" />
                       : <span className={`gr-page${e.kind === "guion" ? " is-script" : ""}`}><strong>{e.title}</strong><span>{e.preview?.slice(0, 220)}</span></span>}
@@ -225,7 +225,9 @@ export default function Launcher() {
       <section className="gr-hero" aria-label="Gremio">
         <div className="gr-hero-in">
           <div className="gr-hero-brand" style={{ background: GREMIO_ORANGE }}>
-            <BauhausArt comp={HOME_BRAND} className="gr-hero-brand-art" enter={entering ? [0, 0.4] : undefined} />
+            {entering
+              ? <BauhausArt comp={HOME_BRAND} className="gr-hero-brand-art" enter={[0, 0.4]} />
+              : <LiveBrand className="gr-hero-brand-art" />}
             <HeroWord />
           </div>
           {entering
@@ -236,20 +238,21 @@ export default function Launcher() {
 
       <div className="gr-home-inner">
         <main>
-          <RecentFiles />
-
           <section aria-labelledby="apps-title" className="gr-section">
-            <div className="gr-section-head gr-enter" style={{ "--i": 4 } as React.CSSProperties}><h2 id="apps-title" className="gr-h2">{tt("Aplicaciones")}</h2></div>
+            <div className="gr-section-head gr-enter" style={{ "--i": 0 } as React.CSSProperties}><h2 id="apps-title" className="gr-h2">{tt("Aplicaciones")}</h2></div>
             <ul className="gr-tile-grid">
-              {ready.map((a, n) => <li key={a.id} className="gr-enter" style={{ "--i": 5 + n } as React.CSSProperties}><AppTile app={a} /></li>)}
+              {ready.map((a, n) => <li key={a.id} className="gr-enter" style={{ "--i": 1 + n } as React.CSSProperties}><AppTile app={a} /></li>)}
             </ul>
           </section>
 
-          <section aria-labelledby="soon-title" className="gr-section is-tight">
-            <div className="gr-section-head gr-enter" style={{ "--i": 9 } as React.CSSProperties}><h2 id="soon-title" className="gr-h3">{tt("Próximamente")}</h2></div>
+          <RecentFiles />
+
+
+          <section aria-labelledby="soon-title" className="gr-section">
+            <div className="gr-section-head gr-enter" style={{ "--i": 10 } as React.CSSProperties}><h2 id="soon-title" className="gr-h3">{tt("Próximamente")}</h2></div>
             <ul className="gr-tile-grid">
-              {soon.map((a, n) => <li key={a.id} className="gr-enter" style={{ "--i": 10 + n } as React.CSSProperties}><AppTile app={a} /></li>)}
-              <li className="gr-enter" style={{ "--i": 10 + soon.length } as React.CSSProperties}><AppTile /></li>
+              {soon.map((a, n) => <li key={a.id} className="gr-enter" style={{ "--i": 11 + n } as React.CSSProperties}><AppTile app={a} /></li>)}
+              <li className="gr-enter" style={{ "--i": 11 + soon.length } as React.CSSProperties}><AppTile /></li>
             </ul>
           </section>
         </main>

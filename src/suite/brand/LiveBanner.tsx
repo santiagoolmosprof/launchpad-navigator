@@ -3,7 +3,7 @@ import { PALETTES, mix } from "./palette";
 import { paint } from "./Pattern";
 
 /**
- * Banner de la portada en reposo: de vez en cuando los bloques cambian de tamaño y de
+ * Banners de la portada en reposo: de vez en cuando los bloques cambian de tamaño y de
  * distribución (el rojo se expande y el verde se estrecha, el rosa crece a costa del morado…)
  * y al final vuelven a la composición original. En la composición original se ve igual que
  * `BauhausArt` con `HOME_BANNER`.
@@ -26,7 +26,7 @@ const A = L(
   R("uBg", 6, 0, 2, 2, "foto:l"), C("uQ", 8, 2, 2, "foto:m", [6, 0, 2, 2]), C("uD", 7, 2, 1, "foto:d", [6, 1, 2, 1]),
 );
 const over = (...a: [string, Shape][]): Layout => ({ ...A, ...L(...a) });
-const LAYOUTS: Layout[] = [
+const GRID_LAYOUTS: Layout[] = [
   // El rojo se expande; el verde se estrecha a un módulo y cambia de dibujo
   over(
     R("rBg", 2, 0, 2, 2, "c"), C("rA", 2, 0, 2, "guion:m", [2, 0, 2, 2]), C("rB", 4, 2, 1, "guion:d", [3, 1, 1, 1]),
@@ -46,6 +46,18 @@ const LAYOUTS: Layout[] = [
     R("rBg", 1, 0, 2, 2, "c"), C("rA", 1, 0, 2, "guion:m", [1, 0, 2, 2]), C("rB", 3, 2, 1, "guion:d", [2, 1, 1, 1]),
   ),
   A,
+];
+
+/** Zona de «gremio.»: el disco naranja y los cuartos de la derecha cambian de sitio y de tamaño. */
+const BA = L(
+  R("bg", 0, 0, 5.4, 2, "vector:d"), C("disc", 2.12, 0, 2.1, "#C46F45", [0, 0, 5.4, 2]),
+  C("lq", 5.4, 2, 2, "vector:l", [0, 0, 5.4, 2]), C("cq", 5.4, 2, 1, "c", [0, 0, 5.4, 2]),
+);
+const BRAND_LAYOUTS: Layout[] = [
+  { ...BA, ...L(C("disc", 1.5, 2, 2.2, "#C46F45", [0, 0, 5.4, 2]), C("lq", 5.4, 0, 1.7, "vector:l", [0, 0, 5.4, 2]), C("cq", 5.4, 0, 0.85, "c", [0, 0, 5.4, 2])) },
+  { ...BA, ...L(C("disc", 0, 0, 2.6, "#C46F45", [0, 0, 5.4, 2]), C("lq", 4.4, 2, 1, "vector:l", [0, 0, 5.4, 2]), C("cq", 4.4, 2, 0.5, "c", [0, 0, 5.4, 2])) },
+  { ...BA, ...L(C("disc", 2.9, 2, 1.9, "#C46F45", [0, 0, 5.4, 2]), C("lq", 5.4, 0, 2, "vector:l", [0, 0, 5.4, 2]), C("cq", 5.4, 2, 0.9, "c", [0, 0, 5.4, 2])) },
+  BA,
 ];
 
 const FIRST = 4000;   // tras la entrada
@@ -71,7 +83,7 @@ function between(a: Shape, b: Shape, ms: number): Shape {
     const ra = rel(a), rb = rel(b);
     const swap = ra.some((q, i) => Math.abs(q - rb[i]) > 0.01) || area(a.c, b.c) < 0.5 * Math.min(a.c[2] * a.c[3], b.c[2] * b.c[3]);
     if (swap) {
-      const u = Math.max(0, Math.min(1, (ms - Math.min(a.c[0], b.c[0]) * 40) / DUR));
+      const u = Math.max(0, Math.min(1, (ms - Math.min(a.s[0], b.s[0]) * 45) / DUR));
       return u < 0.42 ? { ...a, s: [a.s[0], a.s[1], a.s[2] * (1 - ease(u / 0.42))] } : { ...b, s: [b.s[0], b.s[1], b.s[2] * ease((u - 0.42) / 0.58)] };
     }
     const e = ease(Math.max(0, Math.min(1, ms / DUR)));
@@ -81,25 +93,42 @@ function between(a: Shape, b: Shape, ms: number): Shape {
   return { t: "R", c: lerp(a.c, b.c, e), p: mix(a.p, b.p, e) };
 }
 
-export function LiveBanner({ className, live = true }: { className?: string; live?: boolean }) {
+/** Banner de la derecha (retícula de 8 × 2 módulos). */
+export function LiveBanner({ className }: { className?: string }) {
+  return <LiveArt start={A} steps={GRID_LAYOUTS} w={8} h={2} align="left" className={className} />;
+}
+
+/** Fondo de la zona de marca, detrás de «gremio.». */
+export function LiveBrand({ className }: { className?: string }) {
+  return <LiveArt start={BA} steps={BRAND_LAYOUTS} w={5.4} h={2} align="right" className={className} />;
+}
+
+/** Medio píxel de solape entre bloques vecinos para que no asome una línea clara entre ellos. */
+const SEAM = 0.004;
+const grow = (v: Shape): Box => (v.t === "R" ? [v.c[0] - SEAM, v.c[1] - SEAM, v.c[2] + 2 * SEAM, v.c[3] + 2 * SEAM] : v.c);
+
+type LiveProps = { start: Layout; steps: Layout[]; w: number; h: number; align: "left" | "right"; className?: string };
+
+function LiveArt({ start, steps, w: vw, h: vh, align, className }: LiveProps) {
   const tones = PALETTES.vector;
   // Colores ya resueltos, para poder mezclarlos durante el cambio
-  const layouts = useMemo(() => [A, ...LAYOUTS].map((l) =>
+  const layouts = useMemo(() => [start, ...steps].map((l) =>
     Object.fromEntries(Object.entries(l).map(([k, v]) => [k, { ...v, p: paint(v.p, tones, tones.main) }])) as Layout), [tones]);
   const refs = useRef<Record<string, { clip: SVGRectElement | null; shape: SVGRectElement | SVGCircleElement | null }>>({});
   const id = `lb${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
 
   useEffect(() => {
-    if (!live || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const draw = (l: Layout) => {
       for (const k in l) {
         const v = l[k], el = refs.current[k];
         if (!el?.clip || !el.shape) continue;
-        const [x, y, w, h] = v.c.map((n) => Math.max(0, n));
-        el.clip.setAttribute("x", `${v.c[0]}`); el.clip.setAttribute("y", `${v.c[1]}`);
+        const g = grow(v), [x, y, w, h] = [g[0], g[1], Math.max(0, g[2]), Math.max(0, g[3])];
+        el.clip.setAttribute("x", `${x}`); el.clip.setAttribute("y", `${y}`);
         el.clip.setAttribute("width", `${w}`); el.clip.setAttribute("height", `${h}`);
         if (v.t === "R") { el.shape.setAttribute("x", `${x}`); el.shape.setAttribute("y", `${y}`); el.shape.setAttribute("width", `${w}`); el.shape.setAttribute("height", `${h}`); }
-        else { el.shape.setAttribute("cx", `${v.s[0]}`); el.shape.setAttribute("cy", `${v.s[1]}`); el.shape.setAttribute("r", `${v.s[2] < 0.01 ? 0 : v.s[2]}`); }
+        else { el.shape.setAttribute("cx", `${v.s[0]}`); el.shape.setAttribute("cy", `${v.s[1]}`); el.shape.setAttribute("r", `${Math.max(0, v.s[2])}`); }
+        el.shape.style.visibility = (v.t === "C" && v.s[2] < 0.01) || w < 0.001 || h < 0.001 ? "hidden" : "";
         el.shape.setAttribute("fill", v.p);
       }
     };
@@ -107,7 +136,7 @@ export function LiveBanner({ className, live = true }: { className?: string; liv
     const run = () => {
       const from = layouts[step % (layouts.length - 1)], to = layouts[(step % (layouts.length - 1)) + 1];
       step++;
-      const t0 = performance.now(), total = DUR + 8 * 40;
+      const t0 = performance.now(), total = DUR + 8 * 45;
       const tick = (now: number) => {
         const ms = now - t0;
         draw(Object.fromEntries(Object.keys(from).map((k) => [k, between(from[k], to[k], ms)])));
@@ -118,22 +147,22 @@ export function LiveBanner({ className, live = true }: { className?: string; liv
     };
     timer = window.setTimeout(run, FIRST);
     return () => { cancelAnimationFrame(raf); window.clearTimeout(timer); draw(layouts[0]); };
-  }, [live, layouts]);
+  }, [layouts]);
 
   const base = layouts[0];
   return (
-    <svg className={className} viewBox="0 0 8 2" preserveAspectRatio="xMinYMid slice" aria-hidden focusable="false">
+    <svg className={className} viewBox={`0 0 ${vw} ${vh}`} preserveAspectRatio={`${align === "left" ? "xMin" : "xMax"}YMid slice`} aria-hidden focusable="false">
       <defs>
         {Object.entries(base).map(([k, v]) => (
           <clipPath key={k} id={`${id}-${k}`}>
-            <rect ref={(e) => { (refs.current[k] ??= { clip: null, shape: null }).clip = e; }} x={v.c[0]} y={v.c[1]} width={v.c[2]} height={v.c[3]} />
+            <rect ref={(e) => { (refs.current[k] ??= { clip: null, shape: null }).clip = e; }} x={grow(v)[0]} y={grow(v)[1]} width={grow(v)[2]} height={grow(v)[3]} />
           </clipPath>
         ))}
       </defs>
       {Object.entries(base).map(([k, v]) => {
         const set = (e: SVGRectElement | SVGCircleElement | null) => { (refs.current[k] ??= { clip: null, shape: null }).shape = e; };
         return v.t === "R"
-          ? <rect key={k} ref={set} x={v.c[0]} y={v.c[1]} width={v.c[2]} height={v.c[3]} fill={v.p} clipPath={`url(#${id}-${k})`} />
+          ? <rect key={k} ref={set} x={grow(v)[0]} y={grow(v)[1]} width={grow(v)[2]} height={grow(v)[3]} fill={v.p} clipPath={`url(#${id}-${k})`} />
           : <circle key={k} ref={set} cx={v.s[0]} cy={v.s[1]} r={v.s[2]} fill={v.p} clipPath={`url(#${id}-${k})`} />;
       })}
     </svg>

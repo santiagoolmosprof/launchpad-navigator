@@ -119,7 +119,7 @@ export function Library({ app, heading, items, templates = [], newLabel = "Nuevo
             {list.map((d) => (
               <article className="gr-file" key={d.id}>
                 <button type="button" className="gr-file-open" onClick={() => onOpen(d.id)} aria-label={tt("Abrir {0}", d.title || tt("Sin título"))}>
-                  <span className="gr-file-preview" aria-hidden>
+                  <span className="gr-file-preview" data-kind={app} aria-hidden>
                     {d.thumb
                       ? <img src={d.thumb} alt="" />
                       : <span className={cn("gr-page", thumb === "script" && "is-script")}><strong>{d.title}</strong><span>{d.preview?.slice(0, 260)}</span></span>}
