@@ -96,18 +96,13 @@ export function Library({ back, app, heading, items, templates = [], newLabel = 
         {templates.length > 0 && (
           <div className="gr-template-grid">
             {templates.map((t) => (
-              <button key={t.id} type="button" className="gr-template" onClick={() => onCreate(t.id)} aria-label={tt("Nuevo a partir de «{0}»", t.name)}>
-                <span className="gr-template-cover">
-                  <TemplateArt app={app} id={t.art ?? t.id} cover className="gr-template-art" />
+              <button key={t.id} type="button" className="gr-template" onClick={() => onCreate(t.id)} title={t.description} aria-label={tt("Nuevo a partir de «{0}»", t.name)}>
+                <span className="gr-template-text">
                   <span className="gr-template-tag">{t.tag ?? def.kind}</span>
+                  <strong>{t.name}</strong>
+                  {t.kind && <span className="gr-template-kind">{t.kind}</span>}
                 </span>
-                <span className="gr-template-body">
-                  <span className="gr-template-text">
-                    <strong>{t.name}</strong>
-                    <span className="gr-template-desc">{t.kind ? `${t.kind} · ` : ""}{t.description}</span>
-                  </span>
-                  <span className="gr-template-add" aria-hidden><Plus size={16} strokeWidth={2.4} /></span>
-                </span>
+                <TemplateArt app={app} id={t.art ?? t.id} className="gr-template-art" />
               </button>
             ))}
           </div>
