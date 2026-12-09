@@ -10,6 +10,7 @@ import { tt } from "@/suite/i18n";
 const VectorApp = lazy(() => import("@/apps/vector/VectorApp"));
 const FolioApp = lazy(() => import("@/apps/folio/FolioApp"));
 const GuionApp = lazy(() => import("@/apps/guion/GuionApp"));
+const CajalApp = lazy(() => import("@/apps/hojas/CajalApp"));
 
 function Loading() {
   return <div className="grid h-full place-items-center text-sm text-muted-foreground">{tt("Cargando…")}</div>;
@@ -25,6 +26,7 @@ export default function App() {
             <Route path="/vector" element={<VectorApp />} />
             <Route path="/folio" element={<FolioApp />} />
             <Route path="/guion/*" element={<GuionApp />} />
+            <Route path="/hojas" element={<CajalApp />} />
 
             <Route path="*" element={<NotFound />} />
           </Routes>

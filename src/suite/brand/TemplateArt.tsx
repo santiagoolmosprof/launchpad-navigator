@@ -26,6 +26,15 @@ const ARTS: Partial<Record<PaletteId, Record<string, Art>>> = {
     academico: (t) => <><rect width="56" height="56" fill={t.sel} /><path d="M12 26a16 16 0 0 1 32 0z" fill={t.light} /><rect x="9" y="28" width="19" height="20" fill={t.main} /><rect x="28" y="28" width="19" height="20" fill={t.dark} /></>,
     combinar: (t) => <><rect width="56" height="56" fill={t.light} /><rect x="8" y="8" width="24" height="30" rx="1.5" fill={t.sel} /><rect x="16" y="13" width="24" height="30" rx="1.5" fill={t.medium} /><rect x="24" y="18" width="24" height="30" rx="1.5" fill={t.dark} /></>,
   },
+  hojas: {
+    blank: (t) => <><rect width="56" height="56" fill={t.light} />{[[10, 10], [29, 10], [10, 29], [29, 29]].map(([x, y]) => <rect key={`${x}${y}`} x={x} y={y} width="17" height="17" fill={x === 10 && y === 10 ? t.dark : CREAM} />)}</>,
+    presupuesto: (t) => <><rect width="56" height="56" fill={t.sel} /><rect x="9" y="26" width="10" height="20" fill={t.medium} /><rect x="23" y="14" width="10" height="32" fill={t.dark} /><rect x="37" y="32" width="10" height="14" fill={t.main} /></>,
+    factura: (t) => <><rect width="56" height="56" fill={t.light} /><path d="M14 6h28v44l-4.7-3-4.6 3-4.7-3-4.6 3-4.7-3L14 50z" fill={CREAM} /><rect x="19" y="14" width="18" height="3" rx="1.5" fill={t.dark} /><rect x="19" y="32" width="18" height="6" fill={t.main} /></>,
+    produccion: (t) => <><rect width="56" height="56" fill={t.dark} /><rect x="10" y="24" width="36" height="22" fill={CREAM} /><path d="M10 15l34-7 2 9-34 7z" fill={t.light} /></>,
+    inventario: (t) => <><rect width="56" height="56" fill={t.sel} /><rect x="9" y="29" width="18" height="18" fill={t.main} /><rect x="29" y="29" width="18" height="18" fill={t.dark} /><rect x="19" y="10" width="18" height="18" fill={t.medium} /></>,
+    proyecto: (t) => <><rect width="56" height="56" fill={t.light} /><rect x="8" y="12" width="22" height="7" fill={t.dark} /><rect x="18" y="24" width="26" height="7" fill={CREAM} /><rect x="28" y="36" width="20" height="7" fill={t.dark} /></>,
+    sample: (t) => <><rect width="56" height="56" fill={t.medium} /><circle cx="28" cy="28" r="17" fill={CREAM} /><path d="M28 28V11a17 17 0 0 1 17 17z" fill={t.dark} /></>,
+  },
   vector: {
     illustration: (t) => <><rect width="56" height="56" fill={t.sel} /><circle cx="37" cy="21" r="12" fill={t.main} /><path d="M8 46L24 16l16 30z" fill={t.dark} /></>,
     poster: (t) => <><rect width="56" height="56" fill={t.medium} /><rect x="14" y="5" width="28" height="46" fill={CREAM} /><circle cx="28" cy="22" r="9" fill={t.main} /><rect x="19" y="38" width="18" height="3" fill={t.dark} /></>,

@@ -1,0 +1,104 @@
+/**
+ * Modelo de Cajal: un libro con varias hojas. Cada celda guarda lo que escribió el usuario
+ * (`v`: texto, número o fórmula que empieza por «=») y su formato. Los valores calculados no
+ * se guardan: se recalculan al abrir.
+ */
+export type HAlign = "left" | "center" | "right";
+export type NumFmt = "general" | "number" | "currency" | "percent" | "date" | "text";
+
+export interface CellStyle {
+  b?: boolean;
+  i?: boolean;
+  u?: boolean;
+  s?: boolean;
+  align?: HAlign;
+  color?: string;
+  bg?: string;
+  fmt?: NumFmt;
+  /** Decimales para los formatos número, moneda y porcentaje. */
+  dec?: number;
+  wrap?: boolean;
+  /** Borde inferior (para líneas de totales y cabeceras). */
+  border?: boolean;
+}
+
+export interface CellData { v: string; st?: CellStyle }
+
+export interface Sheet {
+  id: string;
+  name: string;
+  /** Clave «fila,columna» con índices desde 0. */
+  cells: Record<string, CellData>;
+  colW: Record<number, number>;
+  rowH: Record<number, number>;
+  /** Filas y columnas inmovilizadas. */
+  freezeR?: number;
+  freezeC?: number;
+  rows: number;
+  cols: number;
+}
+
+export interface Workbook {
+  id: string;
+  title: string;
+  sheets: Sheet[];
+  active: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export const DEFAULT_W = 100;
+export const DEFAULT_H = 24;
+export const HEAD_W = 46;
+export const HEAD_H = 24;
+
+export const key = (r: number, c: number) => `${r},${c}`;
+export const unkey = (k: string): [number, number] => { const [r, c] = k.split(","); return [Number(r), Number(c)]; };
+
+export function colName(c: number) {
+  let s = "";
+  for (let n = c + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s;
+  return s;
+}
+export function colIndex(name: string) {
+  let n = 0;
+  for (const ch of name.toUpperCase()) n = n * 26 + (ch.charCodeAt(0) - 64);
+  return n - 1;
+}
+export const addr = (r: number, c: number) => `${colName(c)}${r + 1}`;
+
+export function parseAddr(a: string): [number, number] | null {
+  const m = /^\$?([A-Za-z]{1,3})\$?(\d{1,7})$/.exec(a.trim());
+  if (!m) return null;
+  return [Number(m[2]) - 1, colIndex(m[1])];
+}
+
+export type Rect = { r0: number; c0: number; r1: number; c1: number };
+export const norm = (a: [number, number], b: [number, number]): Rect => ({ r0: Math.min(a[0], b[0]), c0: Math.min(a[1], b[1]), r1: Math.max(a[0], b[0]), c1: Math.max(a[1], b[1]) });
+export const rectAddr = (q: Rect) => (q.r0 === q.r1 && q.c0 === q.c1 ? addr(q.r0, q.c0) : `${addr(q.r0, q.c0)}:${addr(q.r1, q.c1)}`);
+
+export const newSheetId = () => `s${Math.random().toString(36).slice(2, 9)}`;
+
+export function blankSheet(name: string, rows = 200, cols = 26): Sheet {
+  return { id: newSheetId(), name, cells: {}, colW: {}, rowH: {}, rows, cols };
+}
+
+/** Construye una hoja a partir de filas de texto (para plantillas y pruebas). */
+export function sheetFrom(name: string, data: (string | number | null)[][], styles?: Record<string, CellStyle>): Sheet {
+  const s = blankSheet(name, Math.max(200, data.length + 50), Math.max(26, ...data.map((r) => r.length + 4)));
+  data.forEach((row, r) => row.forEach((v, c) => { if (v !== null && v !== "") s.cells[key(r, c)] = { v: String(v) }; }));
+  for (const [a, st] of Object.entries(styles ?? {})) {
+    const [p, q] = a.split(":");
+    const A = parseAddr(p), B = parseAddr(q ?? p);
+    if (!A || !B) continue;
+    const R = norm(A, B);
+    for (let r = R.r0; r <= R.r1; r++) for (let c = R.c0; c <= R.c1; c++) {
+      const k = key(r, c);
+      s.cells[k] = { v: s.cells[k]?.v ?? "", st: { ...s.cells[k]?.st, ...st } };
+    }
+  }
+  return s;
+}
+
+export const colW = (s: Sheet, c: number) => s.colW[c] ?? DEFAULT_W;
+export const rowH = (s: Sheet, r: number) => s.rowH[r] ?? DEFAULT_H;

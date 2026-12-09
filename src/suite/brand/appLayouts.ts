@@ -28,7 +28,7 @@ const mosaicLeft = (bg: string, p1: string, p2: string, p3: string, p4: string) 
  * 3) el primer bloque se estrecha y el segundo crece hacia la izquierda;
  * 4) vuelta a la composición original.
  */
-export const APP_LAYOUTS: Record<"guion" | "folio" | "vector", Layout[]> = (() => {
+export const APP_LAYOUTS: Record<"guion" | "folio" | "vector" | "hojas", Layout[]> = (() => {
   // Lope
   const gA = L(
     R("aBg", 0, 0, 2, 2, "d"), C("aQ", 2, 2, 2, "md", [0, 0, 2, 2]), C("aq", 2, 2, 0, "m", [0, 0, 2, 2]),
@@ -90,5 +90,25 @@ export const APP_LAYOUTS: Record<"guion" | "folio" | "vector", Layout[]> = (() =
     R("aBg", 0, 0, 1, 2, "d"), C("aQ", 1, 1, 1, "l", [0, 0, 1, 2]), C("aq", 1, 1, 0.5, "m", [0, 0, 1, 2]),
     R("bBg", 1, 0, 3, 2, "l"), C("bQ", 1, 0, 2.6, "m", [1, 0, 3, 2]), C("bq", 1, 0, 1.3, "d", [1, 0, 3, 2]),
   ) };
-  return { guion: [gA, g1, g2, g3, gA], folio: [fA, f1, f2, f3, fA], vector: [vA, v1, v2, v3, vA] };
+  // Cajal
+  const hA = L(
+    R("aBg", 0, 0, 2, 2, "md"), C("aQ", 0, 0, 2, "d", [0, 0, 2, 2]), C("aq", 0, 0, 1, "l", [0, 0, 2, 2]),
+    R("bBg", 2, 0, 2, 2, "l"), C("bQ", 4, 2, 2, "m", [2, 0, 2, 2]), C("bq", 4, 2, 1, "d", [2, 0, 2, 2]),
+    ...mosaic("m", "d", "l", "l", "d"),
+    R("dBg", 6, 0, 2, 2, "d"), C("dQ", 6, 2, 2, "md", [6, 0, 2, 2]), C("dq", 6, 2, 1, "l", [6, 0, 2, 2]),
+  );
+  const h1 = { ...hA, ...L(
+    R("bBg", 2, 0, 3, 2, "l"), C("bQ", 5, 2, 2.6, "m", [2, 0, 3, 2]), C("bq", 5, 2, 1.3, "d", [2, 0, 3, 2]),
+    ...mosaicRight("m", "d", "l", "l", "d"),
+  ) };
+  const h2 = { ...hA, ...L(
+    C("aQ", 1, 1, 1, "d", [0, 0, 2, 2]), C("aq", 1, 1, 0.42, "l", [0, 0, 2, 2]),
+    ...mosaicLeft("m", "d", "l", "l", "d"),
+    R("dBg", 5, 0, 3, 2, "d"), C("dQ", 5, 2, 2.6, "md", [5, 0, 3, 2]), C("dq", 5, 2, 1.3, "l", [5, 0, 3, 2]),
+  ) };
+  const h3 = { ...hA, ...L(
+    R("aBg", 0, 0, 1, 2, "md"), C("aQ", 1, 1, 1, "d", [0, 0, 1, 2]), C("aq", 1, 1, 0.5, "l", [0, 0, 1, 2]),
+    R("bBg", 1, 0, 3, 2, "l"), C("bQ", 4, 2, 2.6, "m", [1, 0, 3, 2]), C("bq", 4, 2, 1.3, "d", [1, 0, 3, 2]),
+  ) };
+  return { guion: [gA, g1, g2, g3, gA], folio: [fA, f1, f2, f3, fA], vector: [vA, v1, v2, v3, vA], hojas: [hA, h1, h2, h3, hA] };
 })();

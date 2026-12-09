@@ -1,0 +1,942 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { toast, Toaster } from "sonner";
+import {
+  AlignCenter, AlignLeft, AlignRight, ArrowDownAZ, ArrowUpAZ, Bold, Download, Euro, Italic, Minus, PaintBucket, Percent, Plus, Redo2, Sigma, Snowflake, Strikethrough, Type, Underline, Undo2, WrapText, X,
+} from "lucide-react";
+import { ActionButton, AppFrame, AppHeader, StatusBar, ToolButton, ToolGroup, Toolbar, ZoomControl, type SaveState } from "@/suite/shell/AppShell";
+import { Library } from "@/suite/shell/Library";
+import type { MenuDef } from "@/suite/shell/menu";
+import { mod } from "@/suite/shell/menu";
+import { clearMenuParam, menuRequested, onRegistryChange, takeDocParam, takeInbox, type SuiteEntry } from "@/suite/storage/registry";
+import { downloadAtelier, isAtelierName, readAtelierFile } from "@/suite/storage/atelier";
+import { download, fileSlug } from "@/suite/sheets";
+import { tt } from "@/suite/i18n";
+import { Grid, selRect, type GridHandle, type Sel } from "./components/Grid";
+import { Calc, FErr, FUNCTION_NAMES, renameSheetRefs } from "./lib/formula";
+import { display, editText, parseInput } from "./lib/format";
+import { addr, blankSheet, key, newSheetId, parseAddr, rectAddr, type CellStyle, type NumFmt, type Sheet, type Workbook } from "./lib/model";
+import { clearRect, cloneSheet, copyRect, fill, pasteClip, shiftAxis, sortRect, usedRange, withSheet, type Clip } from "./lib/ops";
+import { exportCsv, exportXlsx, importXlsx, parseDelimited, sheetFromRows } from "./lib/xlsx";
+import { TEMPLATES } from "./lib/templates";
+import { fromAtelier, newBook, saveBook, store, toAtelier } from "./lib/store";
+import "./hojas.css";
+
+const ACCEPT = ".xlsx,.csv,.tsv,.txt,.gremio,.atelier";
+const SWATCHES = ["#1E1E1C", "#55703D", "#6E8A52", "#2F6FD0", "#C6413A", "#D07A1F", "#8B4FC7", "#16858F", "#FFFFFF", "#DCE5CD", "#FBE7C6", "#DCE8F7", "#F7DCDA", "#EDE3F7", "#E6E3DA", "#FFF6B3"];
+const FORMATS: { id: NumFmt; label: string }[] = [
+  { id: "general", label: "General" }, { id: "number", label: tt("Número") }, { id: "currency", label: tt("Moneda (€)") },
+  { id: "percent", label: tt("Porcentaje") }, { id: "date", label: tt("Fecha") }, { id: "text", label: tt("Texto") },
+];
+const ORIGIN: Sel = { anchor: [0, 0], focus: [0, 0] };
+
+/** Selector de color compacto (texto o relleno). */
+function ColorPick({ icon, label, value, onPick }: { icon: React.ReactNode; label: string; value?: string; onPick: (c?: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    window.addEventListener("pointerdown", close);
+    return () => window.removeEventListener("pointerdown", close);
+  }, [open]);
+  return (
+    <div className="cj-color" ref={ref}>
+      <ToolButton title={label} onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+        {icon}<span className="cj-color-bar" style={{ background: value ?? "transparent" }} />
+      </ToolButton>
+      {open && (
+        <div className="cj-pop" role="dialog" aria-label={label}>
+          <div className="cj-swatches">{SWATCHES.map((c) => <button key={c} type="button" aria-label={c} style={{ background: c }} onClick={() => { onPick(c); setOpen(false); }} />)}</div>
+          <button type="button" className="cj-pop-none" onClick={() => { onPick(undefined); setOpen(false); }}><X size={12} /> {tt("Sin color")}</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+type CtxItem = { label: string; run: () => void; sc?: string; danger?: boolean } | "-";
+
+export default function CajalApp() {
+  const [items, setItems] = useState<SuiteEntry[]>([]);
+  const [book, setBook] = useState<Workbook | null>(null);
+  const [view, setView] = useState<"editor" | "library">(() => (menuRequested() ? "library" : "editor"));
+  useEffect(clearMenuParam, []);
+  const [sel, setSelState] = useState<Sel>(ORIGIN);
+  const [edit, setEditState] = useState<string | null>(null);
+  // Copias síncronas: al teclear deprisa, las teclas llegan antes de que React repinte
+  const selRef = useRef<Sel>(ORIGIN);
+  const editRef = useRef<string | null>(null);
+  const setSel = useCallback((s: Sel) => { selRef.current = s; setSelState(s); }, []);
+  const setEdit = useCallback((v: string | null | ((prev: string | null) => string | null)) => {
+    editRef.current = typeof v === "function" ? v(editRef.current) : v;
+    setEditState(editRef.current);
+  }, []);
+  const [editMode, setEditMode] = useState<"enter" | "edit">("enter");
+  const [clip, setClip] = useState<(Clip & { text: string }) | null>(null);
+  const [zoom, setZoom] = useState(100);
+  const [grid, setGrid] = useState(true);
+  const [save, setSave] = useState<SaveState>("saved");
+  const [ctx, setCtx] = useState<{ x: number; y: number; items?: CtxItem[] } | null>(null);
+  const [renaming, setRenaming] = useState<number | null>(null);
+  const [nameBox, setNameBox] = useState<string | null>(null);
+  const [dark, setDark] = useState(() => document.documentElement.dataset.theme === "dark");
+  const hist = useRef<{ past: Workbook[]; future: Workbook[] }>({ past: [], future: [] });
+  const gridRef = useRef<GridHandle>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const fxRef = useRef<HTMLTextAreaElement>(null);
+  const pick = useRef<{ start: number; end: number } | null>(null);
+  const saveTimer = useRef<number>(0);
+
+  useEffect(() => {
+    const mo = new MutationObserver(() => setDark(document.documentElement.dataset.theme === "dark"));
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => mo.disconnect();
+  }, []);
+
+  const bookRef = useRef<Workbook | null>(book);
+  bookRef.current = book;
+  const si = book ? Math.min(book.active, book.sheets.length - 1) : 0;
+  const sheet = book?.sheets[si] ?? null;
+  const calc = useMemo(() => (book ? new Calc(book) : null), [book]);
+  const rect = selRect(sel);
+
+  /* ───────────── Archivos ───────────── */
+
+  const refresh = useCallback(() => { void store.list().then(setItems); }, []);
+  useEffect(() => { refresh(); return onRegistryChange(refresh); }, [refresh]);
+
+  const open = useCallback((b: Workbook) => {
+    hist.current = { past: [], future: [] };
+    setBook(b); setSel(ORIGIN); setEdit(null); setClip(null); setView("editor");
+    requestAnimationFrame(() => gridRef.current?.focus());
+  }, []);
+
+  useEffect(() => {
+    void (async () => {
+      const wanted = takeDocParam();
+      const inbox = await takeInbox("hojas");
+      if (inbox) { try { const b = fromAtelier(inbox); await saveBook(b); open(b); return; } catch (e) { toast.error((e as Error).message); } }
+      const list = await store.list();
+      const id = wanted ?? list[0]?.id;
+      const doc = id ? await store.get(id) : null;
+      if (doc) { setBook(doc); if (!menuRequested()) setView((v) => v); }
+      else if (!wanted) setView("library");
+    })();
+  }, [open]);
+
+  const persist = useCallback((b: Workbook) => {
+    setSave("saving");
+    window.clearTimeout(saveTimer.current);
+    saveTimer.current = window.setTimeout(() => {
+      saveBook(b).then(() => setSave("saved"), (e) => { setSave("error"); toast.error(`${tt("Error al guardar:")} ${(e as Error).message}`); });
+    }, 700);
+  }, []);
+
+  /** Aplica un cambio al libro, con deshacer. */
+  const commit = useCallback((next: Workbook, history = true) => {
+    bookRef.current = next;
+    setBook((prev) => {
+      if (prev && history) { hist.current.past.push(prev); if (hist.current.past.length > 200) hist.current.past.shift(); hist.current.future = []; }
+      return next;
+    });
+    const stamped = { ...next, updatedAt: new Date().toISOString() };
+    persist(stamped);
+  }, [persist]);
+
+  const change = useCallback((f: (s: Sheet) => Sheet) => { const b = bookRef.current; if (b) commit(withSheet(b, Math.min(b.active, b.sheets.length - 1), f)); }, [commit]);
+
+  const undo = () => { const prev = hist.current.past.pop(); if (!prev || !book) return; hist.current.future.push(book); setBook(prev); persist(prev); };
+  const redo = () => { const next = hist.current.future.pop(); if (!next || !book) return; hist.current.past.push(book); setBook(next); persist(next); };
+
+  const create = async (templateId?: string) => {
+    const t = TEMPLATES.find((x) => x.id === templateId) ?? TEMPLATES[0];
+    const b = newBook(t.title, t.build());
+    await saveBook(b);
+    open(b);
+  };
+
+  const importFile = async (file: File) => {
+    try {
+      let b: Workbook;
+      const base = file.name.replace(/\.[^.]+$/, "");
+      if (/\.xlsx$/i.test(file.name)) b = { ...(await importXlsx(await file.arrayBuffer(), base)) };
+      else if (isAtelierName(file.name)) {
+        const f = await readAtelierFile(file);
+        if (f.kind !== "hojas") throw new Error(tt("Este archivo es de otra app de Gremio."));
+        b = fromAtelier(f);
+        if (await store.exists(b.id)) b = { ...b, id: newBook("", []).id };
+      } else b = newBook(base, [sheetFromRows(base.slice(0, 31) || tt("Hoja1"), parseDelimited(await file.text()))]);
+      const fresh = { ...newBook(b.title || base, b.sheets), ...(b.id ? { id: b.id } : {}) };
+      await saveBook(fresh);
+      open(fresh);
+      toast.success(tt("Abierto «{0}»", file.name));
+    } catch (e) {
+      toast.error(`${tt("No se pudo abrir el archivo:")} ${(e as Error).message}`);
+    }
+  };
+
+  const exportAs = async (type: "xlsx" | "csv" | "gremio") => {
+    if (!book) return;
+    const name = fileSlug(book.title || "libro");
+    if (type === "xlsx") download(await exportXlsx(book), `${name}.xlsx`);
+    else if (type === "csv") download(new Blob([exportCsv(book, si)], { type: "text/csv;charset=utf-8" }), `${name}-${fileSlug(sheet!.name)}.csv`);
+    else downloadAtelier(toAtelier(book));
+  };
+
+  const print = () => {
+    if (!book || !calc) return;
+    const html = book.sheets.map((s, i) => {
+      const u = usedRange(s);
+      if (!u) return "";
+      let rows = "";
+      for (let r = 0; r <= u.r1; r++) {
+        rows += "<tr>";
+        for (let c = 0; c <= u.c1; c++) {
+          const cell = s.cells[key(r, c)];
+          const v = calc.value(i, r, c);
+          const st = cell?.st;
+          const css = [st?.b && "font-weight:600", st?.i && "font-style:italic", st?.bg && `background:${st.bg}`, st?.color && `color:${st.color}`, `text-align:${st?.align ?? (typeof v === "number" ? "right" : "left")}`, st?.border && "border-bottom:1px solid #000"].filter(Boolean).join(";");
+          rows += `<td style="${css}">${display(v, st).replace(/&/g, "&amp;").replace(/</g, "&lt;")}</td>`;
+        }
+        rows += "</tr>";
+      }
+      return `<h2>${s.name.replace(/</g, "&lt;")}</h2><table>${rows}</table>`;
+    }).join('<div style="break-after:page"></div>');
+    const frame = document.createElement("iframe");
+    frame.style.cssText = "position:fixed;width:0;height:0;border:0";
+    document.body.appendChild(frame);
+    const d = frame.contentDocument!;
+    d.open();
+    d.write(`<!doctype html><html><head><title>${(book.title || "").replace(/</g, "&lt;")}</title><style>body{font:10pt Inter,system-ui,sans-serif;margin:12mm}h2{font-size:11pt;margin:0 0 6px}table{border-collapse:collapse}td{border:0.5pt solid #ccc;padding:2px 6px;white-space:nowrap}</style></head><body>${html}</body></html>`);
+    d.close();
+    frame.contentWindow!.focus();
+    frame.contentWindow!.print();
+    setTimeout(() => frame.remove(), 2000);
+  };
+
+  /* ───────────── Celdas ───────────── */
+
+  const rawAt = (r: number, c: number) => sheet?.cells[key(r, c)]?.v ?? "";
+  const styleAt = (r: number, c: number) => sheet?.cells[key(r, c)]?.st;
+
+  const writeCell = (s: Sheet, r: number, c: number, text: string) => {
+    const k = key(r, c);
+    const prev = s.cells[k];
+    const { v, fmt } = parseInput(text, prev?.st);
+    const st = fmt && (!prev?.st?.fmt || prev.st.fmt === "general") ? { ...prev?.st, fmt } : prev?.st;
+    if (!v && !st) delete s.cells[k];
+    else s.cells[k] = st ? { v, st } : { v };
+    s.rows = Math.max(s.rows, r + 50);
+    s.cols = Math.max(s.cols, c + 5);
+  };
+
+  const move = (dr: number, dc: number, extend = false) => {
+    if (!sheet) return;
+    const sel = selRef.current;
+    const base = extend ? sel.focus : sel.anchor;
+    const r = Math.max(0, base[0] + dr), c = Math.max(0, base[1] + dc);
+    const next: Sel = extend ? { anchor: sel.anchor, focus: [r, c] } : { anchor: [r, c], focus: [r, c] };
+    setSel(next);
+    gridRef.current?.scrollTo(r, c);
+  };
+
+  /** Salta al borde del bloque de datos (Ctrl + flecha). */
+  const jump = (dr: number, dc: number, extend: boolean) => {
+    if (!sheet) return;
+    const [r0, c0] = extend ? sel.focus : sel.anchor;
+    const has = (r: number, c: number) => !!sheet.cells[key(r, c)]?.v;
+    const limR = sheet.rows - 1, limC = sheet.cols - 1;
+    let r = r0, c = c0;
+    const step = () => { r += dr; c += dc; };
+    const inside = () => r >= 0 && c >= 0 && r <= limR && c <= limC;
+    const nextHas = () => { const rr = r + dr, cc = c + dc; return rr >= 0 && cc >= 0 && rr <= limR && cc <= limC && has(rr, cc); };
+    if (has(r, c) && nextHas()) { while (nextHas()) step(); }
+    else { step(); while (inside() && !has(r, c)) step(); if (!inside()) { r = Math.max(0, Math.min(limR, r)); c = Math.max(0, Math.min(limC, c)); } }
+    const t: [number, number] = [Math.max(0, r), Math.max(0, c)];
+    setSel(extend ? { anchor: sel.anchor, focus: t } : { anchor: t, focus: t });
+    gridRef.current?.scrollTo(t[0], t[1]);
+  };
+
+  const startEdit = (text: string | null, mode: "enter" | "edit") => {
+    if (!sheet) return;
+    if (editRef.current !== null && text !== null) { setEdit((e) => (e ?? "") + text); return; }
+    const [r, c] = selRef.current.anchor;
+    setEdit(text ?? editText(rawAt(r, c), styleAt(r, c)));
+    setEditMode(mode);
+    pick.current = null;
+  };
+
+  const endEdit = (ok: boolean, step?: [number, number]) => {
+    const current = editRef.current;
+    if (current === null || !book) return;
+    const sel = selRef.current;
+    const rect = selRect(sel);
+    const [r, c] = sel.anchor;
+    if (ok) {
+      let text = current;
+      // Cierra los paréntesis que falten, como Excel
+      if (text.startsWith("=")) { const open = (text.match(/\(/g)?.length ?? 0) - (text.match(/\)/g)?.length ?? 0); if (open > 0) text += ")".repeat(open); }
+      if (text !== editText(rawAt(r, c), styleAt(r, c))) change((s) => { writeCell(s, r, c, text); return s; });
+    }
+    setEdit(null);
+    pick.current = null;
+    if (step) {
+      // Con varias celdas seleccionadas, Intro recorre la selección
+      const q = rect;
+      if (q.r0 !== q.r1 || q.c0 !== q.c1) {
+        let nr = r + step[0], nc = c + step[1];
+        if (nr > q.r1) { nr = q.r0; nc = nc + 1 > q.c1 ? q.c0 : nc + 1; } else if (nr < q.r0) nr = q.r1;
+        if (nc > q.c1) { nc = q.c0; nr = nr + 1 > q.r1 ? q.r0 : nr + 1; } else if (nc < q.c0) nc = q.c1;
+        setSel({ anchor: [nr, nc], focus: sel.focus });
+      } else move(step[0], step[1]);
+    }
+    requestAnimationFrame(() => gridRef.current?.focus());
+  };
+
+  /** Inserta una referencia en la fórmula al hacer clic en la cuadrícula. */
+  const refPick = (ref: string, replaceLast: boolean) => {
+    if (edit === null) return;
+    const el = document.activeElement as HTMLTextAreaElement | null;
+    const valid = el && (el.classList.contains("cj-editor") || el.classList.contains("cj-fx-input"));
+    let start = valid ? el.selectionStart : edit.length, end = valid ? el.selectionEnd : edit.length;
+    if (replaceLast && pick.current) ({ start, end } = pick.current);
+    else {
+      // Si justo antes hay otra referencia recién elegida, se sustituye
+      const before = edit.slice(0, start);
+      const m = /(\$?[A-Za-z]{1,3}\$?\d+)(:\$?[A-Za-z]{1,3}\$?\d+)?$/.exec(before);
+      if (m && pick.current && pick.current.end === start) start = start - m[0].length;
+    }
+    const next = edit.slice(0, start) + ref + edit.slice(end);
+    pick.current = { start, end: start + ref.length };
+    setEdit(next);
+    setEditMode("edit");
+    requestAnimationFrame(() => { const t = document.querySelector<HTMLTextAreaElement>(valid && el.classList.contains("cj-fx-input") ? ".cj-fx-input" : ".cj-editor"); if (t) { t.focus(); t.selectionStart = t.selectionEnd = start + ref.length; } });
+  };
+
+  /** Aplica un formato a las celdas seleccionadas. */
+  const styleSel = (f: (st: CellStyle) => CellStyle) => {
+    change((s) => {
+      const q = rect;
+      const area = (q.r1 - q.r0 + 1) * (q.c1 - q.c0 + 1);
+      const apply = (k: string) => { const cell = s.cells[k]; const st = f({ ...cell?.st }); const clean = Object.fromEntries(Object.entries(st).filter(([, v]) => v !== undefined && v !== false)) as CellStyle; s.cells[k] = Object.keys(clean).length ? { v: cell?.v ?? "", st: clean } : { v: cell?.v ?? "" }; if (!s.cells[k].v && !s.cells[k].st) delete s.cells[k]; };
+      if (area > 20000) { for (const k of Object.keys(s.cells)) { const [r, c] = k.split(",").map(Number); if (r >= q.r0 && r <= q.r1 && c >= q.c0 && c <= q.c1) apply(k); } }
+      else for (let r = q.r0; r <= q.r1; r++) for (let c = q.c0; c <= q.c1; c++) apply(key(r, c));
+      return s;
+    });
+  };
+  const cur = sheet?.cells[key(sel.anchor[0], sel.anchor[1])]?.st ?? {};
+  const toggle = (k: "b" | "i" | "u" | "s" | "wrap" | "border") => { const on = !cur[k]; styleSel((st) => ({ ...st, [k]: on || undefined })); };
+  const setFmt = (fmt: NumFmt) => styleSel((st) => ({ ...st, fmt: fmt === "general" ? undefined : fmt, dec: undefined }));
+  const decimals = (d: number) => {
+    const v = calc?.value(si, sel.anchor[0], sel.anchor[1]);
+    const shown = typeof v === "number" ? (display(v, cur).split(/[,.]/)[1]?.replace(/\D/g, "").length ?? 0) : 0;
+    const base = cur.dec ?? (cur.fmt === "number" || cur.fmt === "currency" ? 2 : cur.fmt === "percent" ? 0 : shown);
+    styleSel((st) => ({ ...st, dec: Math.max(0, Math.min(10, base + d)) }));
+  };
+
+  const clearSel = (what: "content" | "all" = "content") => change((s) => clearRect(s, rect, what));
+
+  /* ───────────── Portapapeles ───────────── */
+
+  const onCopy = (e: ClipboardEvent, cut: boolean) => {
+    if (!sheet || !calc || edit !== null) return;
+    e.preventDefault();
+    const q = rect;
+    const c = copyRect(sheet, q);
+    const rowsText: string[] = [];
+    let html = "<table>";
+    for (let r = q.r0; r <= q.r1; r++) {
+      const t: string[] = [];
+      html += "<tr>";
+      for (let cc = q.c0; cc <= q.c1; cc++) {
+        const v = calc.value(si, r, cc);
+        const st = sheet.cells[key(r, cc)]?.st;
+        const s = display(v, st);
+        t.push(/[\t\n"]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+        html += `<td${st?.b ? ' style="font-weight:bold"' : ""}>${s.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</td>`;
+      }
+      rowsText.push(t.join("\t"));
+      html += "</tr>";
+    }
+    html += "</table>";
+    const text = rowsText.join("\n");
+    e.clipboardData?.setData("text/plain", text);
+    e.clipboardData?.setData("text/html", html);
+    setClip({ ...c, cut, sheet: si, text });
+  };
+
+  const onPaste = (e: ClipboardEvent) => {
+    if (!sheet || edit !== null || !book) return;
+    e.preventDefault();
+    const text = e.clipboardData?.getData("text/plain") ?? "";
+    pasteText(text);
+  };
+
+  const pasteText = (text: string, mode: "all" | "values" | "formats" = "all") => {
+    if (!book || !sheet) return;
+    const q = rect;
+    if (clip && text.replace(/\r/g, "") === clip.text) {
+      let next = withSheet(book, si, (s) => pasteClip(s, clip, q, mode, calc ?? undefined, si));
+      if (clip.cut && (clip.sheet !== si || clip.origin[0] !== q.r0 || clip.origin[1] !== q.c0)) {
+        const from = { r0: clip.origin[0], c0: clip.origin[1], r1: clip.origin[0] + clip.rows - 1, c1: clip.origin[1] + clip.cols - 1 };
+        next = withSheet(next, clip.sheet ?? si, (s) => {
+          for (let r = from.r0; r <= from.r1; r++) for (let c = from.c0; c <= from.c1; c++) {
+            const inside = (clip.sheet ?? si) === si && r >= q.r0 && r < q.r0 + clip.rows && c >= q.c0 && c < q.c0 + clip.cols;
+            if (!inside) delete s.cells[key(r, c)];
+          }
+          return s;
+        });
+        setClip(null);
+      }
+      commit(next);
+      setSel({ anchor: [q.r0, q.c0], focus: [q.r0 + Math.max(clip.rows, q.r1 - q.r0 + 1) - 1, q.c0 + Math.max(clip.cols, q.c1 - q.c0 + 1) - 1] });
+      return;
+    }
+    const rows = parseDelimited(text.includes("\t") || !text.includes(";") ? text.replace(/\r?\n$/, "") : text.replace(/\r?\n$/, ""));
+    if (!rows.length) return;
+    change((s) => { rows.forEach((row, i) => row.forEach((v, j) => writeCell(s, q.r0 + i, q.c0 + j, v))); return s; });
+    setSel({ anchor: [q.r0, q.c0], focus: [q.r0 + rows.length - 1, q.c0 + Math.max(...rows.map((r) => r.length)) - 1] });
+  };
+
+  const clipboardAction = async (what: "copy" | "cut" | "paste" | "values") => {
+    gridRef.current?.focus();
+    if (what === "paste" || what === "values") {
+      try { const t = await navigator.clipboard.readText(); pasteText(t, what === "values" ? "values" : "all"); }
+      catch { toast(tt("Usa {0}V para pegar", mod)); }
+      return;
+    }
+    if (!document.execCommand(what)) toast(tt("Usa {0}C para copiar", mod));
+  };
+
+  /* ───────────── Filas, columnas, hojas ───────────── */
+
+  const insert = (axis: "r" | "c", after: boolean) => {
+    if (!book) return;
+    const q = rect;
+    const n = axis === "r" ? q.r1 - q.r0 + 1 : q.c1 - q.c0 + 1;
+    const at = axis === "r" ? (after ? q.r1 + 1 : q.r0) : (after ? q.c1 + 1 : q.c0);
+    commit(shiftAxis(book, si, axis, at, Math.min(n, 1000)));
+    if (!after) setSel({ anchor: sel.anchor, focus: sel.focus });
+  };
+  const remove = (axis: "r" | "c") => {
+    if (!book) return;
+    const q = rect;
+    const n = axis === "r" ? q.r1 - q.r0 + 1 : q.c1 - q.c0 + 1;
+    commit(shiftAxis(book, si, axis, axis === "r" ? q.r0 : q.c0, -n));
+    const a: [number, number] = [q.r0, q.c0];
+    setSel({ anchor: a, focus: a });
+  };
+
+  const sort = (asc: boolean) => {
+    if (!sheet || !calc) return;
+    let q = rect;
+    if (q.r0 === q.r1 && q.c0 === q.c1) { const u = usedRange(sheet); if (!u) return; q = u; }
+    const used = usedRange(sheet);
+    if (used) q = { ...q, r1: Math.min(q.r1, used.r1), c1: Math.min(q.c1, used.c1) };
+    // Si la primera fila parece una cabecera (texto sobre números), no se ordena
+    const header = q.r1 > q.r0 && typeof calc.value(si, q.r0, sel.anchor[1]) === "string" && typeof calc.value(si, q.r0 + 1, sel.anchor[1]) === "number";
+    change((s) => sortRect(s, q, sel.anchor[1], asc, calc, si, header));
+  };
+
+  const fillDir = (dir: "down" | "right") => {
+    const q = rect;
+    if (dir === "down" && q.r1 > q.r0) change((s) => fill(s, { ...q, r1: q.r0 }, q));
+    if (dir === "right" && q.c1 > q.c0) change((s) => fill(s, { ...q, c1: q.c0 }, q));
+  };
+
+  /** Σ: suma el bloque de números de encima (o de la izquierda). */
+  const autosum = (fn = "SUMA") => {
+    if (!sheet || !calc) return;
+    const [r, c] = sel.anchor;
+    const q = rect;
+    if (q.r1 > q.r0 || q.c1 > q.c0) {
+      // con un rango elegido, el total va debajo de cada columna
+      change((s) => { for (let cc = q.c0; cc <= q.c1; cc++) writeCell(s, q.r1 + 1, cc, `=${fn}(${addr(q.r0, cc)}:${addr(q.r1, cc)})`); return s; });
+      return;
+    }
+    const isNum = (rr: number, cc: number) => typeof calc.value(si, rr, cc) === "number";
+    let r0 = r - 1;
+    while (r0 >= 0 && !isNum(r0, c) && r0 > r - 2) r0--;
+    let top = r0;
+    while (top > 0 && isNum(top - 1, c)) top--;
+    let range = r0 >= 0 && isNum(r0, c) ? `${addr(top, c)}:${addr(r0, c)}` : "";
+    if (!range) { let c0 = c - 1; while (c0 >= 0 && isNum(r, c0)) c0--; if (c0 < c - 1) range = `${addr(r, c0 + 1)}:${addr(r, c - 1)}`; }
+    setEdit(`=${fn}(${range})`);
+    setEditMode("edit");
+  };
+
+  const setFreeze = (r: number, c: number) => change((s) => ({ ...s, freezeR: r || undefined, freezeC: c || undefined }));
+
+  const addSheet = () => {
+    if (!book) return;
+    let n = book.sheets.length + 1;
+    while (book.sheets.some((s) => s.name.toLowerCase() === tt("Hoja{0}", n).toLowerCase())) n++;
+    commit({ ...book, sheets: [...book.sheets, blankSheet(tt("Hoja{0}", n))], active: book.sheets.length });
+    setSel(ORIGIN);
+  };
+  const renameSheet = (i: number, name: string) => {
+    if (!book) return;
+    const clean = name.replace(/[[\]:*?/\\]/g, "").trim().slice(0, 31);
+    setRenaming(null);
+    if (!clean || clean === book.sheets[i].name) return;
+    if (book.sheets.some((s, j) => j !== i && s.name.toLowerCase() === clean.toLowerCase())) { toast.error(tt("Ya hay una hoja con ese nombre.")); return; }
+    const from = book.sheets[i].name;
+    commit({ ...book, sheets: book.sheets.map((s, j) => {
+      const cells = Object.fromEntries(Object.entries(s.cells).map(([k, cell]) => [k, cell.v.startsWith("=") ? { ...cell, v: renameSheetRefs(cell.v, from, clean) } : cell]));
+      return { ...s, cells, name: j === i ? clean : s.name };
+    }) });
+  };
+  const deleteSheet = (i: number) => {
+    if (!book || book.sheets.length < 2) return;
+    if (!window.confirm(tt("¿Eliminar la hoja «{0}»?", book.sheets[i].name))) return;
+    const sheets = book.sheets.filter((_, j) => j !== i);
+    commit({ ...book, sheets, active: Math.max(0, Math.min(book.active, sheets.length - 1)) });
+  };
+  const duplicateSheet = (i: number) => {
+    if (!book) return;
+    const s = cloneSheet(book.sheets[i]);
+    let name = `${s.name} (2)`, n = 2;
+    while (book.sheets.some((x) => x.name.toLowerCase() === name.toLowerCase())) name = `${s.name} (${++n})`;
+    const sheets = [...book.sheets];
+    sheets.splice(i + 1, 0, { ...s, id: newSheetId(), name: name.slice(0, 31) });
+    commit({ ...book, sheets, active: i + 1 });
+  };
+  const moveSheet = (i: number, d: number) => {
+    if (!book || i + d < 0 || i + d >= book.sheets.length) return;
+    const sheets = [...book.sheets];
+    [sheets[i], sheets[i + d]] = [sheets[i + d], sheets[i]];
+    commit({ ...book, sheets, active: i + d });
+  };
+  const selectSheet = (i: number) => {
+    if (!book) return;
+    if (edit !== null && edit.startsWith("=")) {
+      // al escribir una fórmula se puede cambiar de hoja para elegir una referencia
+      setBook({ ...book, active: i });
+      return;
+    }
+    if (edit !== null) endEdit(true);
+    setBook({ ...book, active: i });
+    setSel(ORIGIN);
+    requestAnimationFrame(() => gridRef.current?.focus());
+  };
+
+  /* ───────────── Teclado ───────────── */
+
+  const onKey = (e: React.KeyboardEvent): boolean => {
+    const ctrl = e.ctrlKey || e.metaKey;
+    const k = e.key;
+    if (editRef.current !== null) {
+      if (k === "Enter") { endEdit(true, [e.shiftKey ? -1 : 1, 0]); return true; }
+      if (k === "Tab") { endEdit(true, [0, e.shiftKey ? -1 : 1]); return true; }
+      if (k === "Escape") { endEdit(false); return true; }
+      if (k === "Backspace") { setEdit((v) => (v ?? "").slice(0, -1)); return true; }
+      if (k.startsWith("Arrow") && editMode === "enter") { endEdit(true, k === "ArrowUp" ? [-1, 0] : k === "ArrowDown" ? [1, 0] : k === "ArrowLeft" ? [0, -1] : [0, 1]); return true; }
+      return false;
+    }
+    if (ctrl) {
+      const lk = k.toLowerCase();
+      if (lk === "z" && !e.shiftKey) { undo(); return true; }
+      if (lk === "y" || (lk === "z" && e.shiftKey)) { redo(); return true; }
+      if (lk === "b") { toggle("b"); return true; }
+      if (lk === "i") { toggle("i"); return true; }
+      if (lk === "u") { toggle("u"); return true; }
+      if (lk === "a") { setSel({ anchor: [0, 0], focus: [(sheet?.rows ?? 1) - 1, (sheet?.cols ?? 1) - 1] }); return true; }
+      if (lk === "d") { fillDir("down"); return true; }
+      if (lk === "r") { fillDir("right"); return true; }
+      if (k === "Home") { setSel(ORIGIN); gridRef.current?.scrollTo(0, 0); return true; }
+      if (k === "End") { const u = sheet && usedRange(sheet); if (u) { setSel({ anchor: [u.r1, u.c1], focus: [u.r1, u.c1] }); gridRef.current?.scrollTo(u.r1, u.c1); } return true; }
+      if (k.startsWith("Arrow")) { jump(k === "ArrowUp" ? -1 : k === "ArrowDown" ? 1 : 0, k === "ArrowLeft" ? -1 : k === "ArrowRight" ? 1 : 0, e.shiftKey); return true; }
+      if (k === "Enter" || k === "PageDown" || k === "PageUp") {
+        if (k === "PageDown" && book) { selectSheet(Math.min(book.sheets.length - 1, si + 1)); return true; }
+        if (k === "PageUp" && book) { selectSheet(Math.max(0, si - 1)); return true; }
+      }
+      if (k === "=" && e.altKey) { autosum(); return true; }
+      return false;
+    }
+    if (e.altKey && k === "=") { autosum(); return true; }
+    switch (k) {
+      case "ArrowUp": move(-1, 0, e.shiftKey); return true;
+      case "ArrowDown": move(1, 0, e.shiftKey); return true;
+      case "ArrowLeft": move(0, -1, e.shiftKey); return true;
+      case "ArrowRight": move(0, 1, e.shiftKey); return true;
+      case "Tab": move(0, e.shiftKey ? -1 : 1); return true;
+      case "Enter": {
+        const q = rect;
+        if (q.r0 !== q.r1 || q.c0 !== q.c1) { setEdit(""); endEditMove(e.shiftKey ? -1 : 1); return true; }
+        move(e.shiftKey ? -1 : 1, 0); return true;
+      }
+      case "Home": move(0, -sel.anchor[1]); return true;
+      case "PageDown": move(20, 0, e.shiftKey); return true;
+      case "PageUp": move(-20, 0, e.shiftKey); return true;
+      case "F2": startEdit(null, "edit"); return true;
+      case "Delete": case "Backspace": clearSel(); return true;
+      case "Escape": setClip(null); return true;
+    }
+    return false;
+  };
+  /** Intro con varias celdas elegidas: recorre la selección sin editar. */
+  const endEditMove = (d: number) => {
+    const q = rect;
+    let [r, c] = sel.anchor;
+    r += d;
+    if (r > q.r1) { r = q.r0; c = c + 1 > q.c1 ? q.c0 : c + 1; } else if (r < q.r0) { r = q.r1; c = c - 1 < q.c0 ? q.c1 : c - 1; }
+    setEdit(null);
+    setSel({ anchor: [r, c], focus: sel.focus });
+  };
+
+  /* ───────────── Menú contextual ───────────── */
+
+  const contextItems = (): CtxItem[] => [
+    { label: tt("Cortar"), sc: `${mod}X`, run: () => void clipboardAction("cut") },
+    { label: tt("Copiar"), sc: `${mod}C`, run: () => void clipboardAction("copy") },
+    { label: tt("Pegar"), sc: `${mod}V`, run: () => void clipboardAction("paste") },
+    { label: tt("Pegar solo valores"), run: () => void clipboardAction("values") },
+    "-",
+    { label: tt("Insertar fila encima"), run: () => insert("r", false) },
+    { label: tt("Insertar fila debajo"), run: () => insert("r", true) },
+    { label: tt("Insertar columna a la izquierda"), run: () => insert("c", false) },
+    { label: tt("Insertar columna a la derecha"), run: () => insert("c", true) },
+    "-",
+    { label: rect.r1 > rect.r0 ? tt("Eliminar filas {0}–{1}", rect.r0 + 1, rect.r1 + 1) : tt("Eliminar fila {0}", rect.r0 + 1), run: () => remove("r"), danger: true },
+    { label: rect.c1 > rect.c0 ? tt("Eliminar columnas {0}–{1}", addr(0, rect.c0).replace(/\d+/, ""), addr(0, rect.c1).replace(/\d+/, "")) : tt("Eliminar columna {0}", addr(0, rect.c0).replace(/\d+/, "")), run: () => remove("c"), danger: true },
+    "-",
+    { label: tt("Ordenar de A a Z"), run: () => sort(true) },
+    { label: tt("Ordenar de Z a A"), run: () => sort(false) },
+    "-",
+    { label: tt("Borrar contenido"), sc: "Supr", run: () => clearSel() },
+    { label: tt("Borrar formato y contenido"), run: () => clearSel("all") },
+  ];
+  useEffect(() => {
+    if (!ctx) return;
+    const close = (e: Event) => { if (!(e.target as Element)?.closest?.(".cj-ctx")) setCtx(null); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setCtx(null); };
+    window.addEventListener("pointerdown", close);
+    window.addEventListener("keydown", esc);
+    return () => { window.removeEventListener("pointerdown", close); window.removeEventListener("keydown", esc); };
+  }, [ctx]);
+
+  /* ───────────── Menús ───────────── */
+
+  const menus: MenuDef[] = [
+    { title: tt("Archivo"), items: [
+      { sub: tt("Nuevo"), items: TEMPLATES.map((t) => ({ label: t.name, run: () => void create(t.id) })) },
+      { label: tt("Mis hojas…"), run: () => setView("library") },
+      { label: tt("Abrir XLSX, CSV o .gremio…"), sc: `${mod}O`, run: () => fileRef.current?.click() },
+      "-",
+      { sub: tt("Descargar"), items: [
+        { label: tt("Excel (.xlsx)"), run: () => void exportAs("xlsx") },
+        { label: tt("CSV de esta hoja (.csv)"), run: () => void exportAs("csv") },
+        { label: tt("Gremio (.gremio)"), run: () => void exportAs("gremio") },
+      ] },
+      { label: tt("Imprimir…"), sc: `${mod}P`, run: print },
+    ] },
+    { title: tt("Edición"), items: [
+      { label: tt("Deshacer"), sc: `${mod}Z`, run: undo, disabled: !hist.current.past.length },
+      { label: tt("Rehacer"), sc: `${mod}Y`, run: redo, disabled: !hist.current.future.length },
+      "-",
+      { label: tt("Cortar"), sc: `${mod}X`, run: () => void clipboardAction("cut") },
+      { label: tt("Copiar"), sc: `${mod}C`, run: () => void clipboardAction("copy") },
+      { label: tt("Pegar"), sc: `${mod}V`, run: () => void clipboardAction("paste") },
+      { label: tt("Pegar solo valores"), run: () => void clipboardAction("values") },
+      "-",
+      { label: tt("Rellenar hacia abajo"), sc: `${mod}D`, run: () => fillDir("down") },
+      { label: tt("Rellenar a la derecha"), sc: `${mod}R`, run: () => fillDir("right") },
+      { label: tt("Borrar contenido"), sc: "Supr", run: () => clearSel() },
+      { label: tt("Seleccionar todo"), sc: `${mod}A`, run: () => setSel({ anchor: [0, 0], focus: [(sheet?.rows ?? 1) - 1, (sheet?.cols ?? 1) - 1] }) },
+    ] },
+    { title: tt("Ver"), items: [
+      { label: tt("Líneas de cuadrícula"), checked: grid, run: () => setGrid(!grid) },
+      "-",
+      { label: tt("Inmovilizar la primera fila"), checked: sheet?.freezeR === 1 && !sheet?.freezeC, run: () => setFreeze(1, 0) },
+      { label: tt("Inmovilizar la primera columna"), checked: !sheet?.freezeR && sheet?.freezeC === 1, run: () => setFreeze(0, 1) },
+      { label: tt("Inmovilizar hasta la celda activa"), run: () => setFreeze(sel.anchor[0], sel.anchor[1]) },
+      { label: tt("Movilizar paneles"), disabled: !sheet?.freezeR && !sheet?.freezeC, run: () => setFreeze(0, 0) },
+      "-",
+      { label: tt("Acercar"), run: () => setZoom((z) => Math.min(200, z + 10)) },
+      { label: tt("Alejar"), run: () => setZoom((z) => Math.max(50, z - 10)) },
+      { label: tt("Tamaño real"), run: () => setZoom(100) },
+    ] },
+    { title: tt("Insertar"), items: [
+      { label: tt("Fila encima"), run: () => insert("r", false) },
+      { label: tt("Fila debajo"), run: () => insert("r", true) },
+      { label: tt("Columna a la izquierda"), run: () => insert("c", false) },
+      { label: tt("Columna a la derecha"), run: () => insert("c", true) },
+      { label: tt("Hoja nueva"), run: addSheet },
+      "-",
+      { sub: tt("Función"), items: [
+        ["SUMA", tt("Suma")], ["PROMEDIO", tt("Promedio")], ["CONTAR", tt("Contar números")], ["MAX", tt("Máximo")], ["MIN", tt("Mínimo")],
+      ].map(([f, l]) => ({ label: `${l} · ${f}`, run: () => autosum(f) })).concat([
+        { label: `${tt("Condición")} · SI`, run: () => startEdit("=SI(", "edit") },
+        { label: `${tt("Buscar")} · BUSCARV`, run: () => startEdit("=BUSCARV(", "edit") },
+        { label: `${tt("Sumar si")} · SUMAR.SI`, run: () => startEdit("=SUMAR.SI(", "edit") },
+        { label: `${tt("Fecha de hoy")} · HOY`, run: () => startEdit("=HOY()", "edit") },
+      ]) },
+    ] },
+    { title: tt("Formato"), items: [
+      { label: tt("Negrita"), sc: `${mod}B`, checked: !!cur.b, run: () => toggle("b") },
+      { label: tt("Cursiva"), sc: `${mod}I`, checked: !!cur.i, run: () => toggle("i") },
+      { label: tt("Subrayado"), sc: `${mod}U`, checked: !!cur.u, run: () => toggle("u") },
+      { label: tt("Tachado"), checked: !!cur.s, run: () => toggle("s") },
+      "-",
+      { sub: tt("Número"), items: FORMATS.map((f) => ({ label: f.label, checked: (cur.fmt ?? "general") === f.id, run: () => setFmt(f.id) })) },
+      { label: tt("Ajustar texto"), checked: !!cur.wrap, run: () => toggle("wrap") },
+      { label: tt("Línea inferior"), checked: !!cur.border, run: () => toggle("border") },
+      "-",
+      { label: tt("Borrar formato"), run: () => styleSel(() => ({})) },
+    ] },
+    { title: tt("Datos"), items: [
+      { label: tt("Ordenar de A a Z"), run: () => sort(true) },
+      { label: tt("Ordenar de Z a A"), run: () => sort(false) },
+      "-",
+      { label: tt("Eliminar filas"), run: () => remove("r") },
+      { label: tt("Eliminar columnas"), run: () => remove("c") },
+    ] },
+  ];
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (view !== "editor") return;
+      const ctrl = e.ctrlKey || e.metaKey;
+      if (ctrl && e.key.toLowerCase() === "p") { e.preventDefault(); print(); }
+      if (ctrl && e.key.toLowerCase() === "o") { e.preventDefault(); fileRef.current?.click(); }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
+
+  /* ───────────── Barra de estado ───────────── */
+
+  const stats = useMemo(() => {
+    if (!sheet || !calc) return null;
+    const q = rect;
+    if (q.r0 === q.r1 && q.c0 === q.c1) return null;
+    let sum = 0, n = 0, count = 0;
+    const visit = (r: number, c: number) => { const v = calc.value(si, r, c); if (v === null || v === "") return; count++; if (typeof v === "number") { sum += v; n++; } };
+    if ((q.r1 - q.r0 + 1) * (q.c1 - q.c0 + 1) > 50000) { for (const k of Object.keys(sheet.cells)) { const [r, c] = k.split(",").map(Number); if (r >= q.r0 && r <= q.r1 && c >= q.c0 && c <= q.c1) visit(r, c); } }
+    else for (let r = q.r0; r <= q.r1; r++) for (let c = q.c0; c <= q.c1; c++) visit(r, c);
+    return { sum, avg: n ? sum / n : null, count, n };
+  }, [sheet, calc, si, rect]);
+
+  /* ───────────── Barra de fórmulas ───────────── */
+
+  const fxValue = edit ?? (sheet ? editText(rawAt(sel.anchor[0], sel.anchor[1]), styleAt(sel.anchor[0], sel.anchor[1])) : "");
+  const suggest = useMemo(() => {
+    if (!edit || !edit.startsWith("=")) return [];
+    const m = /([A-Za-zÁÉÍÓÚÑáéíóúñ.]{2,})$/.exec(edit);
+    if (!m) return [];
+    const w = m[1].toUpperCase();
+    return FUNCTION_NAMES.filter((f) => f.startsWith(w) && f !== w).slice(0, 6);
+  }, [edit]);
+  const applySuggest = (f: string) => {
+    if (edit === null) return;
+    setEdit(edit.replace(/([A-Za-zÁÉÍÓÚÑáéíóúñ.]{2,})$/, `${f}(`));
+    requestAnimationFrame(() => { const t = document.querySelector<HTMLTextAreaElement>(".cj-editor, .cj-fx-input:focus"); t?.focus(); if (t) t.selectionStart = t.selectionEnd = t.value.length; });
+  };
+
+  const goTo = (text: string) => {
+    setNameBox(null);
+    const [a, b] = text.trim().split(":");
+    const A = parseAddr(a ?? ""), B = parseAddr(b ?? a ?? "");
+    if (!A || !B) { toast.error(tt("Escribe una celda como B5 o un rango como A1:C10.")); return; }
+    setSel({ anchor: A, focus: B });
+    gridRef.current?.scrollTo(B[0], B[1]);
+    gridRef.current?.focus();
+  };
+
+  const cellValue = calc && sheet ? calc.value(si, sel.anchor[0], sel.anchor[1]) : null;
+
+  /* ───────────── Biblioteca ───────────── */
+
+  if (view === "library" || !book || !sheet || !calc) {
+    return (
+      <AppFrame app="hojas" title={tt("Mis hojas")}>
+        <Toaster position="bottom-center" richColors closeButton />
+        <Library
+          back={book ? { label: tt("Volver a la hoja"), onClick: () => setView("editor") } : undefined}
+          app="hojas" heading={tt("Mis hojas")} newLabel={tt("Nuevo libro")}
+          items={items.map((e) => ({ id: e.id, title: e.title, updatedAt: e.updatedAt, meta: e.meta, preview: e.preview, thumb: e.thumb }))}
+          templates={TEMPLATES.map((t) => ({ id: t.id, name: t.name, description: t.description, tag: t.tag, kind: t.kind }))}
+          accept={ACCEPT} onImport={(f) => void importFile(f)}
+          onOpen={async (id) => { const d = await store.get(id); if (d) open(d); }}
+          onCreate={(t) => void create(t)}
+          onRename={async (id, title) => { const d = await store.get(id); if (!d) return; const n = { ...d, title, updatedAt: new Date().toISOString() }; await saveBook(n); if (book?.id === id) setBook(n); }}
+          onDuplicate={async (id) => { const d = await store.get(id); if (!d) return; const n = newBook(tt("{0} (copia)", d.title), d.sheets); await saveBook(n); }}
+          onDelete={async (id) => { await store.remove(id); if (book?.id === id) setBook(null); }}
+        />
+      </AppFrame>
+    );
+  }
+
+  /* ───────────── Editor ───────────── */
+
+  return (
+    <AppFrame app="hojas" title={book.title}>
+      <Toaster position="bottom-center" richColors closeButton />
+      <input ref={fileRef} type="file" accept={ACCEPT} hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void importFile(f); e.target.value = ""; }} />
+      <AppHeader
+        app="hojas"
+        onAppClick={() => setView("library")}
+        title={book.title}
+        onTitle={(title) => commit({ ...book, title }, false)}
+        titlePlaceholder={tt("Libro sin título")}
+        save={save}
+        menus={menus}
+        actions={<>
+          <ActionButton onClick={() => void exportAs("csv")} title={tt("Descargar esta hoja como CSV")}>CSV</ActionButton>
+          <ActionButton primary onClick={() => void exportAs("xlsx")} title={tt("Descargar como Excel (.xlsx)")}><Download /> XLSX</ActionButton>
+        </>}
+      />
+      <Toolbar>
+        <ToolGroup>
+          <ToolButton title={tt("Deshacer")} onClick={undo} disabled={!hist.current.past.length}><Undo2 /></ToolButton>
+          <ToolButton title={tt("Rehacer")} onClick={redo} disabled={!hist.current.future.length}><Redo2 /></ToolButton>
+        </ToolGroup>
+        <ToolGroup>
+          <select className="st-select cj-fmt" aria-label={tt("Formato de número")} value={cur.fmt ?? "general"} onChange={(e) => setFmt(e.target.value as NumFmt)}>
+            {FORMATS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+          </select>
+          <ToolButton title={tt("Moneda (€)")} active={cur.fmt === "currency"} onClick={() => setFmt(cur.fmt === "currency" ? "general" : "currency")}><Euro /></ToolButton>
+          <ToolButton title={tt("Porcentaje")} active={cur.fmt === "percent"} onClick={() => setFmt(cur.fmt === "percent" ? "general" : "percent")}><Percent /></ToolButton>
+          <ToolButton title={tt("Menos decimales")} onClick={() => decimals(-1)}><span className="cj-dec">,0<Minus size={10} /></span></ToolButton>
+          <ToolButton title={tt("Más decimales")} onClick={() => decimals(1)}><span className="cj-dec">,00<Plus size={10} /></span></ToolButton>
+        </ToolGroup>
+        <ToolGroup>
+          <ToolButton title={tt("Negrita")} active={!!cur.b} onClick={() => toggle("b")}><Bold /></ToolButton>
+          <ToolButton title={tt("Cursiva")} active={!!cur.i} onClick={() => toggle("i")}><Italic /></ToolButton>
+          <ToolButton title={tt("Subrayado")} active={!!cur.u} onClick={() => toggle("u")}><Underline /></ToolButton>
+          <ToolButton title={tt("Tachado")} active={!!cur.s} onClick={() => toggle("s")}><Strikethrough /></ToolButton>
+          <ColorPick icon={<Type />} label={tt("Color del texto")} value={cur.color} onPick={(c) => styleSel((st) => ({ ...st, color: c }))} />
+          <ColorPick icon={<PaintBucket />} label={tt("Color de relleno")} value={cur.bg} onPick={(c) => styleSel((st) => ({ ...st, bg: c }))} />
+        </ToolGroup>
+        <ToolGroup>
+          <ToolButton title={tt("Alinear a la izquierda")} active={cur.align === "left"} onClick={() => styleSel((st) => ({ ...st, align: st.align === "left" ? undefined : "left" }))}><AlignLeft /></ToolButton>
+          <ToolButton title={tt("Centrar")} active={cur.align === "center"} onClick={() => styleSel((st) => ({ ...st, align: st.align === "center" ? undefined : "center" }))}><AlignCenter /></ToolButton>
+          <ToolButton title={tt("Alinear a la derecha")} active={cur.align === "right"} onClick={() => styleSel((st) => ({ ...st, align: st.align === "right" ? undefined : "right" }))}><AlignRight /></ToolButton>
+          <ToolButton title={tt("Ajustar texto")} active={!!cur.wrap} onClick={() => toggle("wrap")}><WrapText /></ToolButton>
+          <ToolButton title={tt("Línea inferior")} active={!!cur.border} onClick={() => toggle("border")}><span className="cj-border-ic" /></ToolButton>
+        </ToolGroup>
+        <ToolGroup>
+          <ToolButton title={tt("Autosuma ({0})", "Alt+=")} onClick={() => autosum()}><Sigma /></ToolButton>
+          <ToolButton title={tt("Ordenar de A a Z")} onClick={() => sort(true)}><ArrowDownAZ /></ToolButton>
+          <ToolButton title={tt("Ordenar de Z a A")} onClick={() => sort(false)}><ArrowUpAZ /></ToolButton>
+          <ToolButton title={sheet.freezeR ? tt("Movilizar paneles") : tt("Inmovilizar la primera fila")} active={!!sheet.freezeR || !!sheet.freezeC} onClick={() => setFreeze(sheet.freezeR || sheet.freezeC ? 0 : 1, 0)}><Snowflake /></ToolButton>
+        </ToolGroup>
+      </Toolbar>
+
+      <div className="cj-fx no-print">
+        {nameBox !== null
+          ? <input className="cj-name" autoFocus value={nameBox} aria-label={tt("Ir a la celda")} onChange={(e) => setNameBox(e.target.value)} onBlur={() => setNameBox(null)} onKeyDown={(e) => { if (e.key === "Enter") goTo(nameBox); if (e.key === "Escape") { setNameBox(null); gridRef.current?.focus(); } }} />
+          : <button type="button" className="cj-name" title={tt("Ir a una celda o rango")} onClick={() => setNameBox(rectAddr(rect))}>{rectAddr(rect)}</button>}
+        <span className="cj-fx-label" aria-hidden>fx</span>
+        <div className="cj-fx-field">
+          <textarea
+            ref={fxRef}
+            className="cj-fx-input"
+            rows={1}
+            value={fxValue}
+            spellCheck={false}
+            aria-label={tt("Contenido de la celda")}
+            onFocus={() => { if (edit === null) startEdit(null, "edit"); }}
+            onChange={(e) => { setEdit(e.target.value); setEditMode("edit"); }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.altKey) { e.preventDefault(); endEdit(true, [1, 0]); }
+              else if (e.key === "Escape") { e.preventDefault(); endEdit(false); }
+              else if (e.key === "Tab") { e.preventDefault(); endEdit(true, [0, 1]); }
+            }}
+          />
+          {suggest.length > 0 && (
+            <div className="cj-suggest" role="listbox" aria-label={tt("Funciones")}>
+              {suggest.map((f) => <button key={f} type="button" role="option" aria-selected={false} onPointerDown={(e) => { e.preventDefault(); applySuggest(f); }}>{f}</button>)}
+            </div>
+          )}
+        </div>
+        {cellValue instanceof FErr && edit === null && <span className="cj-fx-err" title={errorHelp(cellValue.code)}>{errorHelp(cellValue.code)}</span>}
+      </div>
+
+      <Grid
+        ref={gridRef}
+        sheet={sheet}
+        si={si}
+        calc={calc}
+        sel={sel}
+        onSel={(s) => { setSel(s); }}
+        edit={edit}
+        editMode={editMode}
+        onEditStart={startEdit}
+        onEditChange={(t) => setEdit(t)}
+        onEditEnd={endEdit}
+        onKey={onKey}
+        onColWidth={(c, w) => change((s) => { if (w === null) delete s.colW[c]; else s.colW[c] = w; return s; })}
+        onRowHeight={(r, h) => change((s) => { if (h === null) delete s.rowH[r]; else s.rowH[r] = h; return s; })}
+        onFill={(src, dst) => { change((s) => fill(s, src, dst)); setSel({ anchor: [dst.r0, dst.c0], focus: [dst.r1, dst.c1] }); }}
+        onContext={(x, y) => setCtx({ x, y })}
+        marquee={clip && clip.sheet === si ? { r0: clip.origin[0], c0: clip.origin[1], r1: clip.origin[0] + clip.rows - 1, c1: clip.origin[1] + clip.cols - 1 } : null}
+        zoom={zoom / 100}
+        grid={grid}
+        dark={dark}
+        onRefPick={refPick}
+        onCopy={onCopy}
+        onPaste={onPaste}
+      />
+      {edit !== null && suggest.length > 0 && document.activeElement?.classList.contains("cj-editor") && (
+        <div className="cj-suggest is-floating" role="listbox" aria-label={tt("Funciones")}>
+          {suggest.map((f) => <button key={f} type="button" role="option" aria-selected={false} onPointerDown={(e) => { e.preventDefault(); applySuggest(f); }}>{f}</button>)}
+        </div>
+      )}
+
+      <div className="cj-tabs no-print" role="tablist" aria-label={tt("Hojas")}>
+        <button type="button" className="cj-tab-add" title={tt("Hoja nueva")} aria-label={tt("Hoja nueva")} onClick={addSheet}><Plus size={14} /></button>
+        {book.sheets.map((s, i) => renaming === i
+          ? <input key={s.id} className="cj-tab is-on cj-tab-input" autoFocus defaultValue={s.name} aria-label={tt("Nombre de la hoja")} onBlur={(e) => renameSheet(i, e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") renameSheet(i, e.currentTarget.value); if (e.key === "Escape") setRenaming(null); }} />
+          : <button
+              key={s.id}
+              type="button"
+              role="tab"
+              aria-selected={i === si}
+              className={`cj-tab${i === si ? " is-on" : ""}`}
+              onClick={() => selectSheet(i)}
+              onDoubleClick={() => setRenaming(i)}
+              onContextMenu={(e) => { e.preventDefault(); setCtx({ x: e.clientX, y: e.clientY, items: [
+                { label: tt("Cambiar nombre"), run: () => setRenaming(i) },
+                { label: tt("Duplicar"), run: () => duplicateSheet(i) },
+                { label: tt("Mover a la izquierda"), run: () => moveSheet(i, -1) },
+                { label: tt("Mover a la derecha"), run: () => moveSheet(i, 1) },
+                "-",
+                ...(book.sheets.length > 1 ? [{ label: tt("Eliminar hoja"), run: () => deleteSheet(i), danger: true }] : []),
+              ] }); }}
+            >{s.name}</button>)}
+      </div>
+
+      <StatusBar right={<ZoomControl value={zoom} onChange={setZoom} />}>
+        {stats
+          ? <span className="cj-stats">
+              {stats.n > 0 && <span>{tt("Suma")}: <strong>{display(stats.sum, cur.fmt === "currency" || cur.fmt === "percent" ? cur : { dec: Number.isInteger(stats.sum) ? 0 : 2 })}</strong></span>}
+              {stats.avg !== null && <span>{tt("Promedio")}: <strong>{display(stats.avg, cur.fmt === "currency" || cur.fmt === "percent" ? cur : { dec: Number.isInteger(stats.avg) ? 0 : 2 })}</strong></span>}
+              <span>{tt("Recuento")}: <strong>{stats.count}</strong></span>
+            </span>
+          : <span>{sheet.name} · {addr(sel.anchor[0], sel.anchor[1])}</span>}
+      </StatusBar>
+
+      {ctx && (() => { const list = ctx.items ?? contextItems(); return (
+        <div className="cj-ctx" role="menu" style={{ left: Math.min(ctx.x, window.innerWidth - 250), top: Math.max(8, Math.min(ctx.y, window.innerHeight - 28 * list.length - 20)) }}>
+          {list.map((it, i) => it === "-"
+            ? <div key={i} className="cj-ctx-sep" />
+            : <button key={i} type="button" role="menuitem" className={it.danger ? "is-danger" : undefined} onClick={() => { setCtx(null); it.run(); requestAnimationFrame(() => gridRef.current?.focus()); }}><span>{it.label}</span>{it.sc && <kbd>{it.sc}</kbd>}</button>)}
+        </div>
+      ); })()}
+    </AppFrame>
+  );
+}
+
+function errorHelp(code: string) {
+  switch (code) {
+    case "#DIV/0!": return tt("División entre cero");
+    case "#REF!": return tt("Referencia que ya no existe");
+    case "#NAME?": return tt("Función o nombre desconocido");
+    case "#VALUE!": return tt("Tipo de valor incorrecto");
+    case "#N/A": return tt("No se encontró el valor");
+    case "#NUM!": return tt("Número no válido");
+    case "#CIRC!": return tt("Referencia circular");
+    default: return code;
+  }
+}

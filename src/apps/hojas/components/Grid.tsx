@@ -1,0 +1,577 @@
+/**
+ * Cuadrícula de Cajal, dibujada en un <canvas> (como las hojas de cálculo de escritorio):
+ * solo se pintan las celdas visibles, así que una hoja grande se mueve igual de fluida.
+ *
+ * Encima del lienzo hay una capa con el editor de celda y una «textarea» oculta que recibe el
+ * teclado (para que copiar, pegar y los acentos funcionen en todos los navegadores).
+ */
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { FErr, formulaRefs, type Calc } from "../lib/formula";
+import { display } from "../lib/format";
+import { addr, colName, colW, HEAD_H, HEAD_W, key, norm, rowH, type Rect, type Sheet } from "../lib/model";
+import { PALETTES } from "@/suite/brand/palette";
+
+export type Sel = { anchor: [number, number]; focus: [number, number] };
+export const selRect = (s: Sel) => norm(s.anchor, s.focus);
+
+export type GridHandle = { focus: () => void; scrollTo: (r: number, c: number) => void };
+
+type Props = {
+  sheet: Sheet;
+  si: number;
+  calc: Calc;
+  sel: Sel;
+  onSel: (s: Sel) => void;
+  /** Texto en edición (null si no se edita). */
+  edit: string | null;
+  onEditStart: (text: string | null, mode: "enter" | "edit") => void;
+  onEditChange: (text: string) => void;
+  onEditEnd: (commit: boolean, move?: [number, number]) => void;
+  /** Modo de edición: «enter» (las flechas confirman) o «edit» (las flechas mueven el cursor). */
+  editMode: "enter" | "edit";
+  onKey: (e: React.KeyboardEvent) => boolean;
+  onColWidth: (c: number, w: number | null) => void;
+  onRowHeight: (r: number, h: number | null) => void;
+  onFill: (src: Rect, dst: Rect) => void;
+  onContext: (x: number, y: number) => void;
+  marquee: Rect | null;
+  zoom: number;
+  grid: boolean;
+  dark: boolean;
+  /** Insertar una referencia en la fórmula que se está escribiendo. */
+  onRefPick: (ref: string, replaceLast: boolean) => void;
+  onCopy: (e: ClipboardEvent, cut: boolean) => void;
+  onPaste: (e: ClipboardEvent) => void;
+};
+
+const REF_COLORS = ["#2F6FD0", "#C6413A", "#3E8E4F", "#8B4FC7", "#D07A1F", "#16858F"];
+const tones = PALETTES.hojas;
+const measure = typeof document !== "undefined" ? document.createElement("canvas") : ({ getContext: () => null } as unknown as HTMLCanvasElement);
+
+/** Posiciones acumuladas de filas o columnas. */
+function offsets(n: number, size: (i: number) => number) {
+  const a = new Float64Array(n + 1);
+  for (let i = 0; i < n; i++) a[i + 1] = a[i] + size(i);
+  return a;
+}
+const find = (a: Float64Array, x: number) => { let lo = 0, hi = a.length - 2; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (a[m] <= x) lo = m; else hi = m - 1; } return lo; };
+
+export const Grid = forwardRef<GridHandle, Props>(function Grid(p, ref) {
+  const wrap = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const sink = useRef<HTMLTextAreaElement>(null);
+  const editor = useRef<HTMLTextAreaElement>(null);
+  const [size, setSize] = useState({ w: 800, h: 600 });
+  const [scroll, setScroll] = useState({ x: 0, y: 0 });
+  const [extra, setExtra] = useState({ r: 0, c: 0 });
+  const drag = useRef<null | { kind: "sel" | "fill" | "col" | "row" | "ref"; start: number; orig: number; idx: number; rect?: Rect; dst?: Rect; refStart?: [number, number] }>(null);
+  const [fillDst, setFillDst] = useState<Rect | null>(null);
+  const z = p.zoom;
+
+  const rows = Math.max(p.sheet.rows, 100) + extra.r;
+  const cols = Math.max(p.sheet.cols, 26) + extra.c;
+  const X = useMemo(() => offsets(cols, (c) => colW(p.sheet, c) * z), [cols, p.sheet, z]);
+  const Y = useMemo(() => offsets(rows, (r) => rowH(p.sheet, r) * z), [rows, p.sheet, z]);
+  const hw = HEAD_W * z, hh = HEAD_H * z;
+  const fr = Math.min(p.sheet.freezeR ?? 0, rows), fc = Math.min(p.sheet.freezeC ?? 0, cols);
+  const fx = X[fc], fy = Y[fr];
+
+  /** Coordenada en pantalla (dentro del lienzo) de una columna o fila, contando el desplazamiento. */
+  const sx = useCallback((c: number) => hw + X[c] - (c >= fc ? scroll.x : 0), [hw, X, fc, scroll.x]);
+  const sy = useCallback((r: number) => hh + Y[r] - (r >= fr ? scroll.y : 0), [hh, Y, fr, scroll.y]);
+
+  const hit = useCallback((px: number, py: number): { r: number; c: number; head?: "col" | "row" | "corner" } => {
+    const lx = px - hw, ly = py - hh;
+    const c = lx < 0 ? -1 : lx < fx ? find(X, lx) : find(X, lx + scroll.x);
+    const r = ly < 0 ? -1 : ly < fy ? find(Y, ly) : find(Y, ly + scroll.y);
+    if (lx < 0 && ly < 0) return { r: 0, c: 0, head: "corner" };
+    if (ly < 0) return { r: 0, c: Math.max(0, c), head: "col" };
+    if (lx < 0) return { r: Math.max(0, r), c: 0, head: "row" };
+    return { r, c };
+  }, [hw, hh, fx, fy, X, Y, scroll]);
+
+  useImperativeHandle(ref, () => ({
+    focus: () => sink.current?.focus({ preventScroll: true }),
+    scrollTo: (r, c) => {
+      const el = scroller.current;
+      if (!el) return;
+      const viewW = size.w - hw - fx, viewH = size.h - hh - fy;
+      let x = el.scrollLeft, y = el.scrollTop;
+      if (c >= fc) { const l = X[c] - fx, rgt = X[c + 1] - fx; if (l < x) x = l; else if (rgt > x + viewW) x = rgt - viewW; }
+      if (r >= fr) { const t = Y[r] - fy, b = Y[r + 1] - fy; if (t < y) y = t; else if (b > y + viewH) y = b - viewH; }
+      el.scrollLeft = x; el.scrollTop = y;
+    },
+  }), [size, hw, hh, fx, fy, fc, fr, X, Y]);
+
+  useLayoutEffect(() => {
+    const el = wrap.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight }));
+    ro.observe(el);
+    setSize({ w: el.clientWidth, h: el.clientHeight });
+    return () => ro.disconnect();
+  }, []);
+
+  const onScroll = () => {
+    const el = scroller.current!;
+    setScroll({ x: el.scrollLeft, y: el.scrollTop });
+    // Se añaden filas y columnas al acercarse al final, como en Excel
+    if (el.scrollTop + el.clientHeight > el.scrollHeight - 200) setExtra((e) => ({ ...e, r: e.r + 100 }));
+    if (el.scrollLeft + el.clientWidth > el.scrollWidth - 200) setExtra((e) => ({ ...e, c: e.c + 10 }));
+  };
+
+  const editing = p.edit !== null;
+  const refs = useMemo(() => (p.edit && p.edit.startsWith("=") ? formulaRefs(p.edit) : []), [p.edit]);
+
+  /* ───────────── Dibujo ───────────── */
+  useEffect(() => {
+    const cv = canvas.current;
+    if (!cv) return;
+    const dpr = window.devicePixelRatio || 1;
+    const W = size.w, H = size.h;
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+    cv.style.width = `${W}px`; cv.style.height = `${H}px`;
+    const ctx = cv.getContext("2d")!;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const C = p.dark
+      ? { paper: "#1E1F1C", line: "#34352F", head: "#262723", headText: "#A9AAA0", text: "#E8E6DE", headSel: "#3A4530", headSelText: tones.light, frozen: "#55564E" }
+      : { paper: "#FFFFFF", line: "#E6E3DA", head: "#F6F3EC", headText: "#77756C", text: "#1E1E1C", headSel: tones.sel, headSelText: tones.dark, frozen: "#BDB9AE" };
+    ctx.fillStyle = C.paper;
+    ctx.fillRect(0, 0, W, H);
+    const sel = selRect(p.sel);
+    const fontPx = 13 * z;
+
+    const visible = (a: Float64Array, from: number, to: number, start: number, end: number) => {
+      const i0 = Math.max(start, find(a, from));
+      let i1 = i0;
+      while (i1 < end && a[i1] < to) i1++;
+      return [i0, Math.min(end, i1)] as const;
+    };
+
+    /** Dibuja una región de celdas (r0..r1, c0..c1) recortada a un rectángulo de pantalla. */
+    const region = (rr: readonly [number, number], cc: readonly [number, number], clip: [number, number, number, number]) => {
+      ctx.save();
+      ctx.beginPath(); ctx.rect(...clip); ctx.clip();
+      const [r0, r1] = rr, [c0, c1] = cc;
+      // fondos
+      for (let r = r0; r < r1; r++) for (let c = c0; c < c1; c++) {
+        const st = p.sheet.cells[key(r, c)]?.st;
+        if (st?.bg) { ctx.fillStyle = st.bg; ctx.fillRect(sx(c), sy(r), X[c + 1] - X[c], Y[r + 1] - Y[r]); }
+      }
+      // cuadrícula
+      if (p.grid) {
+        ctx.strokeStyle = C.line; ctx.lineWidth = 1;
+        ctx.beginPath();
+        for (let c = c0; c <= c1; c++) { const x = Math.round(sx(c)) + 0.5; ctx.moveTo(x, clip[1]); ctx.lineTo(x, clip[1] + clip[3]); }
+        for (let r = r0; r <= r1; r++) { const y = Math.round(sy(r)) + 0.5; ctx.moveTo(clip[0], y); ctx.lineTo(clip[0] + clip[2], y); }
+        ctx.stroke();
+      }
+      // textos (los textos alineados a la izquierda se desbordan sobre celdas vacías)
+      ctx.textBaseline = "middle";
+      for (let r = r0; r < r1; r++) {
+        const y0 = sy(r), h = Y[r + 1] - Y[r];
+        for (let c = c0; c < c1; c++) {
+          const cell = p.sheet.cells[key(r, c)];
+          if (!cell) continue;
+          if (cell.st?.border) { ctx.strokeStyle = C.text; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(sx(c), Math.round(y0 + h) - 0.5); ctx.lineTo(sx(c + 1), Math.round(y0 + h) - 0.5); ctx.stroke(); }
+          if (!cell.v) continue;
+          if (editing && p.sel.anchor[0] === r && p.sel.anchor[1] === c) continue;
+          const v = p.calc.value(p.si, r, c);
+          const st = cell.st;
+          const txt = display(v, st);
+          if (!txt) continue;
+          const isNum = typeof v === "number";
+          const align = st?.align ?? (isNum ? "right" : v instanceof FErr || typeof v === "boolean" ? "center" : "left");
+          ctx.font = `${st?.i ? "italic " : ""}${st?.b ? "600 " : "400 "}${fontPx}px Inter, system-ui, sans-serif`;
+          ctx.fillStyle = v instanceof FErr ? "#C6413A" : st?.color ?? C.text;
+          const x0 = sx(c), w = X[c + 1] - X[c], pad = 5 * z;
+          let right = x0 + w;
+          if (align === "left" && !isNum && !st?.wrap) {
+            let cc2 = c + 1;
+            while (cc2 < cols && !p.sheet.cells[key(r, cc2)]?.v && ctx.measureText(txt).width > right - x0 - pad * 2) { right = sx(cc2 + 1); cc2++; if (cc2 - c > 20) break; }
+          }
+          ctx.save();
+          ctx.beginPath(); ctx.rect(x0, y0, right - x0, h); ctx.clip();
+          if (st?.wrap) {
+            const words = txt.split(/(\s+)/);
+            const lines: string[] = [];
+            let line = "";
+            for (const wd of words) { if (ctx.measureText(line + wd).width > w - pad * 2 && line.trim()) { lines.push(line); line = wd.trimStart(); } else line += wd; }
+            lines.push(line);
+            const lh = fontPx * 1.3;
+            lines.forEach((ln, i) => { const tx = align === "right" ? x0 + w - pad : align === "center" ? x0 + w / 2 : x0 + pad; ctx.textAlign = align; ctx.fillText(ln, tx, y0 + pad + lh / 2 + i * lh); });
+          } else {
+            ctx.textAlign = align;
+            let shown = txt;
+            if (isNum && ctx.measureText(txt).width > w - pad) shown = "#".repeat(Math.max(1, Math.floor((w - pad) / ctx.measureText("#").width)));
+            const tx = align === "right" ? x0 + w - pad : align === "center" ? x0 + w / 2 : x0 + pad;
+            ctx.fillText(shown, tx, y0 + h / 2 + 0.5);
+            if (st?.u || st?.s) {
+              const tw = ctx.measureText(shown).width;
+              const lx = align === "right" ? tx - tw : align === "center" ? tx - tw / 2 : tx;
+              ctx.fillRect(lx, st.u ? y0 + h / 2 + fontPx * 0.55 : y0 + h / 2, tw, Math.max(1, z));
+            }
+          }
+          ctx.restore();
+        }
+      }
+      ctx.restore();
+    };
+
+    const bodyX = hw + fx, bodyY = hh + fy;
+    const vc = visible(X, scroll.x + fx, scroll.x + fx + W, fc, cols);
+    const vr = visible(Y, scroll.y + fy, scroll.y + fy + H, fr, rows);
+    region(vr, vc, [bodyX, bodyY, W - bodyX, H - bodyY]);
+    if (fr) region([0, fr], vc, [bodyX, hh, W - bodyX, fy]);
+    if (fc) region(vr, [0, fc], [hw, bodyY, fx, H - bodyY]);
+    if (fr && fc) region([0, fr], [0, fc], [hw, hh, fx, fy]);
+
+    /** Rectángulo en pantalla de un rango (recortado a la zona visible correspondiente). */
+    const rectOf = (q: Rect) => {
+      const x0 = sx(q.c0), x1 = sx(q.c1 + 1), y0 = sy(q.r0), y1 = sy(q.r1 + 1);
+      return [x0, y0, x1 - x0, y1 - y0] as const;
+    };
+    const overlay = (f: () => void) => {
+      ctx.save();
+      ctx.beginPath(); ctx.rect(hw, hh, W - hw, H - hh); ctx.clip();
+      f();
+      ctx.restore();
+    };
+
+    // referencias de la fórmula en edición
+    overlay(() => {
+      refs.forEach((rf, i) => {
+        if (rf.sheet && rf.sheet.toLowerCase() !== p.sheet.name.toLowerCase()) return;
+        const [x, y, w, h] = rectOf(rf);
+        const col = REF_COLORS[i % REF_COLORS.length];
+        ctx.fillStyle = `${col}1A`; ctx.fillRect(x, y, w, h);
+        ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.setLineDash([]); ctx.strokeRect(x + 0.75, y + 0.75, w - 1.5, h - 1.5);
+      });
+    });
+
+    // selección
+    overlay(() => {
+      const [x, y, w, h] = rectOf(sel);
+      const multi = sel.r0 !== sel.r1 || sel.c0 !== sel.c1;
+      if (multi) {
+        ctx.fillStyle = p.dark ? "rgba(169,189,132,0.16)" : "rgba(110,138,82,0.12)";
+        ctx.fillRect(x, y, w, h);
+        const [ax, ay, aw, ah] = rectOf({ r0: p.sel.anchor[0], c0: p.sel.anchor[1], r1: p.sel.anchor[0], c1: p.sel.anchor[1] });
+        ctx.strokeStyle = tones.main; ctx.lineWidth = 1; ctx.strokeRect(ax + 0.5, ay + 0.5, aw - 1, ah - 1);
+      }
+      ctx.strokeStyle = tones.main; ctx.lineWidth = 2; ctx.setLineDash([]);
+      ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
+      if (!editing) { ctx.fillStyle = tones.main; ctx.fillRect(x + w - 4, y + h - 4, 7, 7); ctx.strokeStyle = C.paper; ctx.lineWidth = 1; ctx.strokeRect(x + w - 4.5, y + h - 4.5, 8, 8); }
+      if (fillDst) { const [a, b, c, d] = rectOf(fillDst); ctx.strokeStyle = tones.dark; ctx.setLineDash([4, 3]); ctx.lineWidth = 1.5; ctx.strokeRect(a + 1, b + 1, c - 2, d - 2); ctx.setLineDash([]); }
+      if (p.marquee) { const [a, b, c, d] = rectOf(p.marquee); ctx.strokeStyle = tones.dark; ctx.setLineDash([5, 4]); ctx.lineWidth = 1.5; ctx.strokeRect(a + 1, b + 1, c - 2, d - 2); ctx.setLineDash([]); }
+    });
+
+    // cabeceras
+    ctx.font = `500 ${11.5 * z}px Inter, system-ui, sans-serif`;
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillStyle = C.head; ctx.fillRect(0, 0, W, hh); ctx.fillRect(0, 0, hw, H);
+    const heads = (axis: "c" | "r", ranges: (readonly [number, number])[]) => {
+      for (const [i0, i1] of ranges) for (let i = i0; i < i1; i++) {
+        const on = axis === "c" ? i >= sel.c0 && i <= sel.c1 : i >= sel.r0 && i <= sel.r1;
+        const a = axis === "c" ? sx(i) : sy(i), len = axis === "c" ? X[i + 1] - X[i] : Y[i + 1] - Y[i];
+        if (axis === "c" && (a + len < hw || (i >= fc && a < hw + fx))) continue;
+        if (axis === "r" && (a + len < hh || (i >= fr && a < hh + fy))) continue;
+        if (on) { ctx.fillStyle = C.headSel; if (axis === "c") ctx.fillRect(a, 0, len, hh); else ctx.fillRect(0, a, hw, len); }
+        ctx.fillStyle = on ? C.headSelText : C.headText;
+        if (axis === "c") ctx.fillText(colName(i), a + len / 2, hh / 2 + 0.5); else ctx.fillText(String(i + 1), hw / 2, a + len / 2 + 0.5);
+        ctx.strokeStyle = C.line; ctx.lineWidth = 1; ctx.beginPath();
+        if (axis === "c") { ctx.moveTo(Math.round(a + len) + 0.5, 0); ctx.lineTo(Math.round(a + len) + 0.5, hh); } else { ctx.moveTo(0, Math.round(a + len) + 0.5); ctx.lineTo(hw, Math.round(a + len) + 0.5); }
+        ctx.stroke();
+      }
+    };
+    heads("c", fc ? [[0, fc], vc] : [vc]);
+    heads("r", fr ? [[0, fr], vr] : [vr]);
+    ctx.fillStyle = C.head; ctx.fillRect(0, 0, hw, hh);
+    ctx.strokeStyle = C.line; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(0, hh - 0.5); ctx.lineTo(W, hh - 0.5); ctx.moveTo(hw - 0.5, 0); ctx.lineTo(hw - 0.5, H); ctx.stroke();
+    // triángulo de la esquina (seleccionar todo)
+    ctx.fillStyle = C.headText; ctx.globalAlpha = 0.45; ctx.beginPath(); ctx.moveTo(hw - 4, hh - 4); ctx.lineTo(hw - 4, hh - 13 * z); ctx.lineTo(hw - 13 * z, hh - 4); ctx.fill(); ctx.globalAlpha = 1;
+    // líneas de inmovilizado
+    ctx.strokeStyle = C.frozen; ctx.lineWidth = 2;
+    if (fr) { ctx.beginPath(); ctx.moveTo(0, hh + fy); ctx.lineTo(W, hh + fy); ctx.stroke(); }
+    if (fc) { ctx.beginPath(); ctx.moveTo(hw + fx, 0); ctx.lineTo(hw + fx, H); ctx.stroke(); }
+  }, [p.sheet, p.calc, p.si, p.sel, p.grid, p.dark, p.marquee, size, scroll, X, Y, z, hw, hh, fx, fy, fr, fc, rows, cols, sx, sy, editing, refs, fillDst]);
+
+  /* ───────────── Ratón y tacto ───────────── */
+
+  const local = (e: { clientX: number; clientY: number }) => { const r = wrap.current!.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top] as const; };
+  const nearBorder = (px: number, py: number) => {
+    if (py < hh && px > hw) { for (let c = 0; c < cols; c++) { const x = sx(c + 1); if (Math.abs(px - x) <= 4 * Math.max(1, z) && x > hw) return { axis: "c" as const, i: c }; if (x > px + 10) break; } }
+    if (px < hw && py > hh) { for (let r = 0; r < rows; r++) { const y = sy(r + 1); if (Math.abs(py - y) <= 3 * Math.max(1, z) && y > hh) return { axis: "r" as const, i: r }; if (y > py + 10) break; } }
+    return null;
+  };
+  const onFillHandle = (px: number, py: number) => {
+    const s = selRect(p.sel);
+    return Math.abs(px - sx(s.c1 + 1)) <= 6 && Math.abs(py - sy(s.r1 + 1)) <= 6;
+  };
+  /** Al escribir una fórmula, ¿se puede insertar una referencia con un clic? */
+  const pickingRefs = () => {
+    if (p.edit === null || !p.edit.startsWith("=")) return false;
+    const el = editor.current ?? (document.activeElement as HTMLInputElement | null);
+    const pos = el && "selectionStart" in el && el.selectionStart !== null ? el.selectionStart : p.edit.length;
+    const before = p.edit.slice(0, pos).trimEnd();
+    return /[=(,;+\-*/^&<>:]$/.test(before) || /(\$?[A-Za-z]{1,3}\$?\d+)(:\$?[A-Za-z]{1,3}\$?\d+)?$/.test(before) && drag.current?.kind === "ref";
+  };
+
+  const lastTap = useRef<{ t: number; r: number; c: number } | null>(null);
+  const onPointerDown = (e: React.PointerEvent) => {
+    if (e.button === 2) return;
+    const [px, py] = local(e);
+    // Doble toque en una tableta: editar desde la barra de fórmulas (así se abre el teclado)
+    if (e.pointerType !== "mouse") {
+      const h0 = hit(px, py);
+      const now = performance.now();
+      const prev = lastTap.current;
+      lastTap.current = { t: now, r: h0.r, c: h0.c };
+      if (!h0.head && prev && now - prev.t < 350 && prev.r === h0.r && prev.c === h0.c && !editing) {
+        lastTap.current = null;
+        p.onEditStart(null, "edit");
+        document.querySelector<HTMLTextAreaElement>(".cj-fx-input")?.focus();
+        return;
+      }
+    }
+    const b = nearBorder(px, py);
+    if (b) {
+      drag.current = { kind: b.axis === "c" ? "col" : "row", start: b.axis === "c" ? px : py, orig: b.axis === "c" ? colW(p.sheet, b.i) : rowH(p.sheet, b.i), idx: b.i };
+      (e.target as Element).setPointerCapture(e.pointerId);
+      e.preventDefault();
+      return;
+    }
+    const h = hit(px, py);
+    if (h.r < 0 || h.c < 0) return;
+    if (pickingRefs() && !h.head) {
+      e.preventDefault();
+      drag.current = { kind: "ref", start: 0, orig: 0, idx: 0, refStart: [h.r, h.c] };
+      p.onRefPick(addr(h.r, h.c), false);
+      (e.target as Element).setPointerCapture(e.pointerId);
+      return;
+    }
+    if (editing) p.onEditEnd(true);
+    if (!h.head && onFillHandle(px, py)) {
+      drag.current = { kind: "fill", start: 0, orig: 0, idx: 0, rect: selRect(p.sel) };
+      (e.target as Element).setPointerCapture(e.pointerId);
+      e.preventDefault();
+      return;
+    }
+    const last = [rows - 1, cols - 1] as [number, number];
+    if (h.head === "corner") p.onSel({ anchor: [0, 0], focus: last });
+    else if (h.head === "col") p.onSel(e.shiftKey ? { anchor: [0, p.sel.anchor[1]], focus: [last[0], h.c] } : { anchor: [0, h.c], focus: [last[0], h.c] });
+    else if (h.head === "row") p.onSel(e.shiftKey ? { anchor: [p.sel.anchor[0], 0], focus: [h.r, last[1]] } : { anchor: [h.r, 0], focus: [h.r, last[1]] });
+    else p.onSel(e.shiftKey ? { anchor: p.sel.anchor, focus: [h.r, h.c] } : { anchor: [h.r, h.c], focus: [h.r, h.c] });
+    drag.current = { kind: "sel", start: 0, orig: 0, idx: h.head === "col" ? 1 : h.head === "row" ? 2 : 0 };
+    (e.target as Element).setPointerCapture(e.pointerId);
+    if (e.pointerType === "mouse") e.preventDefault();
+    sink.current?.focus({ preventScroll: true });
+  };
+
+  const onPointerMove = (e: React.PointerEvent) => {
+    const [px, py] = local(e);
+    const d = drag.current;
+    const el = scroller.current!;
+    if (!d) {
+      const b = nearBorder(px, py);
+      el.style.cursor = b ? (b.axis === "c" ? "col-resize" : "row-resize") : onFillHandle(px, py) && !editing ? "crosshair" : "cell";
+      return;
+    }
+    if (d.kind === "col") { p.onColWidth(d.idx, Math.max(24, Math.round(d.orig + (px - d.start) / z))); return; }
+    if (d.kind === "row") { p.onRowHeight(d.idx, Math.max(16, Math.round(d.orig + (py - d.start) / z))); return; }
+    const h = hit(Math.max(hw + 1, px), Math.max(hh + 1, py));
+    const r = Math.max(0, h.r), c = Math.max(0, h.c);
+    // desplazamiento automático al arrastrar fuera
+    if (px > size.w - 20) el.scrollLeft += 20; else if (px < hw + 10 && el.scrollLeft > 0) el.scrollLeft -= 20;
+    if (py > size.h - 20) el.scrollTop += 20; else if (py < hh + 10 && el.scrollTop > 0) el.scrollTop -= 20;
+    if (d.kind === "ref" && d.refStart) {
+      const q = norm(d.refStart, [r, c]);
+      p.onRefPick(q.r0 === q.r1 && q.c0 === q.c1 ? addr(q.r0, q.c0) : `${addr(q.r0, q.c0)}:${addr(q.r1, q.c1)}`, true);
+      return;
+    }
+    if (d.kind === "fill" && d.rect) {
+      const s = d.rect;
+      const down = Math.abs(r - (r > s.r1 ? s.r1 : s.r0)) >= Math.abs(c - (c > s.c1 ? s.c1 : s.c0));
+      const dst = down ? { ...s, r0: Math.min(s.r0, r), r1: Math.max(s.r1, r) } : { ...s, c0: Math.min(s.c0, c), c1: Math.max(s.c1, c) };
+      d.dst = dst;
+      setFillDst(dst.r0 === s.r0 && dst.r1 === s.r1 && dst.c0 === s.c0 && dst.c1 === s.c1 ? null : dst);
+      return;
+    }
+    if (d.kind === "sel") {
+      if (d.idx === 1) p.onSel({ anchor: [0, p.sel.anchor[1]], focus: [rows - 1, c] });
+      else if (d.idx === 2) p.onSel({ anchor: [p.sel.anchor[0], 0], focus: [r, cols - 1] });
+      else if (r !== p.sel.focus[0] || c !== p.sel.focus[1]) p.onSel({ anchor: p.sel.anchor, focus: [r, c] });
+    }
+  };
+
+  const onPointerUp = () => {
+    const d = drag.current;
+    drag.current = null;
+    if (d?.kind === "fill" && d.rect && d.dst) { p.onFill(d.rect, d.dst); setFillDst(null); }
+    if (d?.kind === "ref") editor.current?.focus();
+  };
+
+  const onDoubleClick = (e: React.MouseEvent) => {
+    const [px, py] = local(e);
+    const b = nearBorder(px, py);
+    if (b) { if (b.axis === "c") autofit(b.i); else p.onRowHeight(b.i, null); return; }
+    const h = hit(px, py);
+    if (h.head || h.r < 0) return;
+    p.onEditStart(null, "edit");
+  };
+
+  /** Ajusta el ancho de una columna a su contenido. */
+  const autofit = (c: number) => {
+    const ctx = canvas.current!.getContext("2d")!;
+    let w = 40;
+    for (const [k, cell] of Object.entries(p.sheet.cells)) {
+      const [, cc] = k.split(",").map(Number);
+      if (cc !== c || !cell.v) continue;
+      const r = Number(k.split(",")[0]);
+      ctx.font = `${cell.st?.b ? "600" : "400"} 13px Inter, system-ui, sans-serif`;
+      w = Math.max(w, ctx.measureText(display(p.calc.value(p.si, r, c), cell.st)).width + 14);
+    }
+    p.onColWidth(c, Math.min(600, Math.ceil(w)));
+  };
+
+  /* ───────────── Teclado ───────────── */
+
+  const SINK = "​";
+  useEffect(() => { if (sink.current && !editing) { sink.current.value = SINK; sink.current.select(); } });
+
+  useEffect(() => {
+    const el = sink.current;
+    if (!el) return;
+    const copy = (e: ClipboardEvent) => p.onCopy(e, false);
+    const cut = (e: ClipboardEvent) => p.onCopy(e, true);
+    const paste = (e: ClipboardEvent) => p.onPaste(e);
+    el.addEventListener("copy", copy); el.addEventListener("cut", cut); el.addEventListener("paste", paste);
+    return () => { el.removeEventListener("copy", copy); el.removeEventListener("cut", cut); el.removeEventListener("paste", paste); };
+  }, [p]);
+
+  const onSinkKey = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.nativeEvent.isComposing) return;
+    if (p.onKey(e)) { e.preventDefault(); return; }
+  };
+  const onSinkInput = (e: React.FormEvent<HTMLTextAreaElement>) => {
+    const v = e.currentTarget.value.replace(SINK, "");
+    if ((e.nativeEvent as InputEvent).isComposing) return;
+    if (v) p.onEditStart(v, "enter");
+    e.currentTarget.value = SINK;
+  };
+
+  const onEditorKey = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.nativeEvent.isComposing) return;
+    const el = e.currentTarget;
+    if (e.key === "Enter" && e.altKey) { e.preventDefault(); const s = el.selectionStart; p.onEditChange(el.value.slice(0, s) + "\n" + el.value.slice(el.selectionEnd)); requestAnimationFrame(() => { el.selectionStart = el.selectionEnd = s + 1; }); return; }
+    if (e.key === "Enter") { e.preventDefault(); p.onEditEnd(true, [e.shiftKey ? -1 : 1, 0]); return; }
+    if (e.key === "Tab") { e.preventDefault(); p.onEditEnd(true, [0, e.shiftKey ? -1 : 1]); return; }
+    if (e.key === "Escape") { e.preventDefault(); p.onEditEnd(false); return; }
+    if (p.editMode === "enter" && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key) && !pickingRefs()) {
+      e.preventDefault();
+      p.onEditEnd(true, e.key === "ArrowUp" ? [-1, 0] : e.key === "ArrowDown" ? [1, 0] : e.key === "ArrowLeft" ? [0, -1] : [0, 1]);
+      return;
+    }
+    if (e.key === "F4") { e.preventDefault(); cycleAbs(el); }
+  };
+
+  /** F4: alterna $A$1 → A$1 → $A1 → A1 en la referencia bajo el cursor. */
+  const cycleAbs = (el: HTMLTextAreaElement) => {
+    const v = el.value, pos = el.selectionStart;
+    const re = /\$?[A-Za-z]{1,3}\$?\d+/g;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(v))) {
+      if (pos < m.index || pos > m.index + m[0].length) continue;
+      const [, cd, col, rd, row] = /^(\$?)([A-Za-z]+)(\$?)(\d+)$/.exec(m[0])!;
+      const next = !cd && !rd ? `$${col}$${row}` : cd && rd ? `${col}$${row}` : !cd && rd ? `$${col}${row}` : `${col}${row}`;
+      const out = v.slice(0, m.index) + next + v.slice(m.index + m[0].length);
+      p.onEditChange(out);
+      const end = m.index + next.length;
+      requestAnimationFrame(() => { el.selectionStart = el.selectionEnd = end; });
+      return;
+    }
+  };
+
+  // Al empezar a editar, el foco pasa al editor con el cursor al final
+  useEffect(() => {
+    if (editing && editor.current && document.activeElement !== editor.current && !(document.activeElement as HTMLElement | null)?.closest?.(".cj-fx")) {
+      const el = editor.current;
+      el.focus({ preventScroll: true });
+      el.selectionStart = el.selectionEnd = el.value.length;
+    }
+    if (!editing && document.activeElement === editor.current) sink.current?.focus({ preventScroll: true });
+  }, [editing]);
+
+  // Posición del editor y de la textarea de teclado (en la celda activa)
+  const [ar, ac] = p.sel.anchor;
+  const ex = sx(ac), ey = sy(ar);
+  const ew = X[ac + 1] - X[ac], eh = Y[ar + 1] - Y[ar];
+  const cellSt = p.sheet.cells[key(ar, ac)]?.st;
+  const edLines = (p.edit ?? "").split("\n");
+  const edW = useMemo(() => {
+    const ctx = measure.getContext("2d");
+    if (!ctx) return 0;
+    ctx.font = `${cellSt?.b ? 600 : 400} ${13 * z}px Inter, system-ui, sans-serif`;
+    return Math.max(...edLines.map((l) => ctx.measureText(l).width)) + 18 * z;
+  }, [edLines, cellSt?.b, z]);
+
+  return (
+    <div ref={wrap} className="cj-grid" onContextMenu={(e) => { e.preventDefault(); const [px, py] = local(e); const h = hit(px, py); const s = selRect(p.sel); if (!h.head && (h.r < s.r0 || h.r > s.r1 || h.c < s.c0 || h.c > s.c1)) p.onSel({ anchor: [h.r, h.c], focus: [h.r, h.c] }); p.onContext(e.clientX, e.clientY); }}>
+      <canvas ref={canvas} className="cj-canvas" aria-hidden />
+      <div
+        ref={scroller}
+        className="cj-scroller"
+        onScroll={onScroll}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+        onDoubleClick={onDoubleClick}
+        role="grid"
+        aria-label={`Hoja ${p.sheet.name}`}
+        aria-rowcount={rows}
+        aria-colcount={cols}
+      >
+        <div style={{ width: hw + X[cols], height: hh + Y[rows] }} />
+      </div>
+      <textarea
+        ref={sink}
+        className="cj-sink"
+        inputMode="none"
+        aria-label={`Celda ${addr(ar, ac)}`}
+        style={{ left: Math.max(hw, Math.min(size.w - 2, ex)), top: Math.max(hh, Math.min(size.h - 2, ey)) }}
+        onKeyDown={onSinkKey}
+        onInput={onSinkInput}
+        onCompositionEnd={(e) => { const v = e.currentTarget.value.replace(SINK, ""); if (v) p.onEditStart(v, "enter"); e.currentTarget.value = SINK; }}
+        spellCheck={false}
+        autoCapitalize="off"
+        autoComplete="off"
+      />
+      {editing && (
+        <textarea
+          ref={editor}
+          className="cj-editor"
+          value={p.edit ?? ""}
+          spellCheck={false}
+          autoCapitalize="off"
+          autoComplete="off"
+          aria-label={`Editar ${addr(ar, ac)}`}
+          onChange={(e) => p.onEditChange(e.target.value)}
+          onKeyDown={onEditorKey}
+          style={{
+            left: ex, top: ey, minWidth: ew + 1, minHeight: eh + 1,
+            width: Math.min(Math.max(ew + 1, edW), size.w - ex - 4), height: Math.max(eh + 1, edLines.length * 17 * z + 8),
+            fontSize: 13 * z,
+            fontWeight: cellSt?.b ? 600 : 400,
+            fontStyle: cellSt?.i ? "italic" : undefined,
+            textAlign: (p.edit ?? "").startsWith("=") ? "left" : cellSt?.align,
+            background: cellSt?.bg,
+            color: cellSt?.color,
+          }}
+        />
+      )}
+    </div>
+  );
+});

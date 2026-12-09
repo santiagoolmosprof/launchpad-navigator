@@ -1,0 +1,176 @@
+/**
+ * Operaciones sobre el libro (puras: devuelven copias). Insertar o borrar filas y columnas
+ * ajusta las fórmulas de todas las hojas; copiar y rellenar desplaza las referencias relativas.
+ */
+import { literal, shiftRefs, translate, Calc, type Scalar } from "./formula";
+import { key, unkey, type CellData, type Rect, type Sheet, type Workbook } from "./model";
+
+export const cloneSheet = (s: Sheet): Sheet => ({ ...s, cells: { ...s.cells }, colW: { ...s.colW }, rowH: { ...s.rowH } });
+
+export function withSheet(book: Workbook, si: number, f: (s: Sheet) => Sheet): Workbook {
+  return { ...book, sheets: book.sheets.map((s, i) => (i === si ? f(cloneSheet(s)) : s)) };
+}
+
+/** Bloque de celdas copiado: contenido y formato relativos a su esquina. */
+export type Clip = { rows: number; cols: number; cells: (CellData | null)[][]; origin: [number, number]; cut?: boolean; sheet?: number };
+
+export function copyRect(s: Sheet, q: Rect): Clip {
+  const cells: (CellData | null)[][] = [];
+  for (let r = q.r0; r <= q.r1; r++) {
+    const row: (CellData | null)[] = [];
+    for (let c = q.c0; c <= q.c1; c++) row.push(s.cells[key(r, c)] ?? null);
+    cells.push(row);
+  }
+  return { rows: q.r1 - q.r0 + 1, cols: q.c1 - q.c0 + 1, cells, origin: [q.r0, q.c0] };
+}
+
+/** Pega un bloque en (r, c). Si el destino es mayor que el bloque y múltiplo, lo repite. */
+export function pasteClip(s: Sheet, clip: Clip, at: Rect, mode: "all" | "values" | "formats" = "all", calc?: Calc, si = 0): Sheet {
+  const reps = { r: Math.max(1, Math.floor((at.r1 - at.r0 + 1) / clip.rows)), c: Math.max(1, Math.floor((at.c1 - at.c0 + 1) / clip.cols)) };
+  for (let rr = 0; rr < reps.r; rr++) for (let cc = 0; cc < reps.c; cc++) {
+    for (let i = 0; i < clip.rows; i++) for (let j = 0; j < clip.cols; j++) {
+      const r = at.r0 + rr * clip.rows + i, c = at.c0 + cc * clip.cols + j;
+      const src = clip.cells[i][j];
+      const k = key(r, c);
+      const prev = s.cells[k];
+      if (mode === "formats") { if (src?.st || prev) s.cells[k] = { v: prev?.v ?? "", st: src?.st }; continue; }
+      let v = src?.v ?? "";
+      if (mode === "values" && v.startsWith("=") && calc) { const x = calc.value(clip.sheet ?? si, clip.origin[0] + i, clip.origin[1] + j); v = scalarText(x); }
+      else if (v.startsWith("=") && !clip.cut) v = translate(v, r - (clip.origin[0] + i), c - (clip.origin[1] + j));
+      const st = mode === "values" ? prev?.st : src?.st;
+      if (!v && !st) delete s.cells[k];
+      else s.cells[k] = st ? { v, st } : { v };
+    }
+  }
+  s.rows = Math.max(s.rows, at.r0 + reps.r * clip.rows + 20);
+  s.cols = Math.max(s.cols, at.c0 + reps.c * clip.cols + 2);
+  return s;
+}
+
+export const scalarText = (x: Scalar) => (x === null ? "" : typeof x === "object" ? x.code : typeof x === "boolean" ? (x ? "TRUE" : "FALSE") : String(x));
+
+export function clearRect(s: Sheet, q: Rect, what: "content" | "all" = "content"): Sheet {
+  for (let r = q.r0; r <= q.r1; r++) for (let c = q.c0; c <= q.c1; c++) {
+    const k = key(r, c);
+    const cell = s.cells[k];
+    if (!cell) continue;
+    if (what === "all" || !cell.st) delete s.cells[k];
+    else s.cells[k] = { v: "", st: cell.st };
+  }
+  return s;
+}
+
+/** Inserta (n > 0) o borra (n < 0) filas o columnas y ajusta las fórmulas de todo el libro. */
+export function shiftAxis(book: Workbook, si: number, axis: "r" | "c", at: number, n: number): Workbook {
+  const target = book.sheets[si].name;
+  const sheets = book.sheets.map((sh, i) => {
+    const s = cloneSheet(sh);
+    const cells: Record<string, CellData> = {};
+    for (const [k, cell] of Object.entries(s.cells)) {
+      let [r, c] = unkey(k);
+      const v = cell.v.startsWith("=") ? shiftRefs(cell.v, sh.name, target, axis, at, n) : cell.v;
+      const next = { ...cell, v };
+      if (i === si) {
+        const pos = axis === "r" ? r : c;
+        if (n < 0 && pos >= at && pos < at - n) continue;
+        if (pos >= at) { if (axis === "r") r += n; else c += n; }
+      }
+      cells[key(r, c)] = next;
+    }
+    s.cells = cells;
+    if (i === si) {
+      const sizes = axis === "r" ? s.rowH : s.colW;
+      const moved: Record<number, number> = {};
+      for (const [p, w] of Object.entries(sizes)) {
+        const pos = Number(p);
+        if (n < 0 && pos >= at && pos < at - n) continue;
+        moved[pos >= at ? pos + n : pos] = w;
+      }
+      if (axis === "r") { s.rowH = moved; s.rows = Math.max(1, s.rows + n); } else { s.colW = moved; s.cols = Math.max(1, s.cols + n); }
+    }
+    return s;
+  });
+  return { ...book, sheets };
+}
+
+/** Rellena hacia abajo o a la derecha desde la primera fila/columna; las series numéricas continúan. */
+export function fill(s: Sheet, src: Rect, dst: Rect): Sheet {
+  const down = dst.r1 > src.r1 || dst.r0 < src.r0;
+  if (down) {
+    for (let c = src.c0; c <= src.c1; c++) {
+      const seed: (CellData | null)[] = [];
+      for (let r = src.r0; r <= src.r1; r++) seed.push(s.cells[key(r, c)] ?? null);
+      const nums = seed.map((x) => (x && !x.v.startsWith("=") ? literal(x.v) : null));
+      const series = seed.length >= 1 && nums.every((x) => typeof x === "number");
+      const step = series && seed.length > 1 ? (nums[nums.length - 1] as number) - (nums[nums.length - 2] as number) : series ? 0 : 0;
+      for (let r = dst.r0; r <= dst.r1; r++) {
+        if (r >= src.r0 && r <= src.r1) continue;
+        const idx = ((r - src.r0) % seed.length + seed.length) % seed.length;
+        const from = seed[idx];
+        const k = key(r, c);
+        if (!from) { delete s.cells[k]; continue; }
+        let v = from.v;
+        if (v.startsWith("=")) v = translate(v, r - (src.r0 + idx), 0);
+        else if (series && seed.length > 1) v = String(Number(((nums[seed.length - 1] as number) + step * (r - src.r1)).toPrecision(15)));
+        s.cells[k] = { ...from, v };
+      }
+    }
+  } else {
+    for (let r = src.r0; r <= src.r1; r++) {
+      const seed: (CellData | null)[] = [];
+      for (let c = src.c0; c <= src.c1; c++) seed.push(s.cells[key(r, c)] ?? null);
+      const nums = seed.map((x) => (x && !x.v.startsWith("=") ? literal(x.v) : null));
+      const series = seed.length > 1 && nums.every((x) => typeof x === "number");
+      const step = series ? (nums[nums.length - 1] as number) - (nums[nums.length - 2] as number) : 0;
+      for (let c = dst.c0; c <= dst.c1; c++) {
+        if (c >= src.c0 && c <= src.c1) continue;
+        const idx = ((c - src.c0) % seed.length + seed.length) % seed.length;
+        const from = seed[idx];
+        const k = key(r, c);
+        if (!from) { delete s.cells[k]; continue; }
+        let v = from.v;
+        if (v.startsWith("=")) v = translate(v, 0, c - (src.c0 + idx));
+        else if (series) v = String(Number(((nums[seed.length - 1] as number) + step * (c - src.c1)).toPrecision(15)));
+        s.cells[k] = { ...from, v };
+      }
+    }
+  }
+  s.rows = Math.max(s.rows, dst.r1 + 20);
+  s.cols = Math.max(s.cols, dst.c1 + 2);
+  return s;
+}
+
+/** Ordena las filas de un rango por una columna (los vacíos siempre al final). */
+export function sortRect(s: Sheet, q: Rect, col: number, asc: boolean, calc: Calc, si: number, header = false): Sheet {
+  const r0 = header ? q.r0 + 1 : q.r0;
+  const rows: { v: Scalar; cells: (CellData | undefined)[]; r: number }[] = [];
+  for (let r = r0; r <= q.r1; r++) {
+    const cells: (CellData | undefined)[] = [];
+    for (let c = q.c0; c <= q.c1; c++) cells.push(s.cells[key(r, c)]);
+    rows.push({ v: calc.value(si, r, col), cells, r });
+  }
+  const rank = (v: Scalar) => (v === null || v === "" ? 3 : typeof v === "number" ? 0 : typeof v === "string" ? 1 : 2);
+  rows.sort((a, b) => {
+    const ra = rank(a.v), rb = rank(b.v);
+    if (ra === 3 || rb === 3) return ra - rb;
+    if (ra !== rb) return asc ? ra - rb : rb - ra;
+    const d = typeof a.v === "number" ? a.v - (b.v as number) : String(a.v).localeCompare(String(b.v), "es", { numeric: true, sensitivity: "base" });
+    return asc ? d : -d;
+  });
+  rows.forEach((row, i) => {
+    const r = r0 + i;
+    row.cells.forEach((cell, j) => {
+      const k = key(r, q.c0 + j);
+      if (!cell) { delete s.cells[k]; return; }
+      s.cells[k] = cell.v.startsWith("=") ? { ...cell, v: translate(cell.v, r - row.r, 0) } : cell;
+    });
+  });
+  return s;
+}
+
+/** Última fila y columna con contenido. */
+export function usedRange(s: Sheet): Rect | null {
+  let r1 = -1, c1 = -1;
+  for (const [k, cell] of Object.entries(s.cells)) { if (!cell.v) continue; const [r, c] = unkey(k); if (r > r1) r1 = r; if (c > c1) c1 = c; }
+  return r1 < 0 ? null : { r0: 0, c0: 0, r1, c1 };
+}

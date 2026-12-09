@@ -62,7 +62,7 @@ const csvCell = (v: Cell) => { const s = v == null ? "" : String(v); return /[";
 /** CSV con «;» y BOM: es lo que Excel en español abre bien con doble clic. */
 export const toCsv = (d: SheetData) => `\uFEFF${[d.headers, ...d.rows].map((r) => r.map(csvCell).join(";")).join("\r\n")}`;
 
-function download(blob: Blob, filename: string) {
+export function download(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;

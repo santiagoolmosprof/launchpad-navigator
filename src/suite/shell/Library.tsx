@@ -101,7 +101,7 @@ export function Library({ back, app, heading, items, templates = [], newLabel = 
             </div>
             <span className="gr-caps">{def.kind}</span>
           </div>
-          {app === "guion" || app === "folio" || app === "vector"
+          {app === "guion" || app === "folio" || app === "vector" || app === "hojas"
             ? entering
               ? <BauhausArt comp={APP_BANNERS[app]!} palette={app} align="left" className="gr-app-banner-art" enter={[0.4, 1]} />
               : <LiveAppBanner app={app} className="gr-app-banner-art" />

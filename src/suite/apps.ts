@@ -70,6 +70,8 @@ export const SUITE_APPS: SuiteApp[] = [
     kind: tt("Hojas de cálculo"),
     description: tt("Tablas, fórmulas y gráficos."),
     icon: Sheet,
+    path: "/hojas",
+    files: tt("Mis hojas"),
     color: PALETTES.hojas.main,
   },
   {
