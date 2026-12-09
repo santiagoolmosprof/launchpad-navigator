@@ -98,7 +98,7 @@ function RecentFiles() {
 
   return (
     <section aria-labelledby="recent-title" className="gr-section">
-      <div className="gr-section-head">
+      <div className="gr-section-head gr-enter" style={{ "--i": 0 } as React.CSSProperties}>
         <h2 id="recent-title" className="gr-h2">{tt("Recientes")} {entries.length > 0 && <span className="gr-count">{entries.length}</span>}</h2>
         <div className="gr-controls">
           <label className="gr-search">
@@ -122,11 +122,11 @@ function RecentFiles() {
         </p>
       ) : (
         <ul className="gr-recent-grid">
-          {list.map((e) => {
+          {list.map((e, n) => {
             const app = getApp(e.kind);
             const title = e.title || tt("Sin título");
             return (
-              <li key={`${e.kind}:${e.id}`} className="gr-file" style={toneVars(app)}>
+              <li key={`${e.kind}:${e.id}`} className="gr-file gr-enter" style={{ ...toneVars(app), "--i": 1 + Math.min(n, 5) } as React.CSSProperties}>
                 <Link to={openPath(e.kind, e.id)} className="gr-file-open" aria-label={tt("Abrir {0} en {1}", title, app.name)}>
                   <span className="gr-file-preview" aria-hidden>
                     {e.thumb
@@ -191,19 +191,44 @@ function ThemeSwitch() {
   );
 }
 
+/** La entrada animada de la portada solo se ve al abrir Gremio, no al volver desde una app. */
+let entered = false;
+
+/** Palabra «gremio.»: las letras suben desde detrás de una máscara y el punto aparece como un círculo. */
+function HeroWord() {
+  return (
+    <h1 className="gr-hero-word" aria-label="gremio.">
+      <span className="gr-wordmark gr-word-mask" aria-hidden>
+        {"gremio".split("").map((ch, i) => <span key={i} className="gr-word-l" style={{ animationDelay: `${300 + i * 34}ms` }}>{ch}</span>)}
+        <span className="gr-word-l gr-word-dot gr-dot">.</span>
+      </span>
+    </h1>
+  );
+}
+
 export default function Launcher() {
   useAppTheme("home", tt("Gremio — Suite creativa"));
   const ready = SUITE_APPS.filter((a) => a.path || a.id === "mesa");
   const soon = SUITE_APPS.filter((a) => !ready.includes(a));
+  // Animación de entrada solo la primera vez; luego se retira la clase para que filtrar no la repita
+  const [entering, setEntering] = useState(() => !entered);
+  useEffect(() => {
+    entered = true;
+    if (!entering) return;
+    const t = window.setTimeout(() => setEntering(false), 2600);
+    return () => window.clearTimeout(t);
+  }, [entering]);
 
   return (
-    <div className="gr-home">
+    <div className={`gr-home${entering ? " is-entering" : ""}`}>
       <section className="gr-hero" aria-label="Gremio">
-        <div className="gr-hero-brand" style={{ background: GREMIO_ORANGE }}>
-          <BauhausArt comp={HOME_BRAND} className="gr-hero-brand-art" />
-          <h1 className="gr-hero-word"><Wordmark text="gremio" /></h1>
+        <div className="gr-hero-in">
+          <div className="gr-hero-brand" style={{ background: GREMIO_ORANGE }}>
+            <BauhausArt comp={HOME_BRAND} className="gr-hero-brand-art" enter={entering ? [0, 0.4] : undefined} />
+            <HeroWord />
+          </div>
+          <BauhausArt comp={HOME_BANNER} align="left" className="gr-hero-art" enter={entering ? [0.4, 1] : undefined} />
         </div>
-        <BauhausArt comp={HOME_BANNER} align="left" className="gr-hero-art" />
       </section>
 
       <div className="gr-home-inner">
@@ -211,17 +236,17 @@ export default function Launcher() {
           <RecentFiles />
 
           <section aria-labelledby="apps-title" className="gr-section">
-            <div className="gr-section-head"><h2 id="apps-title" className="gr-h2">{tt("Aplicaciones")}</h2></div>
+            <div className="gr-section-head gr-enter" style={{ "--i": 4 } as React.CSSProperties}><h2 id="apps-title" className="gr-h2">{tt("Aplicaciones")}</h2></div>
             <ul className="gr-tile-grid">
-              {ready.map((a) => <li key={a.id}><AppTile app={a} /></li>)}
+              {ready.map((a, n) => <li key={a.id} className="gr-enter" style={{ "--i": 5 + n } as React.CSSProperties}><AppTile app={a} /></li>)}
             </ul>
           </section>
 
           <section aria-labelledby="soon-title" className="gr-section is-tight">
-            <div className="gr-section-head"><h2 id="soon-title" className="gr-h3">{tt("Próximamente")}</h2></div>
+            <div className="gr-section-head gr-enter" style={{ "--i": 9 } as React.CSSProperties}><h2 id="soon-title" className="gr-h3">{tt("Próximamente")}</h2></div>
             <ul className="gr-tile-grid">
-              {soon.map((a) => <li key={a.id}><AppTile app={a} /></li>)}
-              <li><AppTile /></li>
+              {soon.map((a, n) => <li key={a.id} className="gr-enter" style={{ "--i": 10 + n } as React.CSSProperties}><AppTile app={a} /></li>)}
+              <li className="gr-enter" style={{ "--i": 10 + soon.length } as React.CSSProperties}><AppTile /></li>
             </ul>
           </section>
         </main>

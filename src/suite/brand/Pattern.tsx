@@ -42,9 +42,27 @@ type ArtProps = {
   align?: "left" | "right";
   className?: string;
   style?: React.CSSProperties;
+  /**
+   * Animación de entrada: cada figura gira hacia su sitio desde fuera de su módulo. Los dos
+   * números dicen qué tramo del ancho de la página ocupa el dibujo (0–1), para que la ola de
+   * entrada recorra el banner entero de izquierda a derecha.
+   */
+  enter?: [number, number];
 };
 
-export function BauhausArt({ comp, palette = "vector", base, align = "right", className, style }: ArtProps) {
+/** Sector circular que se ve dentro del recorte: cuarto (centro en una esquina) o semicírculo (centro en un borde). */
+function pie(cx: number, cy: number, r: number, [x, y, w, h]: Clip): { d: string; span: number } {
+  const e = 1e-6;
+  const onEdge = (cx > x + e && cx < x + w - e) || (cy > y + e && cy < y + h - e);
+  const m = Math.atan2(y + h / 2 - cy, x + w / 2 - cx);
+  const q = Math.PI / 2;
+  const [a0, a1] = onEdge ? [Math.round(m / q) * q - q, Math.round(m / q) * q + q] : [Math.round((m - q / 2) / q) * q, Math.round((m - q / 2) / q) * q + q];
+  const R = r * 1.001;
+  const pt = (a: number) => `${cx + R * Math.cos(a)} ${cy + R * Math.sin(a)}`;
+  return { d: `M${cx} ${cy}L${pt(a0)}A${R} ${R} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${pt(a1)}Z`, span: ((a1 - a0) * 180) / Math.PI };
+}
+
+export function BauhausArt({ comp, palette = "vector", base, align = "right", className, style, enter }: ArtProps) {
   const uid = useId().replace(/:/g, "");
   const tones = PALETTES[palette];
   const b = base ?? tones.main;
@@ -57,6 +75,14 @@ export function BauhausArt({ comp, palette = "vector", base, align = "right", cl
   };
   const shapes = comp.ops.map((op, i) => {
     if (op[0] === "R") return <rect key={i} x={op[1]} y={op[2]} width={op[3]} height={op[4]} fill={paint(op[5], tones, b)} />;
+    if (op[0] === "C" && enter) {
+      const [, cx, cy, r, p, c = [0, 0, comp.w, comp.h] as Clip] = op;
+      const { d, span } = pie(cx, cy, r, c);
+      const inner = r <= 1.05;
+      const xf = enter[0] + (Math.max(0, c[0]) / comp.w) * (enter[1] - enter[0]);
+      const anim = { "--gr-from": `${(i % 2 ? 1 : -1) * span}deg`, transformOrigin: `${cx}px ${cy}px`, animationDuration: `${inner ? 620 : 760}ms`, animationDelay: `${Math.round(40 + xf * 520 + (inner ? 110 : 0))}ms` } as React.CSSProperties;
+      return <g key={i} clipPath={clipId(c)}><path d={d} fill={paint(p, tones, b)} className="gr-sweep" style={anim} /></g>;
+    }
     if (op[0] === "C") return <circle key={i} cx={op[1]} cy={op[2]} r={op[3]} fill={paint(op[4], tones, b)} clipPath={clipId(op[5])} />;
     return <path key={i} d={op[1]} fill={paint(op[2], tones, b)} clipPath={clipId(op[3])} />;
   });
