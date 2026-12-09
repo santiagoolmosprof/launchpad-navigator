@@ -4,7 +4,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { getApp, SUITE_APPS, tonesOf, type SuiteApp } from "./apps";
 import { AppGlyph, Wordmark } from "./brand/AppGlyph";
 import { CardMenu } from "./brand/CardMenu";
-import { BauhausArt, HOME_BANNER, TILES } from "./brand/Pattern";
+import { BauhausArt, HOME_BANNER, HOME_BRAND, TILES } from "./brand/Pattern";
 import { GREMIO_ORANGE } from "./brand/palette";
 import { ATELIER_ACCEPT, readAtelierFile, type AtelierKind } from "./storage/atelier";
 import { listEntries, onRegistryChange, openPath, putInbox, removeEntry, type SuiteEntry } from "./storage/registry";
@@ -200,6 +200,7 @@ export default function Launcher() {
     <div className="gr-home">
       <section className="gr-hero" aria-label="Gremio">
         <div className="gr-hero-brand" style={{ background: GREMIO_ORANGE }}>
+          <BauhausArt comp={HOME_BRAND} className="gr-hero-brand-art" />
           <h1 className="gr-hero-word"><Wordmark text="gremio" /></h1>
         </div>
         <BauhausArt comp={HOME_BANNER} align="left" className="gr-hero-art" />

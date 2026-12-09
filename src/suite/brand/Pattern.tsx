@@ -83,6 +83,17 @@ export const HOME_BANNER = B([
   ["R", 6, 0, 2, 2, "foto:l"], ["C", 8, 2, 2, "foto:m", [6, 0, 2, 2]], ["C", 7, 2, 1, "foto:d", [6, 1, 2, 1]],
 ]);
 
+/**
+ * Área de marca de la portada (5,4 × 2 módulos, anclada a la derecha): disco naranja bajo
+ * «gremio.» y cuartos de círculo de radio 2 y 1 junto a la retícula, sobre naranja oscuro.
+ */
+export const HOME_BRAND: Comp = { w: 5.4, h: 2, ops: [
+  ["R", 0, 0, 5.4, 2, "vector:d"],
+  ["C", 2.12, 0, 2.1, "#C46F45"],
+  ["C", 5.4, 2, 2, "vector:l"],
+  ["C", 5.4, 2, 1, "c"],
+] };
+
 /** Banners monocromos de cada app. */
 export const APP_BANNERS: Partial<Record<PaletteId, Comp>> = {
   guion: B([
