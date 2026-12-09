@@ -42,6 +42,8 @@ type Props = {
   onRefPick: (ref: string, replaceLast: boolean) => void;
   onCopy: (e: ClipboardEvent, cut: boolean) => void;
   onPaste: (e: ClipboardEvent) => void;
+  /** Capa sobre las celdas (gráficos). Recibe el desplazamiento y el zoom. */
+  overlay?: (scroll: { x: number; y: number }, z: number) => React.ReactNode;
 };
 
 const REF_COLORS = ["#2F6FD0", "#C6413A", "#3E8E4F", "#8B4FC7", "#D07A1F", "#16858F"];
@@ -92,7 +94,7 @@ export const Grid = forwardRef<GridHandle, Props>(function Grid(p, ref) {
   }, [hw, hh, fx, fy, X, Y, scroll]);
 
   useImperativeHandle(ref, () => ({
-    focus: () => sink.current?.focus({ preventScroll: true }),
+    focus: () => { const el = sink.current; if (!el) return; el.focus({ preventScroll: true }); el.value = SINK; el.select(); },
     scrollTo: (r, c) => {
       const el = scroller.current;
       if (!el) return;
@@ -439,7 +441,7 @@ export const Grid = forwardRef<GridHandle, Props>(function Grid(p, ref) {
   /* ───────────── Teclado ───────────── */
 
   const SINK = "​";
-  useEffect(() => { if (sink.current && !editing) { sink.current.value = SINK; sink.current.select(); } });
+  useEffect(() => { const el = sink.current; if (el && !editing && document.activeElement === el) { el.value = SINK; el.select(); } });
 
   useEffect(() => {
     const el = sink.current;
@@ -536,6 +538,7 @@ export const Grid = forwardRef<GridHandle, Props>(function Grid(p, ref) {
       >
         <div style={{ width: hw + X[cols], height: hh + Y[rows] }} />
       </div>
+      {p.overlay && <div className="cj-overlay" style={{ left: hw, top: hh }}>{p.overlay(scroll, z)}</div>}
       <textarea
         ref={sink}
         className="cj-sink"

@@ -24,6 +24,26 @@ export interface CellStyle {
 
 export interface CellData { v: string; st?: CellStyle }
 
+export type ChartType = "column" | "bar" | "line" | "area" | "pie";
+
+/** Gráfico flotante sobre la hoja. Posición y tamaño en píxeles de la hoja al 100 %. */
+export interface Chart {
+  id: string;
+  type: ChartType;
+  /** Rango de datos en la misma hoja («A1:C7»). */
+  range: string;
+  title?: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Series en filas en lugar de en columnas. */
+  byRow?: boolean;
+  stacked?: boolean;
+  /** Ocultar la leyenda (con dos o más series se muestra por defecto). */
+  noLegend?: boolean;
+}
+
 export interface Sheet {
   id: string;
   name: string;
@@ -36,6 +56,7 @@ export interface Sheet {
   freezeC?: number;
   rows: number;
   cols: number;
+  charts?: Chart[];
 }
 
 export interface Workbook {
@@ -78,6 +99,13 @@ export const norm = (a: [number, number], b: [number, number]): Rect => ({ r0: M
 export const rectAddr = (q: Rect) => (q.r0 === q.r1 && q.c0 === q.c1 ? addr(q.r0, q.c0) : `${addr(q.r0, q.c0)}:${addr(q.r1, q.c1)}`);
 
 export const newSheetId = () => `s${Math.random().toString(36).slice(2, 9)}`;
+export const newChartId = () => `g${Math.random().toString(36).slice(2, 9)}`;
+
+export function parseRange(a: string): Rect | null {
+  const [p, q] = a.replace(/^=/, "").split(":");
+  const A = parseAddr(p ?? ""), B = parseAddr(q ?? p ?? "");
+  return A && B ? norm(A, B) : null;
+}
 
 export function blankSheet(name: string, rows = 200, cols = 26): Sheet {
   return { id: newSheetId(), name, cells: {}, colW: {}, rowH: {}, rows, cols };

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast, Toaster } from "sonner";
 import {
-  AlignCenter, AlignLeft, AlignRight, ArrowDownAZ, ArrowUpAZ, Bold, Download, Euro, Italic, Minus, PaintBucket, Percent, Plus, Redo2, Sigma, Snowflake, Strikethrough, Type, Underline, Undo2, WrapText, X,
+  AlignCenter, AlignLeft, BarChart3, AlignRight, ArrowDownAZ, ArrowUpAZ, Bold, Download, Euro, Italic, Minus, PaintBucket, Percent, Plus, Redo2, Sigma, Snowflake, Strikethrough, Type, Underline, Undo2, WrapText, X,
 } from "lucide-react";
 import { ActionButton, AppFrame, AppHeader, StatusBar, ToolButton, ToolGroup, Toolbar, ZoomControl, type SaveState } from "@/suite/shell/AppShell";
 import { Library } from "@/suite/shell/Library";
@@ -12,9 +12,13 @@ import { downloadAtelier, isAtelierName, readAtelierFile } from "@/suite/storage
 import { download, fileSlug } from "@/suite/sheets";
 import { tt } from "@/suite/i18n";
 import { Grid, selRect, type GridHandle, type Sel } from "./components/Grid";
+import { ChartLayer } from "./components/ChartLayer";
+import { ChartPanel } from "./components/ChartPanel";
+import { FindPanel, type FindHit } from "./components/FindPanel";
+import { currentRegion } from "./lib/chart";
 import { Calc, FErr, FUNCTION_NAMES, renameSheetRefs } from "./lib/formula";
 import { display, editText, parseInput } from "./lib/format";
-import { addr, blankSheet, key, newSheetId, parseAddr, rectAddr, type CellStyle, type NumFmt, type Sheet, type Workbook } from "./lib/model";
+import { addr, blankSheet, colW, key, newChartId, newSheetId, rowH, type Chart, type ChartType, parseAddr, rectAddr, type CellStyle, type NumFmt, type Sheet, type Workbook } from "./lib/model";
 import { clearRect, cloneSheet, copyRect, fill, pasteClip, shiftAxis, sortRect, usedRange, withSheet, type Clip } from "./lib/ops";
 import { exportCsv, exportXlsx, importXlsx, parseDelimited, sheetFromRows } from "./lib/xlsx";
 import { TEMPLATES } from "./lib/templates";
@@ -79,6 +83,9 @@ export default function CajalApp() {
   const [ctx, setCtx] = useState<{ x: number; y: number; items?: CtxItem[] } | null>(null);
   const [renaming, setRenaming] = useState<number | null>(null);
   const [nameBox, setNameBox] = useState<string | null>(null);
+  const [chartSel, setChartSel] = useState<string | null>(null);
+  const [chartPanel, setChartPanel] = useState(false);
+  const [find, setFind] = useState<null | "find" | "replace">(null);
   const [dark, setDark] = useState(() => document.documentElement.dataset.theme === "dark");
   const hist = useRef<{ past: Workbook[]; future: Workbook[] }>({ past: [], future: [] });
   const gridRef = useRef<GridHandle>(null);
@@ -508,6 +515,7 @@ export default function CajalApp() {
     commit({ ...book, sheets, active: i + d });
   };
   const selectSheet = (i: number) => {
+    setChartSel(null); setChartPanel(false);
     if (!book) return;
     if (edit !== null && edit.startsWith("=")) {
       // al escribir una fórmula se puede cambiar de hoja para elegir una referencia
@@ -525,6 +533,10 @@ export default function CajalApp() {
   const onKey = (e: React.KeyboardEvent): boolean => {
     const ctrl = e.ctrlKey || e.metaKey;
     const k = e.key;
+    if (chartSel && editRef.current === null) {
+      if (k === "Delete" || k === "Backspace") { deleteChart(chartSel); return true; }
+      if (k === "Escape") { setChartSel(null); setChartPanel(false); return true; }
+    }
     if (editRef.current !== null) {
       if (k === "Enter") { endEdit(true, [e.shiftKey ? -1 : 1, 0]); return true; }
       if (k === "Tab") { endEdit(true, [0, e.shiftKey ? -1 : 1]); return true; }
@@ -615,6 +627,49 @@ export default function CajalApp() {
     return () => { window.removeEventListener("pointerdown", close); window.removeEventListener("keydown", esc); };
   }, [ctx]);
 
+  /* ───────────── Gráficos ───────────── */
+
+  const insertChart = (type: ChartType = "column") => {
+    if (!sheet) return;
+    let q = rect;
+    if (q.r0 === q.r1 && q.c0 === q.c1) {
+      q = currentRegion(sheet, q.r0, q.c0);
+      // con la región automática se dejan fuera la fila y la columna de totales
+      const isTotal = (r: number, c: number) => /^(total|totales|suma|sum)\b/i.test(String(calc?.value(si, r, c) ?? "").trim());
+      if (q.r1 - q.r0 > 1 && isTotal(q.r1, q.c0)) q = { ...q, r1: q.r1 - 1 };
+      if (q.c1 - q.c0 > 1 && isTotal(q.r0, q.c1)) q = { ...q, c1: q.c1 - 1 };
+    }
+    if (q.r0 === q.r1 && q.c0 === q.c1) { toast.message(tt("Selecciona los datos que quieres representar.")); return; }
+    let x = 0, y = 0;
+    const lastCol = Math.max(q.c1, currentRegion(sheet, q.r0, q.c0).c1);
+    for (let c = 0; c <= lastCol; c++) x += colW(sheet, c);
+    for (let r = 0; r < q.r0; r++) y += rowH(sheet, r);
+    const chart: Chart = { id: newChartId(), type, range: rectAddr(q), x: x + 24, y, w: 480, h: 300 };
+    change((s) => ({ ...s, charts: [...(s.charts ?? []), chart] }));
+    setChartSel(chart.id); setChartPanel(true);
+  };
+  const updateChart = (c: Chart) => change((s) => ({ ...s, charts: (s.charts ?? []).map((x) => (x.id === c.id ? c : x)) }));
+  const deleteChart = (id: string) => { change((s) => ({ ...s, charts: (s.charts ?? []).filter((x) => x.id !== id) })); setChartSel(null); setChartPanel(false); requestAnimationFrame(() => gridRef.current?.focus()); };
+  const activeChart = chartSel ? sheet?.charts?.find((c) => c.id === chartSel) ?? null : null;
+  const chartFmt = (v: number) => display(v, { dec: Number.isInteger(v) ? 0 : 2 });
+
+  /* ───────────── Buscar ───────────── */
+
+  const findGo = (h: FindHit) => {
+    const b = bookRef.current;
+    if (!b) return;
+    if (b.active !== h.si) { const nb = { ...b, active: h.si }; bookRef.current = nb; setBook(nb); }
+    setSel({ anchor: [h.r, h.c], focus: [h.r, h.c] });
+    requestAnimationFrame(() => gridRef.current?.scrollTo(h.r, h.c));
+  };
+  const findReplace = (edits: (FindHit & { text: string })[]) => {
+    const b = bookRef.current;
+    if (!b) return;
+    const sheets = b.sheets.map((s, i) => (edits.some((e) => e.si === i) ? cloneSheet(s) : s));
+    for (const e of edits) writeCell(sheets[e.si], e.r, e.c, e.text);
+    commit({ ...b, sheets });
+  };
+
   /* ───────────── Menús ───────────── */
 
   const menus: MenuDef[] = [
@@ -642,6 +697,9 @@ export default function CajalApp() {
       { label: tt("Rellenar hacia abajo"), sc: `${mod}D`, run: () => fillDir("down") },
       { label: tt("Rellenar a la derecha"), sc: `${mod}R`, run: () => fillDir("right") },
       { label: tt("Borrar contenido"), sc: "Supr", run: () => clearSel() },
+      "-",
+      { label: tt("Buscar…"), sc: `${mod}F`, run: () => setFind("find") },
+      { label: tt("Buscar y reemplazar…"), sc: `${mod}H`, run: () => setFind("replace") },
       { label: tt("Seleccionar todo"), sc: `${mod}A`, run: () => setSel({ anchor: [0, 0], focus: [(sheet?.rows ?? 1) - 1, (sheet?.cols ?? 1) - 1] }) },
     ] },
     { title: tt("Ver"), items: [
@@ -663,6 +721,13 @@ export default function CajalApp() {
       { label: tt("Columna a la derecha"), run: () => insert("c", true) },
       { label: tt("Hoja nueva"), run: addSheet },
       "-",
+      { sub: tt("Gráfico"), items: [
+        { label: tt("Columnas"), run: () => insertChart("column") },
+        { label: tt("Barras"), run: () => insertChart("bar") },
+        { label: tt("Líneas"), run: () => insertChart("line") },
+        { label: tt("Área"), run: () => insertChart("area") },
+        { label: tt("Circular"), run: () => insertChart("pie") },
+      ] },
       { sub: tt("Función"), items: [
         ["SUMA", tt("Suma")], ["PROMEDIO", tt("Promedio")], ["CONTAR", tt("Contar números")], ["MAX", tt("Máximo")], ["MIN", tt("Mínimo")],
       ].map(([f, l]) => ({ label: `${l} · ${f}`, run: () => autosum(f) })).concat([
@@ -699,6 +764,8 @@ export default function CajalApp() {
       const ctrl = e.ctrlKey || e.metaKey;
       if (ctrl && e.key.toLowerCase() === "p") { e.preventDefault(); print(); }
       if (ctrl && e.key.toLowerCase() === "o") { e.preventDefault(); fileRef.current?.click(); }
+      if (ctrl && !e.shiftKey && e.key.toLowerCase() === "f") { e.preventDefault(); setFind((f) => f ?? "find"); }
+      if (ctrl && e.key.toLowerCase() === "h") { e.preventDefault(); setFind("replace"); }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -820,6 +887,7 @@ export default function CajalApp() {
           <ToolButton title={tt("Ordenar de A a Z")} onClick={() => sort(true)}><ArrowDownAZ /></ToolButton>
           <ToolButton title={tt("Ordenar de Z a A")} onClick={() => sort(false)}><ArrowUpAZ /></ToolButton>
           <ToolButton title={sheet.freezeR ? tt("Movilizar paneles") : tt("Inmovilizar la primera fila")} active={!!sheet.freezeR || !!sheet.freezeC} onClick={() => setFreeze(sheet.freezeR || sheet.freezeC ? 0 : 1, 0)}><Snowflake /></ToolButton>
+          <ToolButton title={tt("Insertar gráfico")} onClick={() => insertChart()}><BarChart3 /></ToolButton>
         </ToolGroup>
       </Toolbar>
 
@@ -853,13 +921,14 @@ export default function CajalApp() {
         {cellValue instanceof FErr && edit === null && <span className="cj-fx-err" title={errorHelp(cellValue.code)}>{errorHelp(cellValue.code)}</span>}
       </div>
 
+      <div className="st-body cj-body">
       <Grid
         ref={gridRef}
         sheet={sheet}
         si={si}
         calc={calc}
         sel={sel}
-        onSel={(s) => { setSel(s); }}
+        onSel={(s) => { setSel(s); if (chartSel) setChartSel(null); }}
         edit={edit}
         editMode={editMode}
         onEditStart={startEdit}
@@ -877,7 +946,16 @@ export default function CajalApp() {
         onRefPick={refPick}
         onCopy={onCopy}
         onPaste={onPaste}
+        overlay={(scroll, z) => (
+          <ChartLayer sheet={sheet} si={si} calc={calc} scroll={scroll} z={z} dark={dark} selected={chartSel} fmt={chartFmt}
+            onSelect={(id) => { setChartSel(id); requestAnimationFrame(() => gridRef.current?.focus()); }}
+            onChange={updateChart}
+            onEdit={(id) => { setChartSel(id); setChartPanel(true); }} />
+        )}
       />
+      {find && calc && <FindPanel book={book} si={si} calc={calc} replace={find === "replace"} onGo={findGo} onReplace={findReplace} onClose={() => { setFind(null); requestAnimationFrame(() => gridRef.current?.focus()); }} />}
+      {chartPanel && activeChart && <ChartPanel chart={activeChart} selection={rectAddr(rect)} onChange={updateChart} onDelete={() => deleteChart(activeChart.id)} onClose={() => setChartPanel(false)} />}
+      </div>
       {edit !== null && suggest.length > 0 && document.activeElement?.classList.contains("cj-editor") && (
         <div className="cj-suggest is-floating" role="listbox" aria-label={tt("Funciones")}>
           {suggest.map((f) => <button key={f} type="button" role="option" aria-selected={false} onPointerDown={(e) => { e.preventDefault(); applySuggest(f); }}>{f}</button>)}

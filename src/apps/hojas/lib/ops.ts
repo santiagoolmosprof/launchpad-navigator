@@ -5,7 +5,7 @@
 import { literal, shiftRefs, translate, Calc, type Scalar } from "./formula";
 import { key, unkey, type CellData, type Rect, type Sheet, type Workbook } from "./model";
 
-export const cloneSheet = (s: Sheet): Sheet => ({ ...s, cells: { ...s.cells }, colW: { ...s.colW }, rowH: { ...s.rowH } });
+export const cloneSheet = (s: Sheet): Sheet => ({ ...s, cells: { ...s.cells }, colW: { ...s.colW }, rowH: { ...s.rowH }, ...(s.charts ? { charts: s.charts.map((c) => ({ ...c })) } : {}) });
 
 export function withSheet(book: Workbook, si: number, f: (s: Sheet) => Sheet): Workbook {
   return { ...book, sheets: book.sheets.map((s, i) => (i === si ? f(cloneSheet(s)) : s)) };
@@ -87,6 +87,8 @@ export function shiftAxis(book: Workbook, si: number, axis: "r" | "c", at: numbe
         moved[pos >= at ? pos + n : pos] = w;
       }
       if (axis === "r") { s.rowH = moved; s.rows = Math.max(1, s.rows + n); } else { s.colW = moved; s.cols = Math.max(1, s.cols + n); }
+      // los gráficos siguen a sus datos
+      if (s.charts) s.charts = s.charts.map((ch) => { const r = shiftRefs(`=${ch.range}`, sh.name, target, axis, at, n).slice(1); return r.includes("#REF!") ? ch : { ...ch, range: r }; });
     }
     return s;
   });

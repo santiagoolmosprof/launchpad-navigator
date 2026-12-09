@@ -107,3 +107,31 @@ describe("Cajal · XLSX", () => {
     expect(new Calc(back).value(0, 3, 1)).toBeCloseTo(1200.15);
   });
 });
+
+import { chartData, currentRegion, niceTicks } from "@/apps/hojas/lib/chart";
+
+describe("Cajal · gráficos", () => {
+  const data = [["Mes", "Libros", "Guiones"], ["Enero", 10, 4], ["Febrero", 12, "=B3/2"], ["Marzo", null, 7]];
+  it("lee cabeceras, categorías y fórmulas del rango", () => {
+    const b = book(sheetFrom("Datos", data));
+    const d = chartData({ id: "g", type: "column", range: "A1:C4", x: 0, y: 0, w: 400, h: 300 }, b.sheets[0], 0, new Calc(b))!;
+    expect(d.categories).toEqual(["Enero", "Febrero", "Marzo"]);
+    expect(d.series.map((s) => s.name)).toEqual(["Libros", "Guiones"]);
+    expect(d.series[1].values).toEqual([4, 6, 7]);
+    expect(d.series[0].values[2]).toBeNull();
+  });
+  it("series en filas, región actual y escala", () => {
+    const b = book(sheetFrom("Datos", data));
+    const d = chartData({ id: "g", type: "line", range: "A1:C4", byRow: true, x: 0, y: 0, w: 400, h: 300 }, b.sheets[0], 0, new Calc(b))!;
+    expect(d.categories).toEqual(["Libros", "Guiones"]);
+    expect(d.series.map((s) => s.name)).toEqual(["Enero", "Febrero", "Marzo"]);
+    expect(currentRegion(b.sheets[0], 1, 1)).toEqual({ r0: 0, c0: 0, r1: 3, c1: 2 });
+    expect(niceTicks(0, 13)).toEqual([0, 5, 10, 15]);
+  });
+  it("al insertar filas el rango del gráfico se desplaza", () => {
+    const s = sheetFrom("Datos", data);
+    s.charts = [{ id: "g", type: "column", range: "A1:C4", x: 0, y: 0, w: 400, h: 300 }];
+    const b2 = shiftAxis(book(s), 0, "r", 0, 2);
+    expect(b2.sheets[0].charts![0].range).toBe("A3:C6");
+  });
+});
