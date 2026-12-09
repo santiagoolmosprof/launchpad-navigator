@@ -144,16 +144,22 @@
   .gr-lib-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
   .gr-lib .st-lib-notice { margin-top: 6px; }
   .gr-btn { height: 32px; padding: 0 13px; border-radius: 6px; font-size: 12.5px; font-weight: 500; }
-  .gr-template-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; padding-bottom: 28px; border-bottom: 1px solid var(--border); }
-  .gr-template { display: flex; align-items: center; gap: 12px; padding: 9px; text-align: left; border-radius: 8px; border: 1px solid var(--border); background: var(--card); transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease; }
-  .gr-template:hover { transform: translateY(-1px); border-color: var(--tone-light); box-shadow: 0 12px 24px -20px var(--tone-dark); }
+  /* Tarjeta de plantilla: misma familia que las de archivo (portada a sangre arriba, texto abajo) */
+  .gr-template-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; padding-bottom: 32px; border-bottom: 1px solid var(--border); }
+  .gr-template { display: flex; flex-direction: column; overflow: hidden; padding: 0; text-align: left; border-radius: 8px; border: 1px solid var(--border); background: var(--card); transition: transform 0.15s ease, box-shadow 0.15s ease; }
+  .gr-template:hover { transform: translateY(-2px); box-shadow: 0 14px 28px -18px rgb(53 47 43 / 0.5); }
   .gr-template:focus-visible { outline: 3px solid var(--tone-main); outline-offset: 2px; }
-  .gr-template-art { display: block; width: 72px; height: 72px; flex-shrink: 0; border-radius: 4px; }
-  .gr-template-body { display: flex; flex-direction: column; min-width: 0; }
-  .gr-template-tag { margin-bottom: 3px; font-size: 9.5px; font-weight: 500; letter-spacing: 0.16em; text-transform: uppercase; color: var(--brand-ink, var(--tone-main)); }
-  .gr-template-body strong { font-size: 13.5px; font-weight: 600; line-height: 1.25; }
-  .gr-template-kind { margin-top: 3px; font-size: 11.5px; color: var(--muted-foreground); }
-  .gr-template-desc { margin-top: 2px; display: -webkit-box; overflow: hidden; font-size: 11px; line-height: 1.4; color: var(--muted-foreground); opacity: 0.85; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .gr-template-cover { position: relative; display: block; height: 132px; overflow: hidden; }
+  .gr-template-art { display: block; width: 100%; height: 100%; }
+  .gr-template-sheet { transform-box: fill-box; transform-origin: 50% 50%; transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1); }
+  .gr-template:hover .gr-template-sheet { transform: translateY(-1.5px) scale(1.04); }
+  .gr-template-tag { position: absolute; top: 10px; left: 10px; padding: 3px 8px; border-radius: 999px; font-size: 9.5px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--tone-dark); background: rgb(255 255 255 / 0.72); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+  .gr-template-body { display: flex; align-items: center; gap: 10px; min-height: 58px; padding: 10px 10px 10px 14px; border-top: 1px solid var(--border); }
+  .gr-template-text { flex: 1; min-width: 0; }
+  .gr-template-text strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
+  .gr-template-desc { display: block; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--muted-foreground); }
+  .gr-template-add { display: grid; place-items: center; width: 30px; height: 30px; flex-shrink: 0; border-radius: 50%; color: var(--tone-main); background: var(--tone-sel); transition: background 0.15s, color 0.15s; }
+  .gr-template:hover .gr-template-add { color: #fff; background: var(--tone-main); }
   .gr-lib .st-lib-toolbar { margin-top: 30px; }
   .gr-lib .gr-empty { border-style: dashed; }
 
@@ -172,7 +178,7 @@
     .gr-tile { min-height: 0; padding: 12px; }
     .gr-tile-text strong { font-size: 16px; }
     .gr-tile-text span { font-size: 10.5px; }
-    .gr-template-grid { grid-template-columns: 1fr; }
+    .gr-template-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
     .gr-file-preview { height: 132px; }
   }
 

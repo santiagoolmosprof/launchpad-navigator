@@ -150,14 +150,34 @@ const fallback: Art = (t) => <>
   <path d="M44 50V36a14 14 0 0 0-14 14z" fill={t.main} />
 </>;
 
-export function TemplateArt({ app, id, className }: { app: PaletteId; id: string; className?: string }) {
+/**
+ * `cover`: portada ancha de la tarjeta de plantilla. La miniatura va como una hoja centrada, con
+ * una sombra dura y dos cuartos de círculo en los bordes, el mismo lenguaje que los bloques de app.
+ */
+export function TemplateArt({ app, id, className, cover = false }: { app: PaletteId; id: string; className?: string; cover?: boolean }) {
   const uid = useId().replace(/:/g, "");
   const tones = PALETTES[app];
   const art = ARTS[app]?.[id] ?? fallback;
+  if (!cover) {
+    return (
+      <svg aria-hidden="true" viewBox="0 0 56 56" className={className}>
+        <rect width="56" height="56" fill={tones.sel} />
+        {art(tones, uid)}
+      </svg>
+    );
+  }
   return (
-    <svg aria-hidden="true" viewBox="0 0 56 56" className={className}>
-      <rect width="56" height="56" fill={tones.sel} />
-      {art(tones, uid)}
+    <svg aria-hidden="true" viewBox="-42 -6 140 68" preserveAspectRatio="xMidYMid slice" className={className}>
+      <rect x="-42" y="-6" width="140" height="68" fill={tones.sel} />
+      <circle cx="-42" cy="62" r="36" fill={tones.light} opacity="0.32" />
+      <circle cx="-42" cy="62" r="18" fill={tones.light} opacity="0.4" />
+      <circle cx="98" cy="-6" r="28" fill={tones.light} opacity="0.32" />
+      <g transform="translate(6.16 6.16) scale(0.78)"><g className="gr-template-sheet">
+        <rect x="2.5" y="2.5" width="56" height="56" rx="2" fill={tones.dark} opacity="0.16" />
+        <rect width="56" height="56" rx="2" fill="#FFFDF9" />
+        <g clipPath={`url(#${uid}sq)`}>{art(tones, uid)}</g>
+      </g></g>
+      <defs><clipPath id={`${uid}sq`}><rect width="56" height="56" rx="2" /></clipPath></defs>
     </svg>
   );
 }

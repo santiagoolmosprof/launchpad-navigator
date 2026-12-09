@@ -43,6 +43,7 @@ export const EN: Record<string, string> = {
   "Abrir o importar (Gremio, Fountain, Final Draft, texto)…": "Open or import (Gremio, Fountain, Final Draft, text)…",
   "Abrir o importar (Gremio, Word, ODT, Markdown, texto, HTML)…": "Open or import (Gremio, Word, ODT, Markdown, text, HTML)…",
   "Abrir {0}": "Open {0}",
+  "Nuevo a partir de «{0}»": "New from “{0}”",
   "Abrir {0} en {1}": "Open {0} in {1}",
   "Abrir {0}, {1}": "Open {0}, {1}",
   "Académico": "Academic",
