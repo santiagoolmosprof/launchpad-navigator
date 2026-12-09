@@ -11,7 +11,9 @@ import { resolveStyle, type StyleDef, type StyleId } from "./styles";
 
 type Family = "helvetica" | "times" | "courier";
 interface RunStyle { family: Family; bold: boolean; italic: boolean; underline: boolean; strike: boolean; size: number; color: string; link?: string; sup?: boolean }
-interface Run { text: string; style: RunStyle; note?: string }
+/** Imagen dentro de la línea (ecuaciones): medidas en pt y bajada bajo la línea base. */
+interface InlineImage { src: string; w: number; h: number; drop: number }
+interface Run { text: string; style: RunStyle; note?: string; image?: InlineImage }
 interface Para {
   kind: "para"; runs: Run[]; align: "left" | "center" | "right" | "justify"; indent: number; right: number;
   before: number; after: number; lineHeight: number; marker?: string; quote?: boolean; heading?: number; keepNext?: boolean; code?: boolean;
@@ -42,7 +44,13 @@ function collectRuns(node: Node, st: RunStyle, upper: boolean, out: Run[]) {
   const tag = el.tagName.toLowerCase();
   if (tag === "br") { out.push({ text: "\n", style: st }); return; }
   if (tag === "sup" && el.hasAttribute("data-footnote")) { out.push({ text: "", style: { ...st, sup: true }, note: el.getAttribute("data-footnote") ?? "" }); return; }
-  if (tag === "img") return;
+  if (tag === "img") {
+    // Ecuaciones: imagen en la línea, con su tamaño y su bajada (el resto de imágenes van aparte).
+    const src = el.getAttribute("src") ?? "";
+    const w = Number(el.getAttribute("width")), h = Number(el.getAttribute("height"));
+    if (el.hasAttribute("data-inline") && src.startsWith("data:image/") && w && h) out.push({ text: "", style: st, image: { src, w: w * 0.75, h: h * 0.75, drop: Math.max(0, -Number(el.getAttribute("data-valign") || 0)) * 0.75 } });
+    return;
+  }
   const next: RunStyle = { ...st };
   if (tag === "strong" || tag === "b") next.bold = true;
   if (tag === "em" || tag === "i") next.italic = true;
@@ -133,7 +141,7 @@ const setFont = (pdf: JsPDF, s: RunStyle, size = s.size) => {
   pdf.setFontSize(size);
 };
 
-interface Piece { text: string; style: RunStyle; width: number; space: boolean; note?: number }
+interface Piece { text: string; style: RunStyle; width: number; space: boolean; note?: number; image?: InlineImage }
 interface Line { pieces: Piece[]; width: number; height: number; ascent: number; last: boolean }
 
 /** Corta un párrafo en líneas de ancho `width` (pt). Las notas al pie se numeran con `noteNo`. */
@@ -142,6 +150,7 @@ function breakLines(pdf: JsPDF, p: Para, width: number, noteNo: () => number): {
   const tokens: Piece[] = [];
   const hard: number[] = [];
   for (const r of p.runs) {
+    if (r.image) { tokens.push({ text: "", style: r.style, width: r.image.w, space: false, image: r.image }); continue; }
     if (r.note !== undefined) {
       const n = noteNo(); notes.push({ n, text: r.note });
       const st = { ...r.style, size: r.style.size * 0.62, sup: true };
@@ -160,8 +169,16 @@ function breakLines(pdf: JsPDF, p: Para, width: number, noteNo: () => number): {
   let cur: Piece[] = []; let w = 0;
   const lineOf = (pieces: Piece[], last: boolean): Line => {
     while (pieces.length && pieces[pieces.length - 1]!.space) pieces.pop();
-    const size = Math.max(...pieces.filter((x) => !x.style.sup).map((x) => x.style.size), p.runs[0]?.style.size ?? 11);
-    return { pieces, width: pieces.reduce((s, x) => s + x.width, 0), height: size * p.lineHeight, ascent: size * 0.8 + (size * (p.lineHeight - 1)) / 2, last };
+    const size = Math.max(...pieces.filter((x) => !x.style.sup && !x.image).map((x) => x.style.size), p.runs[0]?.style.size ?? 11);
+    let height = size * p.lineHeight; let ascent = size * 0.8 + (size * (p.lineHeight - 1)) / 2;
+    // Una ecuación alta agranda la línea: sube lo que asoma por encima y baja lo que cuelga.
+    for (const im of pieces.filter((x) => x.image).map((x) => x.image!)) {
+      const up = im.h - im.drop + 2;
+      if (up > ascent) { height += up - ascent; ascent = up; }
+      const down = im.drop + 2; const below = height - ascent;
+      if (down > below) height += down - below;
+    }
+    return { pieces, width: pieces.reduce((s, x) => s + x.width, 0), height, ascent, last };
   };
   for (let i = 0; i < tokens.length; i++) {
     if (hard.includes(i) && (cur.length || i > 0)) { lines.push(lineOf(cur, true)); cur = []; w = 0; }
@@ -232,6 +249,10 @@ export async function buildFolioPdf(doc: FolioDocument): Promise<JsPDF> {
       let x = x0 + (p.align === "center" ? (width - line.width) / 2 : p.align === "right" ? width - line.width : 0);
       for (const pc of line.pieces) {
         if (pc.space) { x += pc.width + (gaps ? extra / gaps : 0); continue; }
+        if (pc.image) {
+          try { pdf.addImage(pc.image.src, x, baseY - pc.image.h + pc.image.drop, pc.image.w, pc.image.h); } catch { /* imagen no admitida */ }
+          x += pc.width; continue;
+        }
         setFont(pdf, pc.style);
         pdf.setTextColor(pc.style.color);
         const yy = pc.style.sup ? baseY - pc.style.size * 0.7 : baseY;

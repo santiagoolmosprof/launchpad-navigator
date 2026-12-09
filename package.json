@@ -63,6 +63,7 @@
     "lucide-react": "^0.575.0",
     "mammoth": "^1.13.1",
     "marked": "^18.4.1",
+    "mathjax-full": "^3.2.2",
     "nspell": "^2.1.5",
     "opentype.js": "^2.0.0",
     "paper": "^0.16.0",

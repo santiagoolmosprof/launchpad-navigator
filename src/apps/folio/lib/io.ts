@@ -206,7 +206,7 @@ let footnoteSink: { text: string }[] | null = null;
 /** Exportación en curso: ids numéricos de revisiones y rangos de comentarios. */
 let docxSink: { revIds: Map<string, number>; commentIds: Map<string, number>; seen: Map<string, number>; total: Map<string, number> } | null = null;
 
-type InlineRun = TextRun | ExternalHyperlink | FootnoteReferenceRun | InsertedTextRun | DeletedTextRun | CommentRangeStart | CommentRangeEnd;
+type InlineRun = TextRun | ImageRun | ExternalHyperlink | FootnoteReferenceRun | InsertedTextRun | DeletedTextRun | CommentRangeStart | CommentRangeEnd;
 function extractInlineChildren(node: Node, style: RunStyle = {}): InlineRun[] {
   const out: InlineRun[] = [];
   if (node.nodeType === Node.TEXT_NODE) {
@@ -235,6 +235,15 @@ function extractInlineChildren(node: Node, style: RunStyle = {}): InlineRun[] {
 
   if (tag === "br") {
     out.push(new TextRun({ break: 1 }));
+    return out;
+  }
+  if (tag === "img" && el.hasAttribute("data-inline")) {
+    // Ecuación: imagen PNG dentro de la línea, con su tamaño.
+    const m = /^data:image\/png;base64,(.*)$/.exec(el.getAttribute("src") ?? "");
+    if (m) {
+      const bin = atob(m[1]!); const data = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) data[i] = bin.charCodeAt(i);
+      out.push(new ImageRun({ type: "png", data, transformation: { width: Number(el.getAttribute("width")) || 40, height: Number(el.getAttribute("height")) || 16 }, altText: { title: "Ecuación", description: el.getAttribute("alt") ?? "", name: "Ecuación" } }));
+    }
     return out;
   }
   if (tag === "sup" && el.hasAttribute("data-footnote")) {

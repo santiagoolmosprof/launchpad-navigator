@@ -4,6 +4,8 @@ import { docStore } from "@/suite/storage/registry";
 import type { DocStyles } from "./styles";
 import type { DocComment } from "@/suite/review/comments";
 import type { VersionMeta } from "@/suite/review/versions";
+import type { CiteStyle, Source } from "./citations";
+import type { MergeData } from "./merge";
 export type PageSize = "a4" | "letter";
 export type PageOrientation = "portrait" | "landscape";
 export type MarginPreset = "normal" | "narrow" | "wide";
@@ -35,6 +37,11 @@ export interface FolioDocument {
   trackChanges?: boolean;
   /** Documento compartido para editar a la vez (sala de colaboración). */
   collab?: { room: string; server?: string; host?: boolean };
+  /** Fuentes de las citas y estilo de cita (APA, Chicago, MLA o IEEE). */
+  sources?: Source[];
+  citeStyle?: CiteStyle;
+  /** Datos de la combinación de correspondencia. */
+  merge?: MergeData;
   createdAt: string;
   updatedAt: string;
 }
@@ -42,11 +49,18 @@ export interface FolioDocument {
 export interface FolioVersion extends VersionMeta { title: string; content: string }
 
 export interface DocumentTemplate {
-  id: "propuesta" | "carta" | "acta";
+  id: string;
   name: string;
   description: string;
   title: string;
   content: string;
+  pageSettings?: PageSettings;
+  styles?: DocStyles;
+  sources?: Source[];
+  citeStyle?: CiteStyle;
+  merge?: MergeData;
+  /** Plantilla guardada por el usuario. */
+  user?: boolean;
 }
 
 export const DEFAULT_PAGE_SETTINGS: PageSettings = {
@@ -177,7 +191,80 @@ export const DOCUMENT_TEMPLATES: DocumentTemplate[] = [
   </tbody>
 </table>`,
   },
+  {
+    id: "academico",
+    name: "Trabajo académico",
+    description: "Portada, resumen, citas en APA, una ecuación numerada y bibliografía automática.",
+    title: "El guion como documento técnico",
+    citeStyle: "apa",
+    sources: [
+      { id: "src-field", type: "book", authors: [{ family: "Field", given: "Syd" }], title: "El manual del guionista", publisher: "Plot Ediciones", place: "Madrid", year: "1995" },
+      { id: "src-ruiz", type: "article", authors: [{ family: "Ruiz", given: "Ana" }, { family: "Gil", given: "Luis" }], title: "La página como unidad de medida en la producción audiovisual", container: "Revista de Estudios Fílmicos", volume: "12", issue: "3", pages: "45-67", year: "2019" },
+      { id: "src-web", type: "web", authors: [{ family: "Navarro", given: "Elena" }], title: "Cómo se calcula el desglose de un guion", container: "Cuaderno de producción", year: "2024", url: "https://ejemplo.org/desglose" },
+    ],
+    content: `<p data-style="title">El guion como documento técnico</p>
+<p data-style="subtitle">Trabajo de la asignatura Escritura Audiovisual · Curso 2026-2027</p>
+<p><strong>Autora:</strong> Nombre Apellido · <strong>Tutor:</strong> Nombre Apellido</p>
+<h2>Resumen</h2>
+<p>Este trabajo analiza el guion de cine como documento técnico que organiza el rodaje. Se revisa la relación entre la extensión en páginas y la duración en pantalla, y el uso del guion en el desglose y el plan de rodaje.</p>
+<h2>1. Introducción</h2>
+<p>La regla de que una página de guion equivale a un minuto de película está muy extendida <span data-citation="src-field">(Field, 1995)</span>. Estudios recientes matizan esta equivalencia según el género y el ritmo <span data-citation="src-ruiz" data-locator="50">(Ruiz y Gil, 2019, p. 50)</span>.</p>
+<h2>2. Medida de la duración</h2>
+<p>Si <span data-math="inline" data-latex="p">p</span> es el número de páginas y <span data-math="inline" data-latex="k">k</span> un factor de ritmo propio del proyecto, la duración estimada en minutos es:</p>
+<div data-math="block" data-latex="d = k \\cdot p, \\qquad 0{,}8 \\le k \\le 1{,}2" data-numbered="true"></div>
+<p>El factor se calibra con las primeras jornadas de rodaje <span data-citation="src-web">(Navarro, 2024)</span>.</p>
+<h2>3. Conclusiones</h2>
+<p>El guion sigue siendo la referencia común de todos los departamentos, y su formato estándar es lo que permite medir, desglosar y planificar.</p>
+<div data-bibliography="true"></div>`,
+  },
+  {
+    id: "combinar",
+    name: "Carta para combinar",
+    description: "Carta con campos de combinación y una lista de ejemplo: una carta por destinatario.",
+    title: "Invitación al preestreno",
+    merge: {
+      name: "invitados.csv",
+      fields: ["Nombre", "Apellidos", "Empresa", "Ciudad", "Tratamiento"],
+      rows: [
+        { Nombre: "Laura", Apellidos: "Méndez Ruiz", Empresa: "Talleres Norte", Ciudad: "Bilbao", Tratamiento: "Estimada" },
+        { Nombre: "Jorge", Apellidos: "Salas Pinto", Empresa: "Cines Vértice", Ciudad: "Valencia", Tratamiento: "Estimado" },
+        { Nombre: "Marta", Apellidos: "Iglesias", Empresa: "Distribuidora Sur", Ciudad: "Sevilla", Tratamiento: "Estimada" },
+      ],
+    },
+    content: `<p style="text-align: right">Madrid, 9 de diciembre de 2026</p>
+<p><span data-merge-field="Nombre">«Nombre»</span> <span data-merge-field="Apellidos">«Apellidos»</span><br/><span data-merge-field="Empresa">«Empresa»</span><br/><span data-merge-field="Ciudad">«Ciudad»</span></p>
+<p><strong><span data-merge-field="Tratamiento">«Tratamiento»</span> <span data-merge-field="Nombre">«Nombre»</span>:</strong></p>
+<p>Nos complace invitarle al preestreno de <em>La última luz</em>, que tendrá lugar el próximo 18 de enero a las 20:00 en el Cine Doré de Madrid.</p>
+<p>Le agradeceremos que confirme su asistencia antes del 10 de enero. Si viaja desde <span data-merge-field="Ciudad">«Ciudad»</span>, nuestro equipo le ayudará con el alojamiento.</p>
+<p>Un cordial saludo,</p>
+<p><strong>Elena Navarro</strong><br/>Producción</p>`,
+  },
 ];
+
+/* ---------- Plantillas del usuario ---------- */
+
+const USER_TEMPLATES_KEY = "atelier:folio:templates";
+
+export async function loadUserTemplates(): Promise<DocumentTemplate[]> {
+  const list = (await idbGet(USER_TEMPLATES_KEY)) as DocumentTemplate[] | undefined;
+  return Array.isArray(list) ? list.map((t) => ({ ...t, user: true })) : [];
+}
+
+export async function saveUserTemplates(list: DocumentTemplate[]) {
+  await idbSet(USER_TEMPLATES_KEY, list.map((t) => ({ ...t, user: true })));
+}
+
+/** Plantilla a partir de un documento: guarda texto, página, estilos, fuentes y datos de combinación. */
+export function templateFromDocument(doc: FolioDocument, name: string, description = ""): DocumentTemplate {
+  return {
+    id: newId("tpl"), name, description: description || "Plantilla propia", title: doc.title, content: doc.content, user: true,
+    pageSettings: structuredClone(doc.pageSettings),
+    ...(doc.styles ? { styles: structuredClone(doc.styles) } : {}),
+    ...(doc.sources?.length ? { sources: structuredClone(doc.sources) } : {}),
+    ...(doc.citeStyle ? { citeStyle: doc.citeStyle } : {}),
+    ...(doc.merge ? { merge: structuredClone(doc.merge) } : {}),
+  };
+}
 
 const LEGACY_DOCS_KEY = "folio.documents.v1";
 const ACTIVE_KEY = "folio.activeDocId.v1";
@@ -196,7 +283,11 @@ export function createDocumentFromTemplate(template?: DocumentTemplate): FolioDo
     id: generateDocId(),
     title: template ? template.title : "Documento sin título",
     content: template ? template.content : "<p></p>",
-    pageSettings: { ...DEFAULT_PAGE_SETTINGS },
+    pageSettings: { ...DEFAULT_PAGE_SETTINGS, ...(template?.pageSettings ?? {}) },
+    ...(template?.styles ? { styles: structuredClone(template.styles) } : {}),
+    ...(template?.sources ? { sources: structuredClone(template.sources) } : {}),
+    ...(template?.citeStyle ? { citeStyle: template.citeStyle } : {}),
+    ...(template?.merge ? { merge: structuredClone(template.merge) } : {}),
     createdAt: now,
     updatedAt: now,
   };

@@ -194,3 +194,67 @@ html[data-theme="dark"] .folio-change.is-deletion p { color: oklch(0.75 0.14 25)
 .folio-editor [data-tc-break="del"]::after { color: oklch(0.52 0.18 25); text-decoration: line-through; background: oklch(0.95 0.04 25 / 0.45); }
 .folio-sheet.tc-final .folio-editor [data-tc-break]::after { content: none; }
 @media print { .folio-editor [data-tc-break]::after { content: none; } }
+
+/* Ecuaciones */
+.folio-math { cursor: pointer; }
+.folio-math.is-inline { display: inline-block; vertical-align: middle; padding: 0 1px; border-radius: 3px; }
+.folio-math.is-inline svg { vertical-align: middle; }
+.folio-math.is-block { display: block; position: relative; text-align: center; margin: 0.8em 0; padding: 4px 0; border-radius: 4px; counter-increment: folio-eq; }
+.folio-math.is-numbered::after { content: "(" counter(folio-eq) ")"; position: absolute; right: 0; top: 50%; transform: translateY(-50%); }
+.folio-editor { counter-reset: folio-eq; }
+.folio-math:hover, .folio-math.ProseMirror-selectednode { background: color-mix(in oklab, var(--brand) 10%, transparent); outline: 1px solid color-mix(in oklab, var(--brand) 35%, transparent); }
+.folio-math.is-error { color: #b91c1c; font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.85em; background: #fef2f2; }
+.folio-eq-snippets { display: flex; flex-wrap: wrap; gap: 4px; }
+.folio-eq-snippets button { min-width: 30px; height: 26px; padding: 0 6px; border: 1px solid var(--border); border-radius: 5px; background: var(--card); font-size: 12px; cursor: pointer; }
+.folio-eq-snippets button:hover { border-color: var(--brand); }
+.folio-eq-input { font-family: var(--font-mono, ui-monospace, monospace); font-size: 13px; width: 100%; }
+.folio-eq-preview { min-height: 56px; display: flex; align-items: center; justify-content: flex-start; padding: 10px 12px; border: 1px dashed var(--border); border-radius: 6px; background: #fff; overflow-x: auto; color: #111; }
+.folio-eq-preview.is-block { justify-content: center; }
+.folio-eq-preview svg { max-width: 100%; }
+.folio-eq-error { color: #b91c1c; }
+
+/* Citas y bibliografía */
+.folio-citation { color: inherit; border-bottom: 1px dotted color-mix(in oklab, var(--brand) 60%, transparent); cursor: pointer; }
+.folio-citation.ProseMirror-selectednode { background: color-mix(in oklab, var(--brand) 14%, transparent); }
+.folio-bibliography { margin: 1.2em 0; padding: 2px 0; border-radius: 4px; }
+.folio-bibliography.ProseMirror-selectednode { outline: 1px solid color-mix(in oklab, var(--brand) 40%, transparent); }
+.folio-bibliography .folio-bib-entry { padding-left: 2.2em; text-indent: -2.2em; margin: 0 0 0.5em; }
+.folio-bibliography .folio-bib-empty { color: var(--muted-foreground); font-style: italic; }
+.folio-sources .folio-src-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 14px; min-height: 340px; max-height: 56vh; }
+.folio-src-list { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.folio-src-list ul { flex: 1; overflow: auto; border: 1px solid var(--border); border-radius: 6px; padding: 4px; }
+.folio-src-list li { display: flex; align-items: flex-start; gap: 6px; padding: 5px 6px; border-radius: 5px; font-size: 12px; line-height: 1.4; }
+.folio-src-list li.is-on { background: var(--brand-soft); }
+.folio-src-list li input { margin-top: 2px; }
+.folio-src-list li button { text-align: left; background: none; border: 0; padding: 0; color: inherit; cursor: pointer; }
+.folio-src-form { display: flex; flex-direction: column; gap: 6px; overflow: auto; padding-right: 4px; }
+.folio-src-row { display: flex; align-items: flex-end; gap: 6px; }
+.folio-src-row label { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--muted-foreground); }
+.folio-src-row .st-input { flex: 1; min-width: 0; }
+.folio-src-field { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--muted-foreground); }
+.folio-src-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.folio-src-ref { font-size: 12px; padding: 8px 10px; border-radius: 6px; background: var(--panel-deep); line-height: 1.45; }
+.folio-src-import { display: flex; flex-direction: column; gap: 6px; }
+
+/* Combinación de correspondencia */
+.folio-merge-field { display: inline; padding: 0 2px; border-radius: 3px; background: color-mix(in oklab, #7c3aed 12%, transparent); color: #5b21b6; }
+.folio-merge-field.is-preview { background: color-mix(in oklab, #16a34a 12%, transparent); color: inherit; }
+.folio-merge-field.ProseMirror-selectednode { outline: 1px solid #7c3aed; }
+.folio-merge-fields { display: flex; flex-wrap: wrap; gap: 6px; }
+.folio-merge-fields button { height: 26px; padding: 0 8px; border: 1px solid var(--border); border-radius: 999px; background: var(--card); font-size: 12px; cursor: pointer; }
+.folio-merge-fields button.is-used { border-color: #7c3aed; color: #5b21b6; }
+.folio-merge-table { max-height: 200px; overflow: auto; border: 1px solid var(--border); border-radius: 6px; }
+.folio-mini-table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+.folio-mini-table th, .folio-mini-table td { padding: 4px 8px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
+.folio-mini-table th { background: var(--panel-deep); font-weight: 600; position: sticky; top: 0; }
+.folio-mini-table tbody tr { cursor: pointer; }
+.folio-mini-table tbody tr:hover td { background: var(--brand-soft); }
+.folio-merge-bar { display: flex; align-items: center; gap: 8px; padding: 5px 14px; border-bottom: 1px solid var(--border); background: color-mix(in oklab, #16a34a 8%, var(--card)); font-size: 12px; }
+.folio-merge-bar > span:first-child { font-weight: 600; margin-right: auto; }
+.folio-tpl-list { display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow: auto; }
+.folio-tpl-list li { display: flex; align-items: center; gap: 8px; justify-content: space-between; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; }
+
+@media print {
+  .folio-merge-bar { display: none !important; }
+  .folio-math:hover, .folio-math.ProseMirror-selectednode { background: none; outline: none; }
+}

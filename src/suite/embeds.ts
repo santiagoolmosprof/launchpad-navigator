@@ -64,7 +64,7 @@ export async function buildSnapshot(ref: EmbedRef, updatedAt?: string): Promise<
 }
 
 /** SVG en data URL → PNG (los exportadores de PDF y Word no admiten SVG). */
-async function svgToPng(src: string, width: number, height: number): Promise<string> {
+export async function svgToPng(src: string, width: number, height: number): Promise<string> {
   const img = new Image();
   img.src = src;
   await img.decode();

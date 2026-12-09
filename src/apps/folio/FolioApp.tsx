@@ -34,9 +34,14 @@ import { useCollabSession } from "@/suite/collab/useCollab";
 import { bindFields, type FieldBinding } from "@/suite/collab/fields";
 import { CollabBadge, CollabDialog } from "@/suite/collab/CollabDialog";
 import { EmbedDialog } from "./components/EmbedDialog";
+import { EquationDialog, MergeBar, MergeDialog, SourcesDialog, TemplatesDialog, type CiteRequest } from "./components/AcademicDialogs";
+import type { MathEdit } from "./lib/math";
+import { REFRESH_CITATIONS } from "./lib/citation-nodes";
+import { STYLE_NAMES, type CiteStyle } from "./lib/citations";
+import { MERGE_PREVIEW, mergeAll, usedFields } from "./lib/merge";
 import "./folio.css";
 import {
-  createDocumentFromTemplate, DEFAULT_PAGE_SETTINGS, DOCUMENT_TEMPLATES, generateDocId, MARGIN_PX, PAGE_DIMENSIONS_PX, getSheetDimensions, loadFolioDocuments, saveFolioDocuments, stripHtmlToText,
+  createDocumentFromTemplate, DEFAULT_PAGE_SETTINGS, DOCUMENT_TEMPLATES, generateDocId, loadUserTemplates, saveUserTemplates, templateFromDocument, type DocumentTemplate, MARGIN_PX, PAGE_DIMENSIONS_PX, getSheetDimensions, loadFolioDocuments, saveFolioDocuments, stripHtmlToText,
   type FolioDocument, type FolioVersion, type MarginPreset, type PageSettings, type PageSize,
 } from "./lib/documents";
 
@@ -53,6 +58,27 @@ function htmlLines(html: string): string {
   return out.join("\n");
 }
 type ReviewTab = "comments" | "changes" | "versions";
+
+/** HTML listo para exportar: incrustaciones, ecuaciones (imagen, o LaTeX en Markdown y texto) y bibliografía. */
+async function flattenForExport(html: string, type: string): Promise<string> {
+  const { flattenBibliography } = await import("./lib/citation-nodes");
+  let out = flattenBibliography(await flattenEmbeds(html, type !== "md"));
+  if (out.includes("data-math")) {
+    // Markdown escribe el LaTeX tal cual (htmlToMarkdown); el texto plano lo lleva entre dólares.
+    if (type === "md") { /* nada que hacer */ }
+    else if (type === "txt") {
+      const root = new DOMParser().parseFromString(`<body>${out}</body>`, "text/html").body;
+      root.querySelectorAll("[data-math]").forEach((el) => {
+        const tex = el.getAttribute("data-latex") ?? el.textContent ?? "";
+        if (el.getAttribute("data-math") === "block") { const p = root.ownerDocument.createElement("p"); p.textContent = `$$${tex}$$`; el.replaceWith(p); }
+        else el.replaceWith(`$${tex}$`);
+      });
+      out = root.innerHTML;
+    }
+    else { const { flattenMath } = await import("./lib/math"); out = await flattenMath(out); }
+  }
+  return out;
+}
 
 /**
  * Folio: procesador de textos de la suite. El estado del texto vive en TipTap y solo se
@@ -80,6 +106,13 @@ export default function FolioApp() {
   const [activeComment, setActiveComment] = useState<string | null>(null);
   const [finalView, setFinalView] = useState(false);
   const [dictOpen, setDictOpen] = useState(false);
+  const [eqEdit, setEqEdit] = useState<MathEdit | null>(null);
+  const [sourcesDlg, setSourcesDlg] = useState<{ cite: CiteRequest } | null>(null);
+  const [mergeOpen, setMergeOpen] = useState(false);
+  const [mergeIndex, setMergeIndex] = useState<number | null>(null);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [userTemplates, setUserTemplates] = useState<DocumentTemplate[]>([]);
+  const citeCtx = useRef<{ sources: NonNullable<FolioDocument["sources"]>; style: CiteStyle }>({ sources: [], style: "apa" });
   const [, setRevision] = useState(0);
   const live = useRef({ docs, activeId });
   const savedRef = useRef(new Map<string, FolioDocument>());
@@ -113,7 +146,11 @@ export default function FolioApp() {
   }, [openRoom]);
 
   const editor = useEditor({
-    extensions: [...createFolioExtensions({ collab: !!session }), ...(session ? [
+    extensions: [...createFolioExtensions({ collab: !!session, hooks: {
+      onMathEdit: (e) => setEqEdit(e),
+      onCitationEdit: (e) => setSourcesDlg({ cite: e }),
+      citationContext: () => citeCtx.current,
+    } }), ...(session ? [
       Collaboration.configure({ document: session.ydoc }),
       CollaborationCaret.configure({ provider: session.provider, user: session.awareness.getLocalState()?.user ?? { name: suiteAuthor(), color: "#2563eb" } }),
     ] : []), TrackChanges.configure({ author: suiteAuthor }), SpellCheck, Comments.configure({
@@ -158,6 +195,21 @@ export default function FolioApp() {
   }, [editor]);
 
   editorRef.current = editor;
+  citeCtx.current = { sources: active?.sources ?? [], style: active?.citeStyle ?? "apa" };
+  // Fuentes o estilo cambiados: citas y bibliografía se recalculan.
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    editor.view.dispatch(editor.state.tr.setMeta(REFRESH_CITATIONS, true).setMeta("addToHistory", false));
+  }, [editor, active?.sources, active?.citeStyle]);
+  // Vista previa de la combinación: los campos muestran el registro elegido.
+  const mergeRows = active?.merge?.rows ?? [];
+  const previewRow = mergeIndex !== null ? mergeRows[Math.min(mergeIndex, mergeRows.length - 1)] ?? null : null;
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    editor.view.dispatch(editor.state.tr.setMeta(MERGE_PREVIEW, previewRow).setMeta("addToHistory", false));
+  }, [editor, previewRow]);
+  useEffect(() => { setMergeIndex(null); }, [activeId]);
+  useEffect(() => { void loadUserTemplates().then(setUserTemplates); }, []);
 
   // Carga inicial: documentos del almacén común, `?doc=` del menú principal y la bandeja
   // (archivos que otra app de la suite envía a Folio).
@@ -230,7 +282,7 @@ export default function FolioApp() {
       const d = live.current.docs.find((x) => x.id === id);
       if (!d) return;
       const host = !!d.collab?.host;
-      fields.current = bindFields<FolioDocument>(session.ydoc, ["title", "comments", "pageSettings", "styles", "trackChanges"], d, host, (patch) => {
+      fields.current = bindFields<FolioDocument>(session.ydoc, ["title", "comments", "pageSettings", "styles", "trackChanges", "sources", "citeStyle", "merge"], d, host, (patch) => {
         setDocs((p) => p.map((x) => (x.id === id ? { ...x, ...patch } : x)));
         if (patch.comments) editor.commands.setComments(patch.comments);
         if ("trackChanges" in patch) editor.commands.setTrackChanges(!!patch.trackChanges);
@@ -291,7 +343,8 @@ export default function FolioApp() {
   }, []);
 
   const update = (id: string, patch: Partial<FolioDocument>) => setDocs((p) => p.map((d) => (d.id === id ? { ...d, ...patch, updatedAt: new Date().toISOString() } : d)));
-  const create = (templateId?: string) => { const doc = createDocumentFromTemplate(DOCUMENT_TEMPLATES.find((t) => t.id === templateId)); setDocs((p) => [...p, doc]); setActiveId(doc.id); setView("editor"); };
+  const allTemplates = [...DOCUMENT_TEMPLATES, ...userTemplates];
+  const create = (templateId?: string) => { const doc = createDocumentFromTemplate(allTemplates.find((t) => t.id === templateId)); setDocs((p) => [...p, doc]); setActiveId(doc.id); setView("editor"); };
   const duplicate = (id: string) => { const s = docs.find((d) => d.id === id); if (!s) return; const doc = { ...createDocumentFromTemplate(), title: `${s.title} — copia`, content: s.content, pageSettings: { ...s.pageSettings }, ...(s.styles ? { styles: structuredClone(s.styles) } : {}) }; setDocs((p) => [...p, doc]); toast.success("Documento duplicado"); };
   const remove = (id: string) => { const rest = docs.filter((d) => d.id !== id); setDocs(rest); if (activeId === id) setActiveId(rest[0]?.id ?? null); };
   const importFile = async (file: File) => {
@@ -322,7 +375,7 @@ export default function FolioApp() {
       const html = editor?.getHTML() ?? active.content;
       const content = type === "docx" && editor ? htmlWithComments(editor, active.comments ?? []) : type === "atelier" ? html : finalHtml(html);
       // Las incrustaciones viajan como su instantánea (los dibujos, en PNG salvo en Markdown/.atelier).
-      const fresh = { ...active, content: type === "atelier" ? content : await flattenEmbeds(content, type !== "md") };
+      const fresh = { ...active, content: type === "atelier" ? content : await flattenForExport(content, type) };
       if (type === "pdf") { const { exportDocumentToPdf } = await import("./lib/pdf"); await exportDocumentToPdf(fresh); return; }
       if (type === "odt") { const { exportOdt } = await import("./lib/formats"); io.triggerDownload(await exportOdt(fresh), io.safeFilename(fresh.title, "odt")); return; }
       if (type === "md") { const { htmlToMarkdown } = await import("./lib/formats"); io.triggerDownload(new Blob([htmlToMarkdown(fresh.content, fresh.title)], { type: "text/markdown;charset=utf-8" }), io.safeFilename(fresh.title, "md")); return; }
@@ -330,6 +383,28 @@ export default function FolioApp() {
       else if (type === "docx") { await io.exportDocumentToDocx(fresh); toast.info("DOCX exportado. El formato complejo puede variar."); } else io.exportDocumentToTxt(fresh);
     } catch { toast.error("No se pudo exportar el documento"); }
   };
+  /** Combinar: un documento nuevo, o un PDF, con una copia por registro. */
+  const finishMerge = async (how: "doc" | "pdf") => {
+    if (!active?.merge?.rows.length || !editor) return;
+    const merged = mergeAll(finalHtml(editor.getHTML()), active.merge.rows);
+    if (how === "doc") {
+      const doc = { ...createDocumentFromTemplate(), title: `${active.title} (combinado)`, content: merged, pageSettings: { ...active.pageSettings }, ...(active.styles ? { styles: structuredClone(active.styles) } : {}) };
+      setDocs((p) => [...p, doc]); setActiveId(doc.id); setMergeOpen(false); setMergeIndex(null);
+      toast.success(`Documento combinado: ${active.merge.rows.length} copias`);
+      return;
+    }
+    try {
+      const { exportDocumentToPdf } = await import("./lib/pdf");
+      await exportDocumentToPdf({ ...active, title: `${active.title} (combinado)`, content: await flattenForExport(merged, "pdf") });
+    } catch { toast.error("No se pudo crear el PDF"); }
+  };
+  const saveTemplate = (name: string, description: string) => {
+    if (!active) return;
+    const next = [...userTemplates, templateFromDocument({ ...active, content: editor?.getHTML() ?? active.content }, name, description)];
+    setUserTemplates(next); void saveUserTemplates(next);
+    toast.success("Plantilla guardada. Está en Archivo › Nuevo desde plantilla.");
+  };
+  const deleteTemplate = (id: string) => { const next = userTemplates.filter((t) => t.id !== id); setUserTemplates(next); void saveUserTemplates(next); };
   const insertImage = (file: File) => {
     const reader = new FileReader();
     reader.onload = () => { if (typeof reader.result === "string") editor?.chain().focus().setImage({ src: reader.result, alt: file.name }).run(); };
@@ -410,7 +485,12 @@ export default function FolioApp() {
   const text = editor?.getText() ?? "";
   const words = text.trim() ? text.trim().split(/\s+/).length : 0;
   const pagesEstimate = paged ? pageCount(editor) : Math.max(1, Math.ceil(words / 450));
-  const menus = useFolioMenus({ openDictionary: () => setDictOpen(true), tracking, toggleTrack, finalView, setFinalView, review, setReview, newComment, saveVersion: () => { setVersions([...versions, snapshot(`Versión ${versions.length + 1}`)]); setReview("versions"); toast.success("Versión guardada"); }, editor, settings, setPage, outline, setOutline, focus, setFocus, setFind, zoom, setZoom, create, openLibrary: () => setView("library"), importDoc: () => importRef.current?.click(), exportFile, insertImage: () => imageRef.current?.click(), insertLink: () => setLinkOpen(true), insertEmbed: () => setEmbedOpen(true), openCollab: () => setCollabOpen(true), saveNow, hasDoc: !!active, openStyles: () => setStylesOpen(true), paged, setPaged, openChrome: () => setChromeOpen(true), newNote: () => setNote({ pos: null, text: "" }) });
+  const menus = useFolioMenus({ openDictionary: () => setDictOpen(true), tracking, toggleTrack, finalView, setFinalView, review, setReview, newComment, saveVersion: () => { setVersions([...versions, snapshot(`Versión ${versions.length + 1}`)]); setReview("versions"); toast.success("Versión guardada"); }, editor, settings, setPage, outline, setOutline, focus, setFocus, setFind, zoom, setZoom, create, openLibrary: () => setView("library"), importDoc: () => importRef.current?.click(), exportFile, insertImage: () => imageRef.current?.click(), insertLink: () => setLinkOpen(true), insertEmbed: () => setEmbedOpen(true), openCollab: () => setCollabOpen(true), saveNow, hasDoc: !!active, openStyles: () => setStylesOpen(true), paged, setPaged, openChrome: () => setChromeOpen(true), newNote: () => setNote({ pos: null, text: "" }),
+    userTemplates, openTemplates: () => setTemplatesOpen(true),
+    openEquation: (display) => setEqEdit({ pos: -1, latex: "", display, numbered: false }),
+    openSources: () => setSourcesDlg({ cite: null }), citeStyle: active?.citeStyle ?? "apa", setCiteStyle: (st) => active && update(active.id, { citeStyle: st }),
+    openMerge: () => setMergeOpen(true), mergeFields: active?.merge?.fields ?? [], mergePreview: mergeIndex !== null, canMerge: !!active?.merge?.rows.length && usedFields(editor?.getHTML() ?? "").length > 0,
+    toggleMergePreview: () => setMergeIndex((i) => (i === null ? 0 : null)), finishMerge: (how) => void finishMerge(how) });
   const items = useMemo(() => docs.map((d) => ({ id: d.id, title: d.title, updatedAt: d.updatedAt, preview: stripHtmlToText(d.content).slice(0, 300), meta: PAGE_DIMENSIONS_PX[d.pageSettings.size].label.split(" ")[0] })), [docs]);
 
   return (
@@ -441,12 +521,13 @@ export default function FolioApp() {
       {view === "library" ? (
         <Library
           app="folio" heading="Documentos" newLabel="Nuevo documento" items={items}
-          templates={DOCUMENT_TEMPLATES.map((t) => ({ id: t.id, name: t.name, description: t.description, tag: t.id }))}
+          templates={allTemplates.map((t) => ({ id: t.id, name: t.name, description: t.description, tag: t.user ? "Mía" : t.id }))}
           accept=".docx,.odt,.md,.markdown,.txt,.html,.htm,.atelier" onImport={(f) => void importFile(f)}
           onOpen={(id) => { setActiveId(id); setView("editor"); }} onCreate={create} onDuplicate={duplicate} onRename={(id, title) => update(id, { title })} onDelete={remove}
         />
       ) : <>
         {!focus && <FolioToolbar editor={editor} onStyles={() => setStylesOpen(true)} onFind={() => setFind((v) => !v)} onImage={() => imageRef.current?.click()} onLink={() => setLinkOpen(true)} />}
+        {mergeIndex !== null && mergeRows.length > 0 && <MergeBar index={Math.min(mergeIndex, mergeRows.length - 1)} total={mergeRows.length} onGo={setMergeIndex} onClose={() => setMergeIndex(null)} />}
         <div className="st-body">
           {outline && !focus && (
             <SidePanel title="Índice" actions={<button type="button" className="st-tool" title="Ocultar índice" onClick={() => setOutline(false)}><ListTree /></button>}>
@@ -498,6 +579,10 @@ export default function FolioApp() {
       <LinkDialog open={linkOpen} editor={editor} onClose={() => setLinkOpen(false)} />
       {collabOpen && active && <CollabDialog kind="folio" shared={active.collab} session={openRoom} onShare={shareDoc} onStop={stopSharing} onClose={() => setCollabOpen(false)} />}
       {embedOpen && editor && <EmbedDialog editor={editor} onClose={() => setEmbedOpen(false)} />}
+      {eqEdit && editor && <EquationDialog editor={editor} edit={eqEdit} onClose={() => setEqEdit(null)} />}
+      {sourcesDlg && editor && active && <SourcesDialog editor={editor} sources={active.sources ?? []} style={active.citeStyle ?? "apa"} cite={sourcesDlg.cite} onChange={(sources) => update(active.id, { sources })} onStyle={(citeStyle) => update(active.id, { citeStyle })} onClose={() => setSourcesDlg(null)} />}
+      {mergeOpen && editor && active && <MergeDialog editor={editor} data={active.merge} html={editor.getHTML()} onData={(merge) => { update(active.id, { merge }); if (!merge) setMergeIndex(null); }} onPreview={setMergeIndex} onFinish={(how) => void finishMerge(how)} onClose={() => setMergeOpen(false)} />}
+      {templatesOpen && <TemplatesDialog templates={userTemplates} docTitle={active ? active.title : null} onSave={saveTemplate} onDelete={deleteTemplate} onClose={() => setTemplatesOpen(false)} />}
       <HeaderFooterDialog open={chromeOpen} settings={settings} onClose={() => setChromeOpen(false)} onSave={(p) => { setPage(p); setPaged(true); }} />
       <StylesDialog open={stylesOpen} editor={editor} styles={active?.styles} onClose={() => setStylesOpen(false)} onSave={(st) => activeId && update(activeId, { styles: st })} />
       <SpellMenu editor={editor} />
@@ -654,6 +739,9 @@ type MenuArgs = {
   zoom: number; setZoom: (v: number) => void; create: (t?: string) => void; openLibrary: () => void; importDoc: () => void;
   exportFile: (t: ExportType) => void; insertImage: () => void; insertLink: () => void; insertEmbed: () => void; openCollab: () => void; saveNow: () => void; hasDoc: boolean;
   openStyles: () => void; paged: boolean; setPaged: (v: boolean) => void; openChrome: () => void; newNote: () => void;
+  userTemplates: DocumentTemplate[]; openTemplates: () => void; openEquation: (display: boolean) => void;
+  openSources: () => void; citeStyle: CiteStyle; setCiteStyle: (s: CiteStyle) => void;
+  openMerge: () => void; mergeFields: string[]; mergePreview: boolean; canMerge: boolean; toggleMergePreview: () => void; finishMerge: (how: "doc" | "pdf") => void;
 };
 
 function useFolioMenus(a: MenuArgs): MenuDef[] {
@@ -665,7 +753,11 @@ function useFolioMenus(a: MenuArgs): MenuDef[] {
   return [
     { title: "Archivo", items: [
       { label: "Nuevo documento", run: () => a.create() },
-      { sub: "Nuevo desde plantilla", items: DOCUMENT_TEMPLATES.map((t) => ({ label: t.name, run: () => a.create(t.id) })) },
+      { sub: "Nuevo desde plantilla", items: [
+        ...DOCUMENT_TEMPLATES.map((t) => ({ label: t.name, run: () => a.create(t.id) })),
+        ...(a.userTemplates.length ? ["-" as const, ...a.userTemplates.map((t) => ({ label: t.name, run: () => a.create(t.id) }))] : []),
+      ] },
+      { label: "Plantillas (guardar como plantilla)…", run: a.openTemplates },
       { label: "Mis documentos…", run: a.openLibrary },
       { label: "Colaborar…", run: a.openCollab, disabled: !a.hasDoc },
       "-",
@@ -703,6 +795,9 @@ function useFolioMenus(a: MenuArgs): MenuDef[] {
       { label: "Tabla 3 × 3", run: () => c().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
       { label: "Enlace…", sc: `${mod}K`, run: a.insertLink },
       { label: "Línea divisoria", run: () => c().setHorizontalRule().run() },
+      { label: "Ecuación…", sc: "Alt+=", run: () => a.openEquation(false), disabled: !e },
+      { label: "Ecuación en bloque…", run: () => a.openEquation(true), disabled: !e },
+      { label: "Cita…", run: a.openSources, disabled: !e },
       "-",
       { label: "Salto de página", sc: `${mod}Intro`, run: () => c().setPageBreak().run(), disabled: !e },
       { label: "Índice de contenidos", run: () => c().insertTableOfContents().run(), disabled: !e },
@@ -753,6 +848,18 @@ function useFolioMenus(a: MenuArgs): MenuDef[] {
       "-",
       { label: "Guardar versión", run: a.saveVersion, disabled: !a.hasDoc },
       { label: "Historial de versiones", checked: a.review === "versions", run: () => a.setReview(a.review === "versions" ? null : "versions"), disabled: !a.hasDoc },
+    ] },
+    { title: "Referencias", items: [
+      { label: "Insertar cita…", run: a.openSources, disabled: !e },
+      { label: "Fuentes…", run: a.openSources, disabled: !e },
+      { label: "Insertar bibliografía", run: () => c().insertBibliography().run(), disabled: !e },
+      { sub: "Estilo de cita", items: (Object.keys(STYLE_NAMES) as CiteStyle[]).map((k) => ({ label: STYLE_NAMES[k], checked: a.citeStyle === k, run: () => a.setCiteStyle(k) })) },
+      "-",
+      { label: "Combinar correspondencia…", run: a.openMerge, disabled: !e },
+      { sub: "Insertar campo de combinación", items: a.mergeFields.length ? a.mergeFields.map((f) => ({ label: `«${f}»`, run: () => c().insertMergeField(f).run() })) : [{ label: "Primero elige los datos", run: a.openMerge }] },
+      { label: "Vista previa de la combinación", checked: a.mergePreview, run: a.toggleMergePreview, disabled: !a.canMerge, why: "Elige los datos e inserta algún campo" },
+      { label: "Combinar en documento nuevo", run: () => a.finishMerge("doc"), disabled: !a.canMerge, why: "Elige los datos e inserta algún campo" },
+      { label: "Combinar en PDF", run: () => a.finishMerge("pdf"), disabled: !a.canMerge, why: "Elige los datos e inserta algún campo" },
     ] },
     { title: "Tabla", items: [
       { label: "Insertar tabla 3 × 3", run: () => c().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },

@@ -23,6 +23,8 @@ function mdInline(node: Node, notes: string[]): string {
   const tag = el.tagName.toLowerCase();
   const inner = () => Array.from(el.childNodes).map((c) => mdInline(c, notes)).join("");
   const wrap = (m: string) => { const t = inner(); if (!t.trim()) return t; const lead = t.match(/^\s*/)![0]; const trail = t.match(/\s*$/)![0]; return `${lead}${m}${t.trim()}${m}${trail}`; };
+  // Ecuación: el LaTeX tal cual entre dólares (lo entienden GitHub, Obsidian, Pandoc…).
+  if (el.getAttribute("data-math") === "inline") return `$${el.getAttribute("data-latex") ?? el.textContent ?? ""}$`;
   switch (tag) {
     case "br": return "  \n";
     case "strong": case "b": return wrap("**");
@@ -42,6 +44,7 @@ function mdBlock(el: HTMLElement, notes: string[], indent = ""): string {
   const tag = el.tagName.toLowerCase();
   const text = () => Array.from(el.childNodes).map((c) => mdInline(c, notes)).join("").trim();
   if (el.hasAttribute("data-page-break")) return "<!-- salto de página -->";
+  if (el.getAttribute("data-math") === "block") return `$$${el.getAttribute("data-latex") ?? el.textContent ?? ""}$$`;
   if (el.hasAttribute("data-toc")) return "[TOC]";
   if (/^h[1-3]$/.test(tag)) return `${"#".repeat(Number(tag[1]) + 1)} ${text()}`;
   if (tag === "p") {
@@ -193,8 +196,10 @@ async function buildOdtZip(doc: FolioDocument) {
     const bin = atob(m[3]!); const data = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) data[i] = bin.charCodeAt(i);
     const path = `Pictures/img${pictures.length + 1}.${m[2] === "jpeg" ? "jpg" : m[2]}`;
     pictures.push({ path, data, mime: m[1]! });
-    const w = Math.min(16, (Number(el.getAttribute("width")) || 600) / 37.8);
-    return `<draw:frame draw:name="Imagen${pictures.length}" text:anchor-type="as-char" svg:width="${w.toFixed(2)}cm" svg:height="${(w * 0.6).toFixed(2)}cm"><draw:image xlink:href="${path}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/></draw:frame>`;
+    const pw = Number(el.getAttribute("width")) || 600, ph = Number(el.getAttribute("height"));
+    const w = Math.min(16, pw / 37.8);
+    const h = ph ? (ph * w) / pw : w * 0.6;
+    return `<draw:frame draw:name="Imagen${pictures.length}" text:anchor-type="as-char" svg:width="${w.toFixed(2)}cm" svg:height="${h.toFixed(2)}cm"><draw:image xlink:href="${path}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/></draw:frame>`;
   };
   const para = (el: HTMLElement, styleName: string) => {
     const props: string[] = [];

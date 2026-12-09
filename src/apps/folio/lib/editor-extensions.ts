@@ -1,4 +1,7 @@
 import type { EditorState, Transaction } from "@tiptap/pm/state";
+import { MathBlock, MathInline, type MathEdit } from "./math";
+import { CitationsKit, type CitationContext, type CitationEdit } from "./citation-nodes";
+import { MergeField } from "./merge";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { Extension } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
@@ -207,7 +210,14 @@ export const ScriptParagraph = Extension.create({
 });
 
 /** `collab`: el documento está compartido (Yjs lleva su propio deshacer). */
-export function createFolioExtensions({ collab = false }: { collab?: boolean } = {}) {
+/** Enlaces del editor con la app (diálogos de ecuaciones y citas, fuentes del documento). */
+export interface FolioHooks {
+  onMathEdit?: (e: MathEdit) => void;
+  onCitationEdit?: (e: CitationEdit) => void;
+  citationContext?: () => CitationContext;
+}
+
+export function createFolioExtensions({ collab = false, hooks = {} }: { collab?: boolean; hooks?: FolioHooks } = {}) {
   return [
     StarterKit.configure({
       ...(collab ? { undoRedo: false as const } : {}),
@@ -237,6 +247,10 @@ export function createFolioExtensions({ collab = false }: { collab?: boolean } =
     CharacterCount,
     ScriptParagraph,
     SuiteEmbed,
+    MathInline.configure({ onEdit: (e) => hooks.onMathEdit?.(e) }),
+    MathBlock.configure({ onEdit: (e) => hooks.onMathEdit?.(e) }),
+    CitationsKit.configure({ context: () => hooks.citationContext?.() ?? { sources: [], style: "apa" }, onEdit: (e) => hooks.onCitationEdit?.(e) }),
+    MergeField,
     PageBreak,
     TableOfContents,
     Footnote,
