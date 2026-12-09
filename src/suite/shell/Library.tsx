@@ -1,12 +1,13 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, Copy, FolderOpen, Grid2X2, HardDrive, List, Pencil, Plus, Search, Trash2, Upload } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { getApp, tonesOf, type SuiteAppId } from "../apps";
-import { AppGlyph, Wordmark } from "../brand/AppGlyph";
+import { AppGlyph } from "../brand/AppGlyph";
 import { CardMenu } from "../brand/CardMenu";
 import { APP_BANNERS, BauhausArt } from "../brand/Pattern";
+import { LiveAppBanner } from "../brand/LiveBanner";
 import { TemplateArt } from "../brand/TemplateArt";
 
 import { locale, tt } from "@/suite/i18n";
@@ -41,6 +42,22 @@ const when = (t: string | number) => {
   return d.toLocaleDateString(locale(), { day: "numeric", month: "short", year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
 };
 
+/** Apps cuya biblioteca ya mostró la animación de entrada en esta visita (solo se ve la primera vez). */
+const entered = new Set<SuiteAppId>();
+
+/** Nombre de la app con las letras listas para subir tras una máscara y el punto como círculo. */
+function BannerWord({ text }: { text: string }) {
+  const word = text.toLocaleLowerCase("es");
+  return (
+    <h1 className="gr-app-banner-word" aria-label={`${word}.`}>
+      <span className="gr-wordmark gr-word-mask" aria-hidden>
+        {[...word].map((ch, i) => <span key={i} className="gr-word-l" style={{ animationDelay: `${320 + i * 34}ms` }}>{ch}</span>)}
+        <span className="gr-word-l gr-word-dot gr-dot">.</span>
+      </span>
+    </h1>
+  );
+}
+
 /** Biblioteca de archivos común de Gremio: la misma página de «Mis …» en todas las apps. */
 export function Library({ back, app, heading, items, templates = [], newLabel = "Nuevo", accept, onOpen, onCreate, onRename, onDuplicate, onDelete, onImport, thumb = "doc" }: Props) {
   const def = getApp(app);
@@ -57,10 +74,18 @@ export function Library({ back, app, heading, items, templates = [], newLabel = 
     .sort((a, b) => sort === "name" ? a.title.localeCompare(b.title, "es") : sort === "old" ? time(a.updatedAt) - time(b.updatedAt) : time(b.updatedAt) - time(a.updatedAt)), [items, query, sort]);
 
   const tones = tonesOf(app);
+  // Entrada animada solo la primera vez que se abre esta biblioteca; luego, el banner en reposo
+  const [entering, setEntering] = useState(() => !entered.has(app));
+  useEffect(() => {
+    entered.add(app);
+    if (!entering) return;
+    const t = window.setTimeout(() => setEntering(false), 2600);
+    return () => window.clearTimeout(t);
+  }, [app, entering]);
   const vars = { "--tone-dark": tones.dark, "--tone-main": tones.main, "--tone-medium": tones.medium, "--tone-light": tones.light, "--tone-sel": tones.sel } as React.CSSProperties;
 
   return (
-    <main className="st-library gr-lib no-print" style={vars}>
+    <main className={cn("st-library gr-lib no-print", entering && "is-entering")} style={vars}>
       <section className="gr-app-banner" aria-label={def.name}>
         <div className="gr-app-banner-bar">
           <Link to="/" className="gr-banner-home" title={tt("Portada de Gremio")} aria-label={tt("Volver a la portada de Gremio")}>
@@ -68,18 +93,24 @@ export function Library({ back, app, heading, items, templates = [], newLabel = 
           </Link>
           {back && <button type="button" className="gr-banner-back" onClick={back.onClick}>{back.label} <ArrowRight size={14} aria-hidden /></button>}
         </div>
-        <div className="gr-app-banner-id">
-          <div className="gr-app-banner-row">
-            <AppGlyph app={app} size={64} color="#fff" className="gr-app-banner-glyph" />
-            <h1 className="gr-app-banner-word"><Wordmark text={def.name} /></h1>
+        <div className="gr-app-banner-in">
+          <div className="gr-app-banner-id">
+            <div className="gr-app-banner-row">
+              <AppGlyph app={app} size={64} color="#fff" className="gr-app-banner-glyph" />
+              <BannerWord text={def.name} />
+            </div>
+            <span className="gr-caps">{def.kind}</span>
           </div>
-          <span className="gr-caps">{def.kind}</span>
+          {app === "guion" || app === "folio" || app === "vector"
+            ? entering
+              ? <BauhausArt comp={APP_BANNERS[app]!} palette={app} align="left" className="gr-app-banner-art" enter={[0.4, 1]} />
+              : <LiveAppBanner app={app} className="gr-app-banner-art" />
+            : APP_BANNERS[app] && <BauhausArt comp={APP_BANNERS[app]} palette={app} align="left" className="gr-app-banner-art" />}
         </div>
-        {APP_BANNERS[app] && <BauhausArt comp={APP_BANNERS[app]} palette={app} align="left" className="gr-app-banner-art" />}
       </section>
       <div className="st-lib-inner">
 
-        <div className="gr-lib-head">
+        <div className="gr-lib-head gr-enter" style={{ "--i": 0 } as React.CSSProperties}>
           <div>
             <h2 className="gr-h2">{templates.length > 0 ? tt("Empezar con una plantilla") : heading}</h2>
             <p className="st-muted st-lib-notice"><HardDrive size={13} /> {tt("Guardados en este dispositivo")}</p>
@@ -95,8 +126,8 @@ export function Library({ back, app, heading, items, templates = [], newLabel = 
 
         {templates.length > 0 && (
           <div className="gr-template-grid">
-            {templates.map((t) => (
-              <button key={t.id} type="button" className="gr-template" onClick={() => onCreate(t.id)} title={t.description} aria-label={tt("Nuevo a partir de «{0}»", t.name)}>
+            {templates.map((t, n) => (
+              <button key={t.id} type="button" className="gr-template gr-enter" style={{ "--i": 1 + Math.min(n, 8) } as React.CSSProperties} onClick={() => onCreate(t.id)} title={t.description} aria-label={tt("Nuevo a partir de «{0}»", t.name)}>
                 <span className="gr-template-text">
                   <span className="gr-template-tag">{t.tag ?? def.kind}</span>
                   <strong>{t.name}</strong>

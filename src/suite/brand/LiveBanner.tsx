@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef } from "react";
-import { PALETTES, mix } from "./palette";
+import { PALETTES, mix, type PaletteId } from "./palette";
 import { paint } from "./Pattern";
+import { APP_LAYOUTS, C, L, R, type Box, type Layout, type Shape } from "./appLayouts";
 
 /**
  * Banners de la portada en reposo: de vez en cuando los bloques cambian de tamaño y de
@@ -8,14 +9,6 @@ import { paint } from "./Pattern";
  * y al final vuelven a la composición original. En la composición original se ve igual que
  * `BauhausArt` con `HOME_BANNER`.
  */
-
-type Box = [number, number, number, number];
-type Shape = { t: "R"; c: Box; p: string } | { t: "C"; c: Box; s: [number, number, number]; p: string };
-type Layout = Record<string, Shape>;
-
-const R = (k: string, x: number, y: number, w: number, h: number, p: string): [string, Shape] => [k, { t: "R", c: [x, y, w, h], p }];
-const C = (k: string, cx: number, cy: number, r: number, p: string, c: Box): [string, Shape] => [k, { t: "C", c, s: [cx, cy, r], p }];
-const L = (...a: [string, Shape][]): Layout => Object.fromEntries(a);
 
 const A = L(
   R("bBg", 0, 0, 2, 2, "folio:l"), C("bQ", 2, 2, 2, "folio:m", [0, 0, 2, 2]), C("bIn", 2, 2, 1, "c", [1, 1, 1, 1]),
@@ -103,14 +96,20 @@ export function LiveBrand({ className }: { className?: string }) {
   return <LiveArt start={BA} steps={BRAND_LAYOUTS} w={5.4} h={2} align="right" className={className} />;
 }
 
+/** Banner de la biblioteca de Lope, Pardo o Gaudí, en sus propios tonos. */
+export function LiveAppBanner({ app, className }: { app: keyof typeof APP_LAYOUTS; className?: string }) {
+  const [start, ...steps] = APP_LAYOUTS[app];
+  return <LiveArt start={start} steps={steps} w={8} h={2} align="left" palette={app} className={className} />;
+}
+
 /** Medio píxel de solape entre bloques vecinos para que no asome una línea clara entre ellos. */
 const SEAM = 0.004;
 const grow = (v: Shape): Box => (v.t === "R" ? [v.c[0] - SEAM, v.c[1] - SEAM, v.c[2] + 2 * SEAM, v.c[3] + 2 * SEAM] : v.c);
 
-type LiveProps = { start: Layout; steps: Layout[]; w: number; h: number; align: "left" | "right"; className?: string };
+type LiveProps = { start: Layout; steps: Layout[]; w: number; h: number; align: "left" | "right"; palette?: PaletteId; className?: string };
 
-function LiveArt({ start, steps, w: vw, h: vh, align, className }: LiveProps) {
-  const tones = PALETTES.vector;
+function LiveArt({ start, steps, w: vw, h: vh, align, palette = "vector", className }: LiveProps) {
+  const tones = PALETTES[palette];
   // Colores ya resueltos, para poder mezclarlos durante el cambio
   const layouts = useMemo(() => [start, ...steps].map((l) =>
     Object.fromEntries(Object.entries(l).map(([k, v]) => [k, { ...v, p: paint(v.p, tones, tones.main) }])) as Layout), [tones]);
