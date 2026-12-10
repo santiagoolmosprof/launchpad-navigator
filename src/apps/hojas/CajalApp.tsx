@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast, Toaster } from "sonner";
 import {
-  AlignCenter, AlignLeft, BarChart3, AlignRight, ArrowDownAZ, ArrowUpAZ, Bold, Download, Euro, Italic, Minus, PaintBucket, Percent, Plus, Redo2, Sigma, Snowflake, Strikethrough, Type, Underline, Undo2, WrapText, X,
+  AlignCenter, AlignLeft, BarChart3, Filter, TableCellsMerge, AlignRight, ArrowDownAZ, ArrowUpAZ, Bold, Download, Euro, Italic, Minus, PaintBucket, Percent, Plus, Redo2, Sigma, Snowflake, Strikethrough, Type, Underline, Undo2, WrapText, X,
 } from "lucide-react";
 import { ActionButton, AppFrame, AppHeader, StatusBar, ToolButton, ToolGroup, Toolbar, ZoomControl, type SaveState } from "@/suite/shell/AppShell";
 import { Library } from "@/suite/shell/Library";
@@ -16,9 +16,13 @@ import { ChartLayer } from "./components/ChartLayer";
 import { ChartPanel } from "./components/ChartPanel";
 import { FindPanel, type FindHit } from "./components/FindPanel";
 import { currentRegion } from "./lib/chart";
+import { CondPanel } from "./components/CondPanel";
+import { ValidPanel } from "./components/ValidPanel";
+import { FilterMenu, ListMenu } from "./components/FilterMenu";
+import { checkValue, columnValues, evalCond, expandToMerges, filterRange, hiddenRows, invalidCells, listOptions, mergeMap, validationAt } from "./lib/features";
 import { Calc, FErr, FUNCTION_NAMES, renameSheetRefs } from "./lib/formula";
 import { display, editText, parseInput } from "./lib/format";
-import { addr, blankSheet, colW, key, newChartId, newSheetId, rowH, type Chart, type ChartType, parseAddr, rectAddr, type CellStyle, type NumFmt, type Sheet, type Workbook } from "./lib/model";
+import { addr, blankSheet, colW, key, newChartId, newSheetId, parseRange, rowH, type Chart, type ChartType, type CondRule, type Validation, parseAddr, rectAddr, type CellStyle, type NumFmt, type Sheet, type Workbook } from "./lib/model";
 import { clearRect, cloneSheet, copyRect, fill, pasteClip, shiftAxis, sortRect, usedRange, withSheet, type Clip } from "./lib/ops";
 import { exportCsv, exportXlsx, importXlsx, parseDelimited, sheetFromRows } from "./lib/xlsx";
 import { TEMPLATES } from "./lib/templates";
@@ -86,6 +90,8 @@ export default function CajalApp() {
   const [chartSel, setChartSel] = useState<string | null>(null);
   const [chartPanel, setChartPanel] = useState(false);
   const [find, setFind] = useState<null | "find" | "replace">(null);
+  const [panel, setPanel] = useState<null | "cond" | "valid">(null);
+  const [menu, setMenu] = useState<null | { kind: "filter"; c: number; x: number; y: number } | { kind: "list"; x: number; y: number }>(null);
   const [dark, setDark] = useState(() => document.documentElement.dataset.theme === "dark");
   const hist = useRef<{ past: Workbook[]; future: Workbook[] }>({ past: [], future: [] });
   const gridRef = useRef<GridHandle>(null);
@@ -105,7 +111,18 @@ export default function CajalApp() {
   const si = book ? Math.min(book.active, book.sheets.length - 1) : 0;
   const sheet = book?.sheets[si] ?? null;
   const calc = useMemo(() => (book ? new Calc(book) : null), [book]);
-  const rect = selRect(sel);
+  const merges = useMemo(() => mergeMap(sheet ?? blankSheet("")), [sheet]);
+  const rect = expandToMerges(selRect(sel), merges.list);
+  const cond = useMemo(() => (sheet && calc ? evalCond(sheet, si, calc) : new Map()), [sheet, calc, si]);
+  const hidden = useMemo(() => (sheet && calc ? hiddenRows(sheet, si, calc) : new Set<number>()), [sheet, calc, si]);
+  const invalid = useMemo(() => (sheet && calc ? invalidCells(sheet, si, calc) : new Set<string>()), [sheet, calc, si]);
+  const filterHead = useMemo(() => {
+    const q = sheet ? filterRange(sheet) : null;
+    if (!q || !sheet?.filter) return null;
+    const active = new Set(Object.entries(sheet.filter.hide).filter(([, v]) => v.length).map(([k]) => q.c0 + Number(k)));
+    return { r: q.r0, c0: q.c0, c1: q.c1, active };
+  }, [sheet]);
+  const anchorValid = sheet ? validationAt(sheet, sel.anchor[0], sel.anchor[1]) : null;
 
   /* ───────────── Archivos ───────────── */
 
@@ -195,15 +212,21 @@ export default function CajalApp() {
     const html = book.sheets.map((s, i) => {
       const u = usedRange(s);
       if (!u) return "";
+      const mm = mergeMap(s), hid = hiddenRows(s, i, calc), cf = evalCond(s, i, calc);
       let rows = "";
       for (let r = 0; r <= u.r1; r++) {
+        if (hid.has(r)) continue;
         rows += "<tr>";
         for (let c = 0; c <= u.c1; c++) {
-          const cell = s.cells[key(r, c)];
+          const k = key(r, c);
+          if (mm.covered.has(k)) continue;
+          const cell = s.cells[k];
           const v = calc.value(i, r, c);
-          const st = cell?.st;
-          const css = [st?.b && "font-weight:600", st?.i && "font-style:italic", st?.bg && `background:${st.bg}`, st?.color && `color:${st.color}`, `text-align:${st?.align ?? (typeof v === "number" ? "right" : "left")}`, st?.border && "border-bottom:1px solid #000"].filter(Boolean).join(";");
-          rows += `<td style="${css}">${display(v, st).replace(/&/g, "&amp;").replace(/</g, "&lt;")}</td>`;
+          const st = cell?.st, x = cf.get(k), m = mm.at.get(k);
+          const bg = x?.bg ?? st?.bg, color = x?.color ?? st?.color;
+          const css = [(st?.b || x?.b) && "font-weight:600", st?.i && "font-style:italic", bg && `background:${bg}`, color && `color:${color}`, `text-align:${st?.align ?? (typeof v === "number" ? "right" : "left")}`, st?.border && "border-bottom:1px solid #000"].filter(Boolean).join(";");
+          const span = m ? `${m.c1 > m.c0 ? ` colspan="${m.c1 - m.c0 + 1}"` : ""}${m.r1 > m.r0 ? ` rowspan="${m.r1 - m.r0 + 1}"` : ""}` : "";
+          rows += `<td${span} style="${css}">${display(v, st).replace(/&/g, "&amp;").replace(/</g, "&lt;")}</td>`;
         }
         rows += "</tr>";
       }
@@ -241,7 +264,13 @@ export default function CajalApp() {
     if (!sheet) return;
     const sel = selRef.current;
     const base = extend ? sel.focus : sel.anchor;
-    const r = Math.max(0, base[0] + dr), c = Math.max(0, base[1] + dc);
+    let br = base[0], bc = base[1];
+    const m0 = merges.at.get(key(br, bc));
+    if (m0) { if (dr > 0) br = m0.r1; if (dc > 0) bc = m0.c1; }
+    let r = Math.max(0, br + dr), c = Math.max(0, bc + dc);
+    while (dr !== 0 && hidden.has(r) && r + dr >= 0) r += dr;
+    const cov = merges.covered.get(key(r, c));
+    if (cov && !extend) { r = cov.r0; c = cov.c0; }
     const next: Sel = extend ? { anchor: sel.anchor, focus: [r, c] } : { anchor: [r, c], focus: [r, c] };
     setSel(next);
     gridRef.current?.scrollTo(r, c);
@@ -283,6 +312,14 @@ export default function CajalApp() {
       let text = current;
       // Cierra los paréntesis que falten, como Excel
       if (text.startsWith("=")) { const open = (text.match(/\(/g)?.length ?? 0) - (text.match(/\)/g)?.length ?? 0); if (open > 0) text += ")".repeat(open); }
+      const val = sheet && validationAt(sheet, r, c);
+      if (val && calc && text.trim() && !text.startsWith("=")) {
+        const parsed = parseInput(text, styleAt(r, c)).v;
+        const value = /^-?\d+(\.\d+)?(e-?\d+)?$/i.test(parsed) ? Number(parsed) : parsed;
+        const err = checkValue(val, value, text.trim(), sheet, si, calc);
+        if (err && val.strict) { toast.error(err); return; }
+        if (err) toast.warning(err);
+      }
       if (text !== editText(rawAt(r, c), styleAt(r, c))) change((s) => { writeCell(s, r, c, text); return s; });
     }
     setEdit(null);
@@ -619,6 +656,12 @@ export default function CajalApp() {
     { label: tt("Borrar formato y contenido"), run: () => clearSel("all") },
   ];
   useEffect(() => {
+    if (!menu) return;
+    const close = (e: Event) => { const t = e.target as Element; if (!t?.closest?.(".cj-menu") && !t?.closest?.(".cj-grid")) setMenu(null); };
+    window.addEventListener("pointerdown", close);
+    return () => window.removeEventListener("pointerdown", close);
+  }, [menu]);
+  useEffect(() => {
     if (!ctx) return;
     const close = (e: Event) => { if (!(e.target as Element)?.closest?.(".cj-ctx")) setCtx(null); };
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setCtx(null); };
@@ -626,6 +669,75 @@ export default function CajalApp() {
     window.addEventListener("keydown", esc);
     return () => { window.removeEventListener("pointerdown", close); window.removeEventListener("keydown", esc); };
   }, [ctx]);
+
+  /* ───────────── Combinar, filtros, formato condicional y validación ───────────── */
+
+  const intersects = (a: { r0: number; c0: number; r1: number; c1: number }, b: typeof a) => !(a.r1 < b.r0 || a.r0 > b.r1 || a.c1 < b.c0 || a.c0 > b.c1);
+  const mergeSel = (mode: "center" | "all" | "across") => {
+    if (!sheet || !calc) return;
+    const q = rect;
+    if (q.r0 === q.r1 && q.c0 === q.c1) { toast.message(tt("Selecciona dos o más celdas para combinarlas.")); return; }
+    const lost: string[] = [];
+    for (let r = q.r0; r <= q.r1; r++) for (let c = q.c0; c <= q.c1; c++) {
+      const keep = mode === "across" ? c === q.c0 : r === q.r0 && c === q.c0;
+      if (!keep && sheet.cells[key(r, c)]?.v) lost.push(addr(r, c));
+    }
+    if (lost.length && !window.confirm(tt("Al combinar solo se conserva el valor de la celda superior izquierda. Se borrará el contenido de {0}. ¿Continuar?", lost.slice(0, 4).join(", ") + (lost.length > 4 ? "…" : "")))) return;
+    change((s) => {
+      for (let r = q.r0; r <= q.r1; r++) for (let c = q.c0; c <= q.c1; c++) {
+        const keep = mode === "across" ? c === q.c0 : r === q.r0 && c === q.c0;
+        const k = key(r, c);
+        if (!keep && s.cells[k]) { if (s.cells[k].st) s.cells[k] = { v: "", st: s.cells[k].st }; else delete s.cells[k]; }
+      }
+      const rest = (s.merges ?? []).filter((m) => { const mq = parseRange(m); return !mq || !intersects(mq, q); });
+      const added = mode === "across" ? Array.from({ length: q.r1 - q.r0 + 1 }, (_, i) => rectAddr({ r0: q.r0 + i, c0: q.c0, r1: q.r0 + i, c1: q.c1 })) : [rectAddr(q)];
+      s.merges = [...rest, ...(q.c1 > q.c0 || mode !== "across" ? added : [])];
+      if (mode !== "all") for (const m of mode === "across" ? added.map((a) => parseRange(a)!) : [q]) { const k = key(m.r0, m.c0); s.cells[k] = { v: s.cells[k]?.v ?? "", st: { ...s.cells[k]?.st, align: "center" } }; }
+      return s;
+    });
+    setSel({ anchor: [q.r0, q.c0], focus: [q.r1, q.c1] });
+  };
+  const unmergeSel = () => change((s) => { s.merges = (s.merges ?? []).filter((m) => { const mq = parseRange(m); return !mq || !intersects(mq, rect); }); return s; });
+  const selHasMerge = merges.list.some((m) => intersects(m, rect));
+
+  const toggleFilter = () => {
+    if (!sheet) return;
+    if (sheet.filter) { change((s) => { delete s.filter; return s; }); return; }
+    let q = rect;
+    if (q.r0 === q.r1) {
+      q = currentRegion(sheet, q.r0, q.c0);
+      // un título combinado encima de la tabla no es la cabecera
+      while (q.r0 < q.r1 && merges.list.some((m) => m.r0 === q.r0 && m.c1 > m.c0) && q.r0 < rect.r0) q = { ...q, r0: q.r0 + 1 };
+    }
+    if (q.r0 === q.r1) { toast.message(tt("Selecciona una tabla con una fila de cabecera para filtrarla.")); return; }
+    change((s) => ({ ...s, filter: { range: rectAddr(q), hide: {} } }));
+  };
+  const setColumnFilter = (c: number, hide: string[]) => change((s) => {
+    if (!s.filter) return s;
+    const q = parseRange(s.filter.range)!;
+    const h = { ...s.filter.hide };
+    if (hide.length) h[c - q.c0] = hide; else delete h[c - q.c0];
+    s.filter = { ...s.filter, hide: h };
+    return s;
+  });
+  const sortFilterColumn = (c: number, asc: boolean) => {
+    if (!sheet || !calc) return;
+    const q = filterRange(sheet);
+    if (!q) return;
+    change((s) => sortRect(s, { ...q, r0: q.r0 + 1 }, c, asc, calc, si, false));
+  };
+  const clearFilters = () => change((s) => { if (s.filter) s.filter = { ...s.filter, hide: {} }; return s; });
+
+  const setRules = (rules: CondRule[]) => change((s) => { if (rules.length) s.cond = rules; else delete s.cond; return s; });
+  const saveValidation = (v: Validation) => change((s) => {
+    const q = parseRange(v.range)!;
+    const rest = (s.valid ?? []).filter((x) => x.id !== v.id && !(parseRange(x.range) && rectAddr(parseRange(x.range)!) === rectAddr(q)));
+    s.valid = [...rest, v];
+    return s;
+  });
+  const removeValidation = () => { change((s) => { const v = s.valid?.filter((x) => { const q = parseRange(x.range); return !q || !intersects(q, rect); }); if (v?.length) s.valid = v; else delete s.valid; return s; }); setPanel(null); };
+  const selValidation = sheet?.valid?.find((x) => { const q = parseRange(x.range); return q && intersects(q, rect); }) ?? null;
+  const openPanel = (p: "cond" | "valid") => { setChartPanel(false); setPanel(p); };
 
   /* ───────────── Gráficos ───────────── */
 
@@ -646,7 +758,7 @@ export default function CajalApp() {
     for (let r = 0; r < q.r0; r++) y += rowH(sheet, r);
     const chart: Chart = { id: newChartId(), type, range: rectAddr(q), x: x + 24, y, w: 480, h: 300 };
     change((s) => ({ ...s, charts: [...(s.charts ?? []), chart] }));
-    setChartSel(chart.id); setChartPanel(true);
+    setChartSel(chart.id); setPanel(null); setChartPanel(true);
   };
   const updateChart = (c: Chart) => change((s) => ({ ...s, charts: (s.charts ?? []).map((x) => (x.id === c.id ? c : x)) }));
   const deleteChart = (id: string) => { change((s) => ({ ...s, charts: (s.charts ?? []).filter((x) => x.id !== id) })); setChartSel(null); setChartPanel(false); requestAnimationFrame(() => gridRef.current?.focus()); };
@@ -747,11 +859,24 @@ export default function CajalApp() {
       { label: tt("Ajustar texto"), checked: !!cur.wrap, run: () => toggle("wrap") },
       { label: tt("Línea inferior"), checked: !!cur.border, run: () => toggle("border") },
       "-",
+      { sub: tt("Combinar celdas"), items: [
+        { label: tt("Combinar y centrar"), run: () => mergeSel("center") },
+        { label: tt("Combinar"), run: () => mergeSel("all") },
+        { label: tt("Combinar en horizontal"), run: () => mergeSel("across") },
+        { label: tt("Separar celdas"), disabled: !selHasMerge, run: unmergeSel },
+      ] },
+      { label: tt("Formato condicional…"), run: () => openPanel("cond") },
+      "-",
       { label: tt("Borrar formato"), run: () => styleSel(() => ({})) },
     ] },
     { title: tt("Datos"), items: [
       { label: tt("Ordenar de A a Z"), run: () => sort(true) },
       { label: tt("Ordenar de Z a A"), run: () => sort(false) },
+      "-",
+      { label: tt("Filtro"), checked: !!sheet?.filter, run: toggleFilter },
+      { label: tt("Borrar todos los filtros"), disabled: !sheet?.filter || !Object.keys(sheet.filter.hide).length, run: clearFilters },
+      "-",
+      { label: tt("Validación de datos…"), run: () => openPanel("valid") },
       "-",
       { label: tt("Eliminar filas"), run: () => remove("r") },
       { label: tt("Eliminar columnas"), run: () => remove("c") },
@@ -881,12 +1006,15 @@ export default function CajalApp() {
           <ToolButton title={tt("Alinear a la derecha")} active={cur.align === "right"} onClick={() => styleSel((st) => ({ ...st, align: st.align === "right" ? undefined : "right" }))}><AlignRight /></ToolButton>
           <ToolButton title={tt("Ajustar texto")} active={!!cur.wrap} onClick={() => toggle("wrap")}><WrapText /></ToolButton>
           <ToolButton title={tt("Línea inferior")} active={!!cur.border} onClick={() => toggle("border")}><span className="cj-border-ic" /></ToolButton>
+          <ToolButton title={selHasMerge ? tt("Separar celdas") : tt("Combinar y centrar")} active={selHasMerge} onClick={() => (selHasMerge ? unmergeSel() : mergeSel("center"))}><TableCellsMerge /></ToolButton>
         </ToolGroup>
         <ToolGroup>
           <ToolButton title={tt("Autosuma ({0})", "Alt+=")} onClick={() => autosum()}><Sigma /></ToolButton>
           <ToolButton title={tt("Ordenar de A a Z")} onClick={() => sort(true)}><ArrowDownAZ /></ToolButton>
           <ToolButton title={tt("Ordenar de Z a A")} onClick={() => sort(false)}><ArrowUpAZ /></ToolButton>
           <ToolButton title={sheet.freezeR ? tt("Movilizar paneles") : tt("Inmovilizar la primera fila")} active={!!sheet.freezeR || !!sheet.freezeC} onClick={() => setFreeze(sheet.freezeR || sheet.freezeC ? 0 : 1, 0)}><Snowflake /></ToolButton>
+          <ToolButton title={tt("Filtro")} active={!!sheet.filter} onClick={toggleFilter}><Filter /></ToolButton>
+          <ToolButton title={tt("Formato condicional")} active={panel === "cond"} onClick={() => (panel === "cond" ? setPanel(null) : openPanel("cond"))}><span className="cj-cf-ic" aria-hidden /></ToolButton>
           <ToolButton title={tt("Insertar gráfico")} onClick={() => insertChart()}><BarChart3 /></ToolButton>
         </ToolGroup>
       </Toolbar>
@@ -928,7 +1056,15 @@ export default function CajalApp() {
         si={si}
         calc={calc}
         sel={sel}
-        onSel={(s) => { setSel(s); if (chartSel) setChartSel(null); }}
+        onSel={(s) => { const cv = merges.covered.get(key(s.anchor[0], s.anchor[1])); setSel(cv && s.anchor[0] === s.focus[0] && s.anchor[1] === s.focus[1] ? { anchor: [cv.r0, cv.c0], focus: [cv.r0, cv.c0] } : cv ? { ...s, anchor: [cv.r0, cv.c0] } : s); if (chartSel) setChartSel(null); setMenu(null); }}
+        merges={merges}
+        cond={cond}
+        hidden={hidden}
+        invalid={invalid}
+        filterHead={filterHead}
+        listAt={anchorValid?.type === "list"}
+        onFilterClick={(c, x, y) => setMenu({ kind: "filter", c, x, y })}
+        onListClick={(x, y) => setMenu({ kind: "list", x, y })}
         edit={edit}
         editMode={editMode}
         onEditStart={startEdit}
@@ -954,6 +1090,8 @@ export default function CajalApp() {
         )}
       />
       {find && calc && <FindPanel book={book} si={si} calc={calc} replace={find === "replace"} onGo={findGo} onReplace={findReplace} onClose={() => { setFind(null); requestAnimationFrame(() => gridRef.current?.focus()); }} />}
+      {panel === "cond" && !chartPanel && <CondPanel rules={sheet.cond ?? []} selection={rectAddr(rect)} onChange={setRules} onClose={() => setPanel(null)} />}
+      {panel === "valid" && !chartPanel && <ValidPanel current={selValidation} selection={rectAddr(rect)} onSave={(v) => { saveValidation(v); toast.success(tt("Validación guardada.")); }} onRemove={removeValidation} onClose={() => setPanel(null)} />}
       {chartPanel && activeChart && <ChartPanel chart={activeChart} selection={rectAddr(rect)} onChange={updateChart} onDelete={() => deleteChart(activeChart.id)} onClose={() => setChartPanel(false)} />}
       </div>
       {edit !== null && suggest.length > 0 && document.activeElement?.classList.contains("cj-editor") && (
@@ -1002,6 +1140,17 @@ export default function CajalApp() {
             : <button key={i} type="button" role="menuitem" className={it.danger ? "is-danger" : undefined} onClick={() => { setCtx(null); it.run(); requestAnimationFrame(() => gridRef.current?.focus()); }}><span>{it.label}</span>{it.sc && <kbd>{it.sc}</kbd>}</button>)}
         </div>
       ); })()}
+      {menu?.kind === "filter" && calc && filterHead && (
+        <FilterMenu key={menu.c} x={menu.x} y={menu.y} values={columnValues(sheet, si, calc, menu.c, true)} hidden={sheet.filter?.hide[menu.c - filterHead.c0] ?? []}
+          onApply={(h) => { setColumnFilter(menu.c, h); setMenu(null); requestAnimationFrame(() => gridRef.current?.focus()); }}
+          onSort={(asc) => { sortFilterColumn(menu.c, asc); setMenu(null); requestAnimationFrame(() => gridRef.current?.focus()); }}
+          onClose={() => { setMenu(null); requestAnimationFrame(() => gridRef.current?.focus()); }} />
+      )}
+      {menu?.kind === "list" && calc && anchorValid && (
+        <ListMenu x={menu.x} y={menu.y} options={listOptions(anchorValid, sheet, si, calc)} current={display(calc.value(si, sel.anchor[0], sel.anchor[1]), styleAt(sel.anchor[0], sel.anchor[1]))}
+          onPick={(v) => { const [r, c] = sel.anchor; change((s) => { writeCell(s, r, c, v); return s; }); setMenu(null); requestAnimationFrame(() => gridRef.current?.focus()); }}
+          onClose={() => { setMenu(null); requestAnimationFrame(() => gridRef.current?.focus()); }} />
+      )}
     </AppFrame>
   );
 }

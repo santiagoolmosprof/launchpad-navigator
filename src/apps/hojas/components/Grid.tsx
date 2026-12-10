@@ -10,6 +10,7 @@ import { FErr, formulaRefs, type Calc } from "../lib/formula";
 import { display } from "../lib/format";
 import { addr, colName, colW, HEAD_H, HEAD_W, key, norm, rowH, type Rect, type Sheet } from "../lib/model";
 import { PALETTES } from "@/suite/brand/palette";
+import { expandToMerges, type CondResult, type MergeMap } from "../lib/features";
 
 export type Sel = { anchor: [number, number]; focus: [number, number] };
 export const selRect = (s: Sel) => norm(s.anchor, s.focus);
@@ -44,6 +45,16 @@ type Props = {
   onPaste: (e: ClipboardEvent) => void;
   /** Capa sobre las celdas (gráficos). Recibe el desplazamiento y el zoom. */
   overlay?: (scroll: { x: number; y: number }, z: number) => React.ReactNode;
+  merges: MergeMap;
+  cond: Map<string, CondResult>;
+  hidden: Set<number>;
+  invalid: Set<string>;
+  /** Fila de cabecera del filtro y columnas con criterio activo. */
+  filterHead: { r: number; c0: number; c1: number; active: Set<number> } | null;
+  /** La celda activa tiene una lista desplegable. */
+  listAt: boolean;
+  onFilterClick: (c: number, x: number, y: number) => void;
+  onListClick: (x: number, y: number) => void;
 };
 
 const REF_COLORS = ["#2F6FD0", "#C6413A", "#3E8E4F", "#8B4FC7", "#D07A1F", "#16858F"];
@@ -74,7 +85,8 @@ export const Grid = forwardRef<GridHandle, Props>(function Grid(p, ref) {
   const rows = Math.max(p.sheet.rows, 100) + extra.r;
   const cols = Math.max(p.sheet.cols, 26) + extra.c;
   const X = useMemo(() => offsets(cols, (c) => colW(p.sheet, c) * z), [cols, p.sheet, z]);
-  const Y = useMemo(() => offsets(rows, (r) => rowH(p.sheet, r) * z), [rows, p.sheet, z]);
+  const Y = useMemo(() => offsets(rows, (r) => (p.hidden.has(r) ? 0 : rowH(p.sheet, r) * z)), [rows, p.sheet, z, p.hidden]);
+  const M = p.merges;
   const hw = HEAD_W * z, hh = HEAD_H * z;
   const fr = Math.min(p.sheet.freezeR ?? 0, rows), fc = Math.min(p.sheet.freezeC ?? 0, cols);
   const fx = X[fc], fy = Y[fr];
@@ -126,6 +138,18 @@ export const Grid = forwardRef<GridHandle, Props>(function Grid(p, ref) {
   const editing = p.edit !== null;
   const refs = useMemo(() => (p.edit && p.edit.startsWith("=") ? formulaRefs(p.edit) : []), [p.edit]);
 
+  /** Botón del filtro en la cabecera de la columna c (x, y, ancho, alto en el lienzo). */
+  const filterBtn = (c: number, r: number) => { const s2 = 16 * z, h = Y[r + 1] - Y[r]; return [sx(c + 1) - s2 - 3 * z, sy(r) + (h - s2) / 2, s2, s2] as const; };
+  /** Botón de la lista desplegable de la celda activa. */
+  const listBtn = () => {
+    const [r, c] = p.sel.anchor;
+    const m = p.merges.at.get(key(r, c));
+    const c1 = m ? m.c1 : c, r1 = m ? m.r1 : r;
+    const s2 = 16 * z, h = sy(r1 + 1) - sy(r);
+    return [sx(c1 + 1) - s2 - 3 * z, sy(r) + (h - s2) / 2, s2, s2] as const;
+  };
+  const inBox = (px: number, py: number, b: readonly [number, number, number, number]) => px >= b[0] - 2 && px <= b[0] + b[2] + 2 && py >= b[1] - 2 && py <= b[1] + b[3] + 2;
+
   /* ───────────── Dibujo ───────────── */
   useEffect(() => {
     const cv = canvas.current;
@@ -141,7 +165,7 @@ export const Grid = forwardRef<GridHandle, Props>(function Grid(p, ref) {
       : { paper: "#FFFFFF", line: "#E6E3DA", head: "#F6F3EC", headText: "#77756C", text: "#1E1E1C", headSel: tones.sel, headSelText: tones.dark, frozen: "#BDB9AE" };
     ctx.fillStyle = C.paper;
     ctx.fillRect(0, 0, W, H);
-    const sel = selRect(p.sel);
+    const sel = expandToMerges(selRect(p.sel), M.list);
     const fontPx = 13 * z;
 
     const visible = (a: Float64Array, from: number, to: number, start: number, end: number) => {
@@ -158,8 +182,10 @@ export const Grid = forwardRef<GridHandle, Props>(function Grid(p, ref) {
       const [r0, r1] = rr, [c0, c1] = cc;
       // fondos
       for (let r = r0; r < r1; r++) for (let c = c0; c < c1; c++) {
-        const st = p.sheet.cells[key(r, c)]?.st;
-        if (st?.bg) { ctx.fillStyle = st.bg; ctx.fillRect(sx(c), sy(r), X[c + 1] - X[c], Y[r + 1] - Y[r]); }
+        const k = key(r, c);
+        if (M.at.has(k) || M.covered.has(k)) continue;
+        const bg = p.cond.get(k)?.bg ?? p.sheet.cells[k]?.st?.bg;
+        if (bg) { ctx.fillStyle = bg; ctx.fillRect(sx(c), sy(r), X[c + 1] - X[c], Y[r + 1] - Y[r]); }
       }
       // cuadrícula
       if (p.grid) {
@@ -169,13 +195,39 @@ export const Grid = forwardRef<GridHandle, Props>(function Grid(p, ref) {
         for (let r = r0; r <= r1; r++) { const y = Math.round(sy(r)) + 0.5; ctx.moveTo(clip[0], y); ctx.lineTo(clip[0] + clip[2], y); }
         ctx.stroke();
       }
+      // celdas combinadas: tapan la cuadrícula interior
+      for (const m of M.list) {
+        if (m.r1 < r0 || m.r0 >= r1 || m.c1 < c0 || m.c0 >= c1) continue;
+        const k = key(m.r0, m.c0);
+        const x = sx(m.c0), y = sy(m.r0), w = sx(m.c1 + 1) - x, h = sy(m.r1 + 1) - y;
+        ctx.fillStyle = p.cond.get(k)?.bg ?? p.sheet.cells[k]?.st?.bg ?? C.paper;
+        ctx.fillRect(x + 1, y + 1, w - 1, h - 1);
+      }
+      // barras de datos
+      for (let r = r0; r < r1; r++) for (let c = c0; c < c1; c++) {
+        const bar = p.cond.get(key(r, c))?.bar;
+        if (!bar || p.hidden.has(r)) continue;
+        const x = sx(c) + 2 * z, w = X[c + 1] - X[c] - 4 * z, y = sy(r) + 3 * z, h = Y[r + 1] - Y[r] - 6 * z;
+        const a = x + w * Math.min(bar.zero, bar.frac), len = w * Math.abs(bar.frac - bar.zero);
+        const g = ctx.createLinearGradient(a, 0, a + Math.max(len, 1), 0);
+        g.addColorStop(bar.frac >= bar.zero ? 0 : 1, `${bar.color}${p.dark ? "80" : "59"}`);
+        g.addColorStop(bar.frac >= bar.zero ? 1 : 0, `${bar.color}${p.dark ? "30" : "1A"}`);
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.roundRect(a, y, Math.max(len, 1), h, Math.min(3 * z, h / 2)); ctx.fill();
+      }
       // textos (los textos alineados a la izquierda se desbordan sobre celdas vacías)
       ctx.textBaseline = "middle";
       for (let r = r0; r < r1; r++) {
-        const y0 = sy(r), h = Y[r + 1] - Y[r];
+        const y0 = sy(r), hRow = Y[r + 1] - Y[r];
+        if (hRow <= 0) continue;
         for (let c = c0; c < c1; c++) {
-          const cell = p.sheet.cells[key(r, c)];
+          const k = key(r, c);
+          if (M.covered.has(k)) continue;
+          const cell = p.sheet.cells[k];
+          if (p.invalid.has(k)) { const x = sx(c), t = 6 * z; ctx.fillStyle = "#D2403A"; ctx.beginPath(); ctx.moveTo(x + 1, y0 + 1); ctx.lineTo(x + 1 + t, y0 + 1); ctx.lineTo(x + 1, y0 + 1 + t); ctx.fill(); }
           if (!cell) continue;
+          const mg = M.at.get(k);
+          const h = mg ? sy(mg.r1 + 1) - y0 : hRow;
           if (cell.st?.border) { ctx.strokeStyle = C.text; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(sx(c), Math.round(y0 + h) - 0.5); ctx.lineTo(sx(c + 1), Math.round(y0 + h) - 0.5); ctx.stroke(); }
           if (!cell.v) continue;
           if (editing && p.sel.anchor[0] === r && p.sel.anchor[1] === c) continue;
@@ -185,13 +237,14 @@ export const Grid = forwardRef<GridHandle, Props>(function Grid(p, ref) {
           if (!txt) continue;
           const isNum = typeof v === "number";
           const align = st?.align ?? (isNum ? "right" : v instanceof FErr || typeof v === "boolean" ? "center" : "left");
-          ctx.font = `${st?.i ? "italic " : ""}${st?.b ? "600 " : "400 "}${fontPx}px Inter, system-ui, sans-serif`;
-          ctx.fillStyle = v instanceof FErr ? "#C6413A" : st?.color ?? C.text;
-          const x0 = sx(c), w = X[c + 1] - X[c], pad = 5 * z;
+          const cf = p.cond.get(k);
+          ctx.font = `${st?.i ? "italic " : ""}${st?.b || cf?.b ? "600 " : "400 "}${fontPx}px Inter, system-ui, sans-serif`;
+          ctx.fillStyle = v instanceof FErr ? "#C6413A" : cf?.color ?? st?.color ?? C.text;
+          const x0 = sx(c), w = mg ? sx(mg.c1 + 1) - x0 : X[c + 1] - X[c], pad = 5 * z;
           let right = x0 + w;
-          if (align === "left" && !isNum && !st?.wrap) {
+          if (align === "left" && !isNum && !st?.wrap && !mg) {
             let cc2 = c + 1;
-            while (cc2 < cols && !p.sheet.cells[key(r, cc2)]?.v && ctx.measureText(txt).width > right - x0 - pad * 2) { right = sx(cc2 + 1); cc2++; if (cc2 - c > 20) break; }
+            while (cc2 < cols && !p.sheet.cells[key(r, cc2)]?.v && !M.at.has(key(r, cc2)) && !M.covered.has(key(r, cc2)) && ctx.measureText(txt).width > right - x0 - pad * 2) { right = sx(cc2 + 1); cc2++; if (cc2 - c > 20) break; }
           }
           ctx.save();
           ctx.beginPath(); ctx.rect(x0, y0, right - x0, h); ctx.clip();
@@ -259,7 +312,7 @@ export const Grid = forwardRef<GridHandle, Props>(function Grid(p, ref) {
       if (multi) {
         ctx.fillStyle = p.dark ? "rgba(169,189,132,0.16)" : "rgba(110,138,82,0.12)";
         ctx.fillRect(x, y, w, h);
-        const [ax, ay, aw, ah] = rectOf({ r0: p.sel.anchor[0], c0: p.sel.anchor[1], r1: p.sel.anchor[0], c1: p.sel.anchor[1] });
+        const [ax, ay, aw, ah] = rectOf(M.at.get(key(p.sel.anchor[0], p.sel.anchor[1])) ?? { r0: p.sel.anchor[0], c0: p.sel.anchor[1], r1: p.sel.anchor[0], c1: p.sel.anchor[1] });
         ctx.strokeStyle = tones.main; ctx.lineWidth = 1; ctx.strokeRect(ax + 0.5, ay + 0.5, aw - 1, ah - 1);
       }
       ctx.strokeStyle = tones.main; ctx.lineWidth = 2; ctx.setLineDash([]);
@@ -267,6 +320,24 @@ export const Grid = forwardRef<GridHandle, Props>(function Grid(p, ref) {
       if (!editing) { ctx.fillStyle = tones.main; ctx.fillRect(x + w - 4, y + h - 4, 7, 7); ctx.strokeStyle = C.paper; ctx.lineWidth = 1; ctx.strokeRect(x + w - 4.5, y + h - 4.5, 8, 8); }
       if (fillDst) { const [a, b, c, d] = rectOf(fillDst); ctx.strokeStyle = tones.dark; ctx.setLineDash([4, 3]); ctx.lineWidth = 1.5; ctx.strokeRect(a + 1, b + 1, c - 2, d - 2); ctx.setLineDash([]); }
       if (p.marquee) { const [a, b, c, d] = rectOf(p.marquee); ctx.strokeStyle = tones.dark; ctx.setLineDash([5, 4]); ctx.lineWidth = 1.5; ctx.strokeRect(a + 1, b + 1, c - 2, d - 2); ctx.setLineDash([]); }
+    });
+
+    // botones del filtro y de la lista desplegable
+    overlay(() => {
+      const btn = (x: number, y: number, on: boolean, kind: "filter" | "list") => {
+        const s2 = 16 * z;
+        ctx.fillStyle = on ? tones.main : p.dark ? "#33342F" : "#FFFFFF";
+        ctx.strokeStyle = on ? tones.main : p.dark ? "#55564E" : "#CFCBC0";
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.roundRect(x + 0.5, y + 0.5, s2, s2, 3 * z); ctx.fill(); ctx.stroke();
+        ctx.strokeStyle = on ? "#FFFFFF" : C.headText; ctx.fillStyle = ctx.strokeStyle; ctx.lineWidth = 1.4 * z;
+        const cx = x + s2 / 2 + 0.5, cy = y + s2 / 2 + 0.5;
+        if (kind === "filter" && on) { ctx.beginPath(); ctx.moveTo(cx - 4.5 * z, cy - 3.5 * z); ctx.lineTo(cx + 4.5 * z, cy - 3.5 * z); ctx.lineTo(cx + 1 * z, cy + 0.5 * z); ctx.lineTo(cx + 1 * z, cy + 4 * z); ctx.lineTo(cx - 1 * z, cy + 3 * z); ctx.lineTo(cx - 1 * z, cy + 0.5 * z); ctx.closePath(); ctx.fill(); }
+        else { ctx.beginPath(); ctx.moveTo(cx - 3.5 * z, cy - 1.5 * z); ctx.lineTo(cx, cy + 2 * z); ctx.lineTo(cx + 3.5 * z, cy - 1.5 * z); ctx.stroke(); }
+      };
+      const f = p.filterHead;
+      if (f && !p.hidden.has(f.r)) for (let c = f.c0; c <= f.c1; c++) { const [x, y, w, h] = filterBtn(c, f.r); if (x + w > hw && y + h > hh) btn(x, y, f.active.has(c), "filter"); }
+      if (p.listAt && !editing) { const [x, y] = listBtn(); btn(x, y, false, "list"); }
     });
 
     // cabeceras
@@ -278,7 +349,7 @@ export const Grid = forwardRef<GridHandle, Props>(function Grid(p, ref) {
         const on = axis === "c" ? i >= sel.c0 && i <= sel.c1 : i >= sel.r0 && i <= sel.r1;
         const a = axis === "c" ? sx(i) : sy(i), len = axis === "c" ? X[i + 1] - X[i] : Y[i + 1] - Y[i];
         if (axis === "c" && (a + len < hw || (i >= fc && a < hw + fx))) continue;
-        if (axis === "r" && (a + len < hh || (i >= fr && a < hh + fy))) continue;
+        if (axis === "r" && (a + len < hh || (i >= fr && a < hh + fy) || len <= 0)) continue;
         if (on) { ctx.fillStyle = C.headSel; if (axis === "c") ctx.fillRect(a, 0, len, hh); else ctx.fillRect(0, a, hw, len); }
         ctx.fillStyle = on ? C.headSelText : C.headText;
         if (axis === "c") ctx.fillText(colName(i), a + len / 2, hh / 2 + 0.5); else ctx.fillText(String(i + 1), hw / 2, a + len / 2 + 0.5);
@@ -298,7 +369,7 @@ export const Grid = forwardRef<GridHandle, Props>(function Grid(p, ref) {
     ctx.strokeStyle = C.frozen; ctx.lineWidth = 2;
     if (fr) { ctx.beginPath(); ctx.moveTo(0, hh + fy); ctx.lineTo(W, hh + fy); ctx.stroke(); }
     if (fc) { ctx.beginPath(); ctx.moveTo(hw + fx, 0); ctx.lineTo(hw + fx, H); ctx.stroke(); }
-  }, [p.sheet, p.calc, p.si, p.sel, p.grid, p.dark, p.marquee, size, scroll, X, Y, z, hw, hh, fx, fy, fr, fc, rows, cols, sx, sy, editing, refs, fillDst]);
+  }, [p.sheet, p.calc, p.si, p.sel, p.grid, p.dark, p.marquee, size, scroll, X, Y, z, hw, hh, fx, fy, fr, fc, rows, cols, sx, sy, editing, refs, fillDst, M, p.cond, p.hidden, p.invalid, p.filterHead, p.listAt]);
 
   /* ───────────── Ratón y tacto ───────────── */
 
@@ -338,6 +409,11 @@ export const Grid = forwardRef<GridHandle, Props>(function Grid(p, ref) {
         return;
       }
     }
+    if (p.filterHead && py > hh && px > hw) {
+      const f = p.filterHead;
+      for (let c = f.c0; c <= f.c1; c++) if (inBox(px, py, filterBtn(c, f.r))) { e.preventDefault(); const rr = wrap.current!.getBoundingClientRect(); const bx = filterBtn(c, f.r); p.onFilterClick(c, rr.left + bx[0], rr.top + bx[1] + bx[3] + 4); return; }
+    }
+    if (p.listAt && !editing && inBox(px, py, listBtn())) { e.preventDefault(); const rr = wrap.current!.getBoundingClientRect(); const bx = listBtn(); p.onListClick(rr.left + bx[0] + bx[2], rr.top + bx[1] + bx[3] + 4); return; }
     const b = nearBorder(px, py);
     if (b) {
       drag.current = { kind: b.axis === "c" ? "col" : "row", start: b.axis === "c" ? px : py, orig: b.axis === "c" ? colW(p.sheet, b.i) : rowH(p.sheet, b.i), idx: b.i };
@@ -509,7 +585,8 @@ export const Grid = forwardRef<GridHandle, Props>(function Grid(p, ref) {
   // Posición del editor y de la textarea de teclado (en la celda activa)
   const [ar, ac] = p.sel.anchor;
   const ex = sx(ac), ey = sy(ar);
-  const ew = X[ac + 1] - X[ac], eh = Y[ar + 1] - Y[ar];
+  const emg = p.merges.at.get(key(ar, ac));
+  const ew = emg ? X[emg.c1 + 1] - X[ac] : X[ac + 1] - X[ac], eh = emg ? Y[emg.r1 + 1] - Y[ar] : Y[ar + 1] - Y[ar];
   const cellSt = p.sheet.cells[key(ar, ac)]?.st;
   const edLines = (p.edit ?? "").split("\n");
   const edW = useMemo(() => {

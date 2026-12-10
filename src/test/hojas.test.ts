@@ -135,3 +135,65 @@ describe("Cajal · gráficos", () => {
     expect(b2.sheets[0].charts![0].range).toBe("A3:C6");
   });
 });
+
+import { checkValue, evalCond, expandToMerges, hiddenRows, mergeMap } from "@/apps/hojas/lib/features";
+
+describe("Cajal · combinar, formato condicional, filtros y validación", () => {
+  const datos = [["Mes", "Ventas"], ["Enero", 10], ["Febrero", 30], ["Marzo", 20], ["Abril", 30]];
+  it("celdas combinadas y selección ampliada", () => {
+    const s = sheetFrom("H", datos);
+    s.merges = ["A1:B1"];
+    const m = mergeMap(s);
+    expect(m.covered.has("0,1")).toBe(true);
+    expect(expandToMerges({ r0: 0, c0: 1, r1: 2, c1: 1 }, m.list)).toEqual({ r0: 0, c0: 0, r1: 2, c1: 1 });
+  });
+  it("reglas: mayor que, duplicados, los N mayores y escala", () => {
+    const s = sheetFrom("H", datos);
+    s.cond = [
+      { id: "1", range: "B2:B5", type: "gt", a: "15", style: { bg: "#FF0000" } },
+      { id: "2", range: "B2:B5", type: "dup", style: { b: true } },
+      { id: "3", range: "B2:B5", type: "top", a: "1", style: { color: "#00FF00" } },
+      { id: "4", range: "B2:B5", type: "scale", colors: ["#000000", "#FFFFFF"] },
+    ];
+    const b = book(s);
+    const out = evalCond(s, 0, new Calc(b));
+    expect(out.get("1,1")?.bg).toBe("#000000");
+    expect(out.get("2,1")).toMatchObject({ bg: "#FF0000", b: true, color: "#00FF00" });
+    expect(out.get("3,1")?.bg).toBe("#FF0000");
+    expect(out.get("3,1")?.b).toBeUndefined();
+  });
+  it("el filtro oculta filas y la validación comprueba valores", () => {
+    const s = sheetFrom("H", datos);
+    s.filter = { range: "A1:B5", hide: { 0: ["Febrero", "Abril"] } };
+    const calc = new Calc(book(s));
+    expect([...hiddenRows(s, 0, calc)].sort()).toEqual([2, 4]);
+    const lista = { id: "v", range: "C2:C5", type: "list" as const, list: "Sí, No", strict: true };
+    expect(checkValue(lista, "sí", "sí", s, 0, calc)).toBeNull();
+    expect(checkValue(lista, "Quizá", "Quizá", s, 0, calc)).toMatch(/Sí, No/);
+    const num = { id: "n", range: "C2:C5", type: "integer" as const, min: "1", max: "10", strict: true };
+    expect(checkValue(num, 5, "5", s, 0, calc)).toBeNull();
+    expect(checkValue(num, 5.5, "5,5", s, 0, calc)).not.toBeNull();
+    expect(checkValue(num, 11, "11", s, 0, calc)).not.toBeNull();
+  });
+  it("todo ello pasa por XLSX y vuelve", async () => {
+    const { buildXlsx, importXlsx } = await import("@/apps/hojas/lib/xlsx");
+    const s = sheetFrom("H", [["Título"], ...datos]);
+    s.merges = ["A1:B1"];
+    s.filter = { range: "A2:B6", hide: { 0: ["Marzo"] } };
+    s.cond = [{ id: "1", range: "B3:B6", type: "between", a: "15", b: "25", style: { bg: "#FBDDDA", color: "#9C1C14" } }, { id: "2", range: "B3:B6", type: "bar", colors: ["#2F6BC4"] }];
+    s.valid = [{ id: "v", range: "C3:C6", type: "list", list: "Pendiente, Hecho", strict: false, msg: "Elige una" }];
+    const z = await buildXlsx(book(s));
+    const xml = await z.file("xl/worksheets/sheet1.xml")!.async("string");
+    expect(xml).toContain('<mergeCell ref="A1:B1"/>');
+    expect(xml).toContain('<autoFilter ref="A2:B6">');
+    expect(xml).toContain('hidden="1"');
+    expect(xml).toContain('operator="between"');
+    expect(xml).toContain("<formula1>&quot;Pendiente,Hecho&quot;</formula1>");
+    const back = (await importXlsx(await z.generateAsync({ type: "arraybuffer" }), "x")).sheets[0];
+    expect(back.merges).toEqual(["A1:B1"]);
+    expect(back.filter).toEqual({ range: "A2:B6", hide: { 0: ["Marzo"] } });
+    expect(back.cond?.map((c) => c.type)).toEqual(["between", "bar"]);
+    expect(back.cond?.[0]).toMatchObject({ a: "15", b: "25", style: { bg: "#FBDDDA", color: "#9C1C14" } });
+    expect(back.valid?.[0]).toMatchObject({ type: "list", list: "Pendiente, Hecho", strict: false, msg: "Elige una" });
+  });
+});

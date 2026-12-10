@@ -44,6 +44,44 @@ export interface Chart {
   noLegend?: boolean;
 }
 
+/** Estilo que aplica una regla de formato condicional. */
+export interface CondStyle { bg?: string; color?: string; b?: boolean }
+
+export type CondType =
+  | "gt" | "lt" | "between" | "eq" | "neq" | "contains" | "notContains" | "blank" | "notBlank"
+  | "dup" | "unique" | "top" | "bottom" | "above" | "below" | "scale" | "bar";
+
+/** Regla de formato condicional sobre un rango. `a` y `b` son números, textos o fórmulas («=B2»). */
+export interface CondRule {
+  id: string;
+  range: string;
+  type: CondType;
+  a?: string;
+  b?: string;
+  style?: CondStyle;
+  /** Escalas de color: colores del mínimo, (punto medio) y máximo. Barras: un solo color. */
+  colors?: string[];
+}
+
+/** Autofiltro: rango con la fila de cabecera y los valores ocultos por columna (desplazamiento desde la primera). */
+export interface SheetFilter { range: string; hide: Record<number, string[]> }
+
+export type ValidType = "list" | "number" | "integer" | "date" | "length";
+
+export interface Validation {
+  id: string;
+  range: string;
+  type: ValidType;
+  /** Lista: valores separados por comas, o un rango («=$F$1:$F$5»). */
+  list?: string;
+  min?: string;
+  max?: string;
+  /** true: rechaza lo que no cumple; false: solo avisa. */
+  strict: boolean;
+  /** Mensaje de error propio. */
+  msg?: string;
+}
+
 export interface Sheet {
   id: string;
   name: string;
@@ -57,6 +95,11 @@ export interface Sheet {
   rows: number;
   cols: number;
   charts?: Chart[];
+  /** Celdas combinadas («A1:C1»). */
+  merges?: string[];
+  cond?: CondRule[];
+  filter?: SheetFilter;
+  valid?: Validation[];
 }
 
 export interface Workbook {
@@ -99,6 +142,7 @@ export const norm = (a: [number, number], b: [number, number]): Rect => ({ r0: M
 export const rectAddr = (q: Rect) => (q.r0 === q.r1 && q.c0 === q.c1 ? addr(q.r0, q.c0) : `${addr(q.r0, q.c0)}:${addr(q.r1, q.c1)}`);
 
 export const newSheetId = () => `s${Math.random().toString(36).slice(2, 9)}`;
+export const newRuleId = () => `r${Math.random().toString(36).slice(2, 9)}`;
 export const newChartId = () => `g${Math.random().toString(36).slice(2, 9)}`;
 
 export function parseRange(a: string): Rect | null {

@@ -5,7 +5,14 @@
 import { literal, shiftRefs, translate, Calc, type Scalar } from "./formula";
 import { key, unkey, type CellData, type Rect, type Sheet, type Workbook } from "./model";
 
-export const cloneSheet = (s: Sheet): Sheet => ({ ...s, cells: { ...s.cells }, colW: { ...s.colW }, rowH: { ...s.rowH }, ...(s.charts ? { charts: s.charts.map((c) => ({ ...c })) } : {}) });
+export const cloneSheet = (s: Sheet): Sheet => ({
+  ...s, cells: { ...s.cells }, colW: { ...s.colW }, rowH: { ...s.rowH },
+  ...(s.charts ? { charts: s.charts.map((c) => ({ ...c })) } : {}),
+  ...(s.merges ? { merges: [...s.merges] } : {}),
+  ...(s.cond ? { cond: s.cond.map((c) => ({ ...c, style: c.style && { ...c.style }, colors: c.colors && [...c.colors] })) } : {}),
+  ...(s.filter ? { filter: { range: s.filter.range, hide: { ...s.filter.hide } } } : {}),
+  ...(s.valid ? { valid: s.valid.map((v) => ({ ...v })) } : {}),
+});
 
 export function withSheet(book: Workbook, si: number, f: (s: Sheet) => Sheet): Workbook {
   return { ...book, sheets: book.sheets.map((s, i) => (i === si ? f(cloneSheet(s)) : s)) };
@@ -89,6 +96,12 @@ export function shiftAxis(book: Workbook, si: number, axis: "r" | "c", at: numbe
       if (axis === "r") { s.rowH = moved; s.rows = Math.max(1, s.rows + n); } else { s.colW = moved; s.cols = Math.max(1, s.cols + n); }
       // los gráficos siguen a sus datos
       if (s.charts) s.charts = s.charts.map((ch) => { const r = shiftRefs(`=${ch.range}`, sh.name, target, axis, at, n).slice(1); return r.includes("#REF!") ? ch : { ...ch, range: r }; });
+      // y también las celdas combinadas, el formato condicional, el filtro y la validación
+      const mv = (range: string) => { const r = shiftRefs(`=${range}`, sh.name, target, axis, at, n).slice(1); return r.includes("#REF!") ? null : r; };
+      if (s.merges) s.merges = s.merges.map(mv).filter((x): x is string => !!x && x.includes(":"));
+      if (s.cond) s.cond = s.cond.flatMap((c) => { const r = mv(c.range); return r ? [{ ...c, range: r }] : []; });
+      if (s.valid) s.valid = s.valid.flatMap((c) => { const r = mv(c.range); return r ? [{ ...c, range: r }] : []; });
+      if (s.filter) { const r = mv(s.filter.range); if (r) s.filter = { ...s.filter, range: r }; else delete s.filter; }
     }
     return s;
   });
