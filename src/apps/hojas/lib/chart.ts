@@ -16,7 +16,13 @@ export const SERIES_LIGHT = ["#2F6BC4", "#E5732E", "#00A88A", "#E2A300", "#D86C9
 export const SERIES_DARK = ["#4A86DE", "#E5732E", "#00A88A", "#C38A08", "#D0669A", "#2FA43A", "#9887EF", "#E05A55"];
 export const MAX_SERIES = 8;
 
-export type ChartData = { categories: string[]; series: { name: string; values: (number | null)[] }[]; folded: boolean };
+export type ChartData = {
+  categories: string[];
+  series: { name: string; values: (number | null)[]; idx?: number }[];
+  folded: boolean;
+  /** Cómo se leyó el rango: cabecera, columna de categorías e índice de cada serie (para exportar referencias). */
+  layout: { header: boolean; catCol: boolean };
+};
 
 export function chartData(chart: Chart, sheet: Sheet, si: number, calc: Calc): ChartData | null {
   const q = parseRange(chart.range);
@@ -43,7 +49,7 @@ export function chartData(chart: Chart, sheet: Sheet, si: number, calc: Calc): C
   for (let c = first; c < m[0].length; c++) {
     const values = body.map((row) => (typeof row[c]?.v === "number" ? (row[c].v as number) : null));
     if (values.every((v) => v === null)) continue;
-    series.push({ name: header ? m[0][c].t || tt("Serie {0}", c + 1 - first) : tt("Serie {0}", c + 1 - first), values });
+    series.push({ name: header ? m[0][c].t || tt("Serie {0}", c + 1 - first) : tt("Serie {0}", c + 1 - first), values, idx: c });
   }
   let folded = false;
   if (series.length > MAX_SERIES) {
@@ -52,7 +58,7 @@ export function chartData(chart: Chart, sheet: Sheet, si: number, calc: Calc): C
     series = [...series.slice(0, MAX_SERIES - 1), { name: tt("Otras"), values: categories.map((_, i) => rest.reduce((s, x) => s + (x.values[i] ?? 0), 0)) }];
     folded = true;
   }
-  return series.length ? { categories, series, folded } : null;
+  return series.length ? { categories, series, folded, layout: { header, catCol } } : null;
 }
 
 /** Bloque de datos contiguo alrededor de una celda (como Ctrl+A en Excel). */

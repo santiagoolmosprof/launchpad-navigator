@@ -3,7 +3,7 @@
  * ajusta las fórmulas de todas las hojas; copiar y rellenar desplaza las referencias relativas.
  */
 import { literal, shiftRefs, translate, Calc, type Scalar } from "./formula";
-import { key, unkey, type CellData, type Rect, type Sheet, type Workbook } from "./model";
+import { key, newRuleId, parseRange, rectAddr, unkey, type CellData, type CondRule, type Rect, type Sheet, type Validation, type Workbook } from "./model";
 
 export const cloneSheet = (s: Sheet): Sheet => ({
   ...s, cells: { ...s.cells }, colW: { ...s.colW }, rowH: { ...s.rowH },
@@ -12,14 +12,29 @@ export const cloneSheet = (s: Sheet): Sheet => ({
   ...(s.cond ? { cond: s.cond.map((c) => ({ ...c, style: c.style && { ...c.style }, colors: c.colors && [...c.colors] })) } : {}),
   ...(s.filter ? { filter: { range: s.filter.range, hide: { ...s.filter.hide } } } : {}),
   ...(s.valid ? { valid: s.valid.map((v) => ({ ...v })) } : {}),
+  ...(s.hideR ? { hideR: [...s.hideR] } : {}),
+  ...(s.hideC ? { hideC: [...s.hideC] } : {}),
+  ...(s.print ? { print: { ...s.print } } : {}),
 });
 
 export function withSheet(book: Workbook, si: number, f: (s: Sheet) => Sheet): Workbook {
   return { ...book, sheets: book.sheets.map((s, i) => (i === si ? f(cloneSheet(s)) : s)) };
 }
 
-/** Bloque de celdas copiado: contenido y formato relativos a su esquina. */
-export type Clip = { rows: number; cols: number; cells: (CellData | null)[][]; origin: [number, number]; cut?: boolean; sheet?: number };
+/**
+ * Bloque de celdas copiado: contenido y formato relativos a su esquina, más las celdas
+ * combinadas, las reglas de formato condicional y las validaciones que caen dentro.
+ */
+export type Clip = {
+  rows: number; cols: number; cells: (CellData | null)[][]; origin: [number, number]; cut?: boolean; sheet?: number;
+  merges?: Rect[]; cond?: CondRule[]; valid?: Validation[];
+};
+
+const overlap = (a: Rect, b: Rect): Rect | null => {
+  const q = { r0: Math.max(a.r0, b.r0), c0: Math.max(a.c0, b.c0), r1: Math.min(a.r1, b.r1), c1: Math.min(a.c1, b.c1) };
+  return q.r0 <= q.r1 && q.c0 <= q.c1 ? q : null;
+};
+const shift = (q: Rect, dr: number, dc: number): Rect => ({ r0: q.r0 + dr, c0: q.c0 + dc, r1: q.r1 + dr, c1: q.c1 + dc });
 
 export function copyRect(s: Sheet, q: Rect): Clip {
   const cells: (CellData | null)[][] = [];
@@ -28,7 +43,12 @@ export function copyRect(s: Sheet, q: Rect): Clip {
     for (let c = q.c0; c <= q.c1; c++) row.push(s.cells[key(r, c)] ?? null);
     cells.push(row);
   }
-  return { rows: q.r1 - q.r0 + 1, cols: q.c1 - q.c0 + 1, cells, origin: [q.r0, q.c0] };
+  const rel = (x: Rect) => shift(x, -q.r0, -q.c0);
+  const merges = (s.merges ?? []).map((m) => parseRange(m)).filter((m): m is Rect => !!m && m.r0 >= q.r0 && m.r1 <= q.r1 && m.c0 >= q.c0 && m.c1 <= q.c1).map(rel);
+  const clipRule = <T extends { range: string }>(x: T): T[] => { const o = parseRange(x.range); const i = o && overlap(o, q); return i ? [{ ...x, range: rectAddr(rel(i)) }] : []; };
+  const cond = (s.cond ?? []).flatMap(clipRule);
+  const valid = (s.valid ?? []).flatMap(clipRule);
+  return { rows: q.r1 - q.r0 + 1, cols: q.c1 - q.c0 + 1, cells, origin: [q.r0, q.c0], ...(merges.length ? { merges } : {}), ...(cond.length ? { cond } : {}), ...(valid.length ? { valid } : {}) };
 }
 
 /** Pega un bloque en (r, c). Si el destino es mayor que el bloque y múltiplo, lo repite. */
@@ -47,6 +67,21 @@ export function pasteClip(s: Sheet, clip: Clip, at: Rect, mode: "all" | "values"
       const st = mode === "values" ? prev?.st : src?.st;
       if (!v && !st) delete s.cells[k];
       else s.cells[k] = st ? { v, st } : { v };
+    }
+  }
+  if (mode !== "values") {
+    const dest = { r0: at.r0, c0: at.c0, r1: at.r0 + reps.r * clip.rows - 1, c1: at.c0 + reps.c * clip.cols - 1 };
+    const blocks: [number, number][] = [];
+    for (let rr = 0; rr < reps.r; rr++) for (let cc = 0; cc < reps.c; cc++) blocks.push([at.r0 + rr * clip.rows, at.c0 + cc * clip.cols]);
+    const toAbs = (range: string, r: number, c: number) => rectAddr(shift(parseRange(range)!, r, c));
+    // las combinaciones del destino se sustituyen por las del bloque
+    const keep = (s.merges ?? []).filter((m) => { const q = parseRange(m); return !q || !overlap(q, dest); });
+    const added = blocks.flatMap(([r, c]) => (clip.merges ?? []).map((m) => rectAddr(shift(m, r, c))));
+    if (keep.length + added.length) s.merges = [...keep, ...added]; else delete s.merges;
+    if (clip.cond?.length) s.cond = [...blocks.flatMap(([r, c]) => clip.cond!.map((x) => ({ ...x, id: newRuleId(), range: toAbs(x.range, r, c) }))), ...(s.cond ?? [])];
+    if (clip.valid?.length) {
+      const rest = (s.valid ?? []).filter((v) => { const q = parseRange(v.range); return !q || !overlap(q, dest) || !(q.r0 >= dest.r0 && q.r1 <= dest.r1 && q.c0 >= dest.c0 && q.c1 <= dest.c1); });
+      s.valid = [...blocks.flatMap(([r, c]) => clip.valid!.map((x) => ({ ...x, id: newRuleId(), range: toAbs(x.range, r, c) }))), ...rest];
     }
   }
   s.rows = Math.max(s.rows, at.r0 + reps.r * clip.rows + 20);
@@ -101,7 +136,26 @@ export function shiftAxis(book: Workbook, si: number, axis: "r" | "c", at: numbe
       if (s.merges) s.merges = s.merges.map(mv).filter((x): x is string => !!x && x.includes(":"));
       if (s.cond) s.cond = s.cond.flatMap((c) => { const r = mv(c.range); return r ? [{ ...c, range: r }] : []; });
       if (s.valid) s.valid = s.valid.flatMap((c) => { const r = mv(c.range); return r ? [{ ...c, range: r }] : []; });
-      if (s.filter) { const r = mv(s.filter.range); if (r) s.filter = { ...s.filter, range: r }; else delete s.filter; }
+      if (s.filter) {
+        const old = parseRange(s.filter.range);
+        const r = mv(s.filter.range);
+        if (!r || !old) delete s.filter;
+        else {
+          // los criterios de cada columna siguen a su columna
+          const hide: Record<number, string[]> = {};
+          for (const [off, vals] of Object.entries(s.filter.hide)) {
+            const col = old.c0 + Number(off);
+            let nc = col;
+            if (axis === "c") { if (n < 0 && col >= at && col < at - n) continue; if (col >= at) nc = col + n; }
+            hide[nc - parseRange(r)!.c0] = vals;
+          }
+          s.filter = { range: r, hide };
+        }
+      }
+      // filas y columnas ocultas
+      const mvList = (list: number[] | undefined) => list?.flatMap((x) => (n < 0 && x >= at && x < at - n ? [] : [x >= at ? x + n : x]));
+      if (axis === "r" && s.hideR) { s.hideR = mvList(s.hideR); if (!s.hideR?.length) delete s.hideR; }
+      if (axis === "c" && s.hideC) { s.hideC = mvList(s.hideC); if (!s.hideC?.length) delete s.hideC; }
     }
     return s;
   });
@@ -157,21 +211,27 @@ export function fill(s: Sheet, src: Rect, dst: Rect): Sheet {
 
 /** Ordena las filas de un rango por una columna (los vacíos siempre al final). */
 export function sortRect(s: Sheet, q: Rect, col: number, asc: boolean, calc: Calc, si: number, header = false): Sheet {
+  return sortRectBy(s, q, [{ col, asc }], calc, si, header);
+}
+
+/** Ordena las filas de un rango por varias columnas (orden estable; las vacías, al final). */
+export function sortRectBy(s: Sheet, q: Rect, keys: { col: number; asc: boolean }[], calc: Calc, si: number, header = false): Sheet {
   const r0 = header ? q.r0 + 1 : q.r0;
-  const rows: { v: Scalar; cells: (CellData | undefined)[]; r: number }[] = [];
+  const rows: { v: Scalar[]; cells: (CellData | undefined)[]; r: number }[] = [];
   for (let r = r0; r <= q.r1; r++) {
     const cells: (CellData | undefined)[] = [];
     for (let c = q.c0; c <= q.c1; c++) cells.push(s.cells[key(r, c)]);
-    rows.push({ v: calc.value(si, r, col), cells, r });
+    rows.push({ v: keys.map((k) => calc.value(si, r, k.col)), cells, r });
   }
   const rank = (v: Scalar) => (v === null || v === "" ? 3 : typeof v === "number" ? 0 : typeof v === "string" ? 1 : 2);
-  rows.sort((a, b) => {
-    const ra = rank(a.v), rb = rank(b.v);
+  const cmp = (x: Scalar, y: Scalar, asc: boolean) => {
+    const ra = rank(x), rb = rank(y);
     if (ra === 3 || rb === 3) return ra - rb;
     if (ra !== rb) return asc ? ra - rb : rb - ra;
-    const d = typeof a.v === "number" ? a.v - (b.v as number) : String(a.v).localeCompare(String(b.v), "es", { numeric: true, sensitivity: "base" });
+    const d = typeof x === "number" ? x - (y as number) : String(x).localeCompare(String(y), "es", { numeric: true, sensitivity: "base" });
     return asc ? d : -d;
-  });
+  };
+  rows.sort((a, b) => { for (let i = 0; i < keys.length; i++) { const d = cmp(a.v[i], b.v[i], keys[i].asc); if (d) return d; } return a.r - b.r; });
   rows.forEach((row, i) => {
     const r = r0 + i;
     row.cells.forEach((cell, j) => {
@@ -181,6 +241,28 @@ export function sortRect(s: Sheet, q: Rect, col: number, asc: boolean, calc: Cal
     });
   });
   return s;
+}
+
+/** Quita las filas repetidas de un rango (se queda la primera). Devuelve cuántas quitó. */
+export function dedupeRect(s: Sheet, q: Rect, cols: number[], calc: Calc, si: number, header = false): number {
+  const r0 = header ? q.r0 + 1 : q.r0;
+  const seen = new Set<string>();
+  const keep: (CellData | undefined)[][] = [];
+  let removed = 0;
+  for (let r = r0; r <= q.r1; r++) {
+    const id = cols.map((c) => { const v = calc.value(si, r, c); return typeof v === "string" ? v.trim().toLowerCase() : String(v ?? ""); }).join("\u0001");
+    if (seen.has(id)) { removed++; continue; }
+    seen.add(id);
+    const row: (CellData | undefined)[] = [];
+    for (let c = q.c0; c <= q.c1; c++) row.push(s.cells[key(r, c)]);
+    keep.push(row);
+  }
+  for (let r = r0; r <= q.r1; r++) for (let c = q.c0; c <= q.c1; c++) {
+    const cell = keep[r - r0]?.[c - q.c0];
+    const k = key(r, c);
+    if (cell) s.cells[k] = cell; else delete s.cells[k];
+  }
+  return removed;
 }
 
 /** Última fila y columna con contenido. */

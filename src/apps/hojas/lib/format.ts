@@ -5,13 +5,35 @@
 import { FErr, fromSerial, numText, toSerial, type Scalar } from "./formula";
 import type { CellStyle, NumFmt } from "./model";
 import { locale } from "@/suite/i18n";
+import { formatCode, NAMED_CODES } from "./numfmt";
 
 const loc = () => (locale().startsWith("en") ? "en-GB" : "es-ES");
 /** Agrupa también los miles de cuatro cifras (1.200), como Excel; Intl no lo hace en español. */
 const ALWAYS = "always" as unknown as boolean;
 
+/** Código de formato que aplica a un estilo, si no es uno de los formatos rápidos. */
+export function styleCode(st?: CellStyle): string | null {
+  const f = st?.fmt;
+  if (f === "custom") return st?.code || null;
+  if (f === "time" || f === "datetime" || f === "scientific" || f === "fraction" || f === "accounting") {
+    const c: string = NAMED_CODES[f];
+    if (st?.dec !== undefined && (f === "scientific" || f === "accounting")) return c.replace(/\.00/g, st.dec ? `.${"0".repeat(st.dec)}` : "");
+    return c;
+  }
+  return null;
+}
+
+/** Color que impone el código de formato («[Rojo]»), si lo hay. */
+export function displayColor(v: Scalar, st?: CellStyle): string | undefined {
+  const code = styleCode(st);
+  if (!code || v === null || v instanceof FErr || typeof v === "boolean") return undefined;
+  return formatCode(v, code, loc() === "es-ES").color;
+}
+
 export function display(v: Scalar, st?: CellStyle): string {
   if (v === null) return "";
+  const code = styleCode(st);
+  if (code && (typeof v === "number" || typeof v === "string")) return formatCode(v, code, loc() === "es-ES").text;
   if (v instanceof FErr) return v.code;
   if (typeof v === "boolean") return v ? (loc() === "es-ES" ? "VERDADERO" : "TRUE") : (loc() === "es-ES" ? "FALSO" : "FALSE");
   if (typeof v === "string") return v;
@@ -41,7 +63,8 @@ export function editText(raw: string, st?: CellStyle): string {
   if (raw.startsWith("=")) return raw;
   const n = /^[-+]?\d+(\.\d+)?([eE][-+]?\d+)?$/.test(raw) ? Number(raw) : null;
   if (n === null) return raw;
-  if (st?.fmt === "date") return display(n, st);
+  if (st?.fmt === "date" || st?.fmt === "datetime") return display(n, st);
+  if (st?.fmt === "time") return display(n, { fmt: "custom", code: n >= 1 ? "dd/mm/yyyy h:mm:ss" : "h:mm:ss" });
   if (st?.fmt === "percent") return `${numText(n * 100).replace(".", loc() === "es-ES" ? "," : ".")} %`;
   return loc() === "es-ES" ? raw.replace(".", ",") : raw;
 }
@@ -61,6 +84,20 @@ export function parseInput(text: string, current?: CellStyle): { v: string; fmt?
     const [, a, b] = date.map(Number); let y = Number(date[3]);
     if (y < 100) y += 2000;
     if (b >= 1 && b <= 12 && a >= 1 && a <= 31) return { v: String(toSerial(y, b, a)), fmt: "date" };
+  }
+  // horas: «14:30», «14:30:15», «2:30 PM» y fecha con hora «3/4/2026 9:15»
+  const time = /^(?:(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})\s+)?(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(am|pm|a\.\s?m\.|p\.\s?m\.)?$/i.exec(t);
+  if (time) {
+    let h = Number(time[4]);
+    const mi = Number(time[5]), se = Number(time[6] ?? 0), ap = time[7]?.toLowerCase().replace(/[.\s]/g, "");
+    if (ap === "pm" && h < 12) h += 12;
+    if (ap === "am" && h === 12) h = 0;
+    if (mi < 60 && se < 60 && h < 48) {
+      let day = 0;
+      if (time[1]) { let y = Number(time[3]); if (y < 100) y += 2000; day = toSerial(y, Number(time[2]), Number(time[1])); }
+      const frac = (h * 3600 + mi * 60 + se) / 86400;
+      return { v: numText(Number((day + frac).toFixed(10))), fmt: time[1] ? "datetime" : "time" };
+    }
   }
   const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(t);
   if (iso) return { v: String(toSerial(Number(iso[1]), Number(iso[2]), Number(iso[3]))), fmt: "date" };

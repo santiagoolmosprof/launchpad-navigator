@@ -9,6 +9,8 @@
  * - Errores de Excel: #DIV/0!, #REF!, #NAME?, #VALUE!, #N/A, #NUM! y #CIRC! (circular).
  */
 import { colIndex, colName, key, type Sheet, type Workbook } from "./model";
+import { fileCode, formatCode } from "./numfmt";
+import { locale } from "@/suite/i18n";
 
 /* ───────────── Valores ───────────── */
 
@@ -389,7 +391,21 @@ const todaySerial = () => { const d = new Date(); return toSerial(d.getFullYear(
 
 /* ───────────── Funciones ───────────── */
 
-type Ctx = { ev: (n: Node) => Val; evS: (n: Node) => Scalar };
+type Area = { si: number; r0: number; c0: number; r1: number; c1: number };
+type Ctx = {
+  ev: (n: Node) => Val; evS: (n: Node) => Scalar;
+  /** Celda que se está calculando. */
+  here: { si: number; r: number; c: number };
+  /** Rango al que apunta un argumento (referencia o nombre), sin leer sus valores. */
+  ref: (n: Node) => Area | null;
+  /** Valores de un rango. */
+  area: (a: Area) => Val;
+  /** Rango escrito como texto («B2», «Hoja2!A1:C3»), para INDIRECTO. */
+  parseRef: (text: string) => Area | null;
+  sheetName: (si: number) => string;
+  /** Lo escrito en una celda (para ESFORMULA). */
+  raw: (si: number, r: number, c: number) => string;
+};
 type Fn = { lazy?: false; f: (a: Val[]) => Val } | { lazy: true; f: (a: Node[], c: Ctx) => Val };
 const F: Record<string, Fn> = {};
 /** Nombre en inglés (el que se guarda en XLSX) de cada nombre de función admitido. */
@@ -477,12 +493,14 @@ def("SEARCH HALLAR", (a) => { need(a, 2, 3); const i = toStr(S(a[1])).toLowerCas
 def("VALUE VALOR", (a) => { need(a, 1); return toNum(S(a[0])); });
 def("TEXT TEXTO", (a) => {
   need(a, 2);
-  const n = toNum(S(a[0])); const f = toStr(S(a[1]));
-  if (/[dmy]/i.test(f) && !/0/.test(f)) { const d = fromSerial(n); return f.replace(/yyyy|aaaa/gi, String(d.getUTCFullYear())).replace(/dd/gi, String(d.getUTCDate()).padStart(2, "0")).replace(/mm/gi, String(d.getUTCMonth() + 1).padStart(2, "0")); }
-  const dec = (f.split(/[.,]/)[1] ?? "").replace(/[^0#]/g, "").length;
-  const pct = f.includes("%");
-  const s = (pct ? n * 100 : n).toLocaleString("es-ES", { minimumFractionDigits: dec, maximumFractionDigits: dec, useGrouping: /[#0][.,][#0]{3}/.test(f) && f.indexOf(",") < f.lastIndexOf("0") - dec });
-  return s + (pct ? "%" : "") + (f.includes("€") ? " €" : "");
+  const v = S(a[0]);
+  const code = toStr(S(a[1]));
+  const es = locale() === "es";
+  // En español los códigos se escriben con coma decimal («#.##0,00»), como en Excel en español
+  const fc = es ? fileCode(code, true) : code;
+  const x = typeof v === "number" ? v : typeof v === "string" && parseNumberLiteral(v) !== null ? Number(v) : v === null ? 0 : typeof v === "boolean" ? toStr(v) : v;
+  if (isErr(x)) throw x;
+  return formatCode(x, fc, es).text;
 });
 
 def("TODAY HOY", () => todaySerial());
@@ -582,11 +600,261 @@ def("XLOOKUP BUSCARX", (a) => {
 def("ROWS FILAS", (a) => { need(a, 1); return asMat(a[0]).length; });
 def("COLUMNS COLUMNAS", (a) => { need(a, 1); return asMat(a[0])[0]?.length ?? 0; });
 
+
+/* ───────────── Más funciones ───────────── */
+
+const num1 = (a: Val[], i: number, d?: number) => (a[i] === undefined || S(a[i]) === "" ? (d === undefined ? toNum(S(a[i] ?? null)) : d) : toNum(S(a[i])));
+const mean = (n: number[]) => n.reduce((s, x) => s + x, 0) / n.length;
+const variance = (n: number[], pop: boolean) => { if (n.length < (pop ? 1 : 2)) throw ERR.div(); const m = mean(n); return n.reduce((s, x) => s + (x - m) ** 2, 0) / (n.length - (pop ? 0 : 1)); };
+const gcd2 = (x: number, y: number): number => (y ? gcd2(y, x % y) : x);
+const pairs = (a: Val, b: Val) => { const x = flat(a), y = flat(b); if (x.length !== y.length) throw ERR.na(); const px: number[] = [], py: number[] = []; x.forEach((v, i) => { const w = y[i]; if (typeof v === "number" && typeof w === "number") { px.push(v); py.push(w); } }); return [px, py] as const; };
+const percentile = (n: number[], k: number) => { if (!n.length || k < 0 || k > 1) throw ERR.num(); const s = [...n].sort((x, y) => x - y); const h = (s.length - 1) * k; const lo = Math.floor(h); return s[lo] + (h - lo) * ((s[lo + 1] ?? s[lo]) - s[lo]); };
+const allA = (a: Val[]) => a.flatMap((v) => (isMat(v) ? v.flat().filter((x) => x !== null).map((x) => (typeof x === "number" ? x : typeof x === "boolean" ? (x ? 1 : 0) : isErr(x) ? (() => { throw x; })() : 0)) : v === null ? [] : [toNum(v)]));
+
+// Matemáticas
+def("CEILING MULTIPLO.SUPERIOR CEILING.MATH MULTIPLO.SUPERIOR.MAT", (a) => { need(a, 1, 3); const n = toNum(S(a[0])), m = Math.abs(num1(a, 1, 1)) || 0; return m === 0 ? 0 : Math.ceil(Number((n / m).toPrecision(15))) * m; });
+def("FLOOR MULTIPLO.INFERIOR FLOOR.MATH MULTIPLO.INFERIOR.MAT", (a) => { need(a, 1, 3); const n = toNum(S(a[0])), m = Math.abs(num1(a, 1, 1)) || 0; return m === 0 ? 0 : Math.floor(Number((n / m).toPrecision(15))) * m; });
+def("MROUND REDOND.MULT", (a) => { need(a, 2); const n = toNum(S(a[0])), m = toNum(S(a[1])); if (m === 0) return 0; if (Math.sign(n) * Math.sign(m) < 0) throw ERR.num(); return Math.round(Number((n / m).toPrecision(15))) * m; });
+def("SIGN SIGNO", (a) => { need(a, 1); return Math.sign(toNum(S(a[0]))); });
+def("EXP", (a) => { need(a, 1); return Math.exp(toNum(S(a[0]))); });
+def("LN", (a) => { need(a, 1); const n = toNum(S(a[0])); if (n <= 0) throw ERR.num(); return Math.log(n); });
+def("LOG", (a) => { need(a, 1, 2); const n = toNum(S(a[0])), b = num1(a, 1, 10); if (n <= 0 || b <= 0 || b === 1) throw ERR.num(); return Math.log(n) / Math.log(b); });
+def("LOG10", (a) => { need(a, 1); const n = toNum(S(a[0])); if (n <= 0) throw ERR.num(); return Math.log10(n); });
+def("EVEN REDONDEA.PAR", (a) => { need(a, 1); const n = toNum(S(a[0])); const r = Math.ceil(Math.abs(n) / 2) * 2; return n < 0 ? -r : r; });
+def("ODD REDONDEA.IMPAR", (a) => { need(a, 1); const n = toNum(S(a[0])); let r = Math.ceil(Math.abs(n)); if (r % 2 === 0) r++; return n < 0 ? -r : r; });
+def("FACT FACT", (a) => { need(a, 1); const n = Math.floor(toNum(S(a[0]))); if (n < 0) throw ERR.num(); let f = 1; for (let i = 2; i <= n; i++) f *= i; return f; });
+def("GCD M.C.D", (a) => nums(a).map((x) => Math.floor(Math.abs(x))).reduce((g, x) => gcd2(g, x), 0));
+def("LCM M.C.M", (a) => nums(a).map((x) => Math.floor(Math.abs(x))).reduce((l, x) => (l === 0 || x === 0 ? 0 : (l * x) / gcd2(l, x)), 1));
+def("QUOTIENT COCIENTE", (a) => { need(a, 2); const d = toNum(S(a[1])); if (d === 0) throw ERR.div(); return Math.trunc(toNum(S(a[0])) / d); });
+def("SUMSQ SUMA.CUADRADOS", (a) => nums(a).reduce((s, x) => s + x * x, 0));
+def("RADIANS RADIANES", (a) => { need(a, 1); return (toNum(S(a[0])) * Math.PI) / 180; });
+def("DEGREES GRADOS", (a) => { need(a, 1); return (toNum(S(a[0])) * 180) / Math.PI; });
+def("SIN SENO", (a) => { need(a, 1); return Math.sin(toNum(S(a[0]))); });
+def("COS", (a) => { need(a, 1); return Math.cos(toNum(S(a[0]))); });
+def("TAN", (a) => { need(a, 1); return Math.tan(toNum(S(a[0]))); });
+def("ASIN ASENO", (a) => { need(a, 1); const n = toNum(S(a[0])); if (Math.abs(n) > 1) throw ERR.num(); return Math.asin(n); });
+def("ACOS", (a) => { need(a, 1); const n = toNum(S(a[0])); if (Math.abs(n) > 1) throw ERR.num(); return Math.acos(n); });
+def("ATAN", (a) => { need(a, 1); return Math.atan(toNum(S(a[0]))); });
+def("ATAN2", (a) => { need(a, 2); const x = toNum(S(a[0])), y = toNum(S(a[1])); if (x === 0 && y === 0) throw ERR.div(); return Math.atan2(y, x); });
+def("COMBIN COMBINAT", (a) => { need(a, 2); const n = Math.floor(toNum(S(a[0]))), k = Math.floor(toNum(S(a[1]))); if (n < 0 || k < 0 || k > n) throw ERR.num(); let r = 1; for (let i = 1; i <= k; i++) r = (r * (n - k + i)) / i; return Math.round(r); });
+def("PERMUT PERMUTACIONES", (a) => { need(a, 2); const n = Math.floor(toNum(S(a[0]))), k = Math.floor(toNum(S(a[1]))); if (n < 0 || k < 0 || k > n) throw ERR.num(); let r = 1; for (let i = 0; i < k; i++) r *= n - i; return r; });
+def("ROMAN NUMERO.ROMANO", (a) => { need(a, 1, 2); let n = Math.floor(toNum(S(a[0]))); if (n < 0 || n > 3999) throw ERR.value(); const t: [number, string][] = [[1000, "M"], [900, "CM"], [500, "D"], [400, "CD"], [100, "C"], [90, "XC"], [50, "L"], [40, "XL"], [10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"]]; let out = ""; for (const [v, l] of t) while (n >= v) { out += l; n -= v; } return out; });
+def("ARABIC NUMERO.ARABE", (a) => { need(a, 1); const s = toStr(S(a[0])).toUpperCase().trim(); const m: Record<string, number> = { I: 1, V: 5, X: 10, L: 50, C: 100, D: 500, M: 1000 }; let t = 0; for (let i = 0; i < s.length; i++) { const v = m[s[i]]; if (!v) throw ERR.value(); t += v < (m[s[i + 1]] ?? 0) ? -v : v; } return t; });
+def("SUBTOTAL SUBTOTALES", (a) => {
+  const f = Math.floor(toNum(S(a[0]))) % 100, rest = a.slice(1);
+  const n = nums(rest);
+  switch (f) {
+    case 1: if (!n.length) throw ERR.div(); return mean(n);
+    case 2: return n.length;
+    case 3: return rest.reduce<number>((s, v) => s + flat(v).filter((x) => x !== null && x !== "").length, 0);
+    case 4: return n.length ? Math.max(...n) : 0;
+    case 5: return n.length ? Math.min(...n) : 0;
+    case 6: return n.reduce((s, x) => s * x, 1);
+    case 7: return Math.sqrt(variance(n, false));
+    case 8: return Math.sqrt(variance(n, true));
+    case 9: return n.reduce((s, x) => s + x, 0);
+    case 10: return variance(n, false);
+    case 11: return variance(n, true);
+    default: throw ERR.value();
+  }
+});
+
+// Estadística
+def("AVERAGEA PROMEDIOA", (a) => { const n = allA(a); if (!n.length) throw ERR.div(); return mean(n); });
+def("MAXA", (a) => { const n = allA(a); return n.length ? Math.max(...n) : 0; });
+def("MINA", (a) => { const n = allA(a); return n.length ? Math.min(...n) : 0; });
+def("MODE MODA MODE.SNGL MODA.UNO", (a) => { const n = nums(a); const c = new Map<number, number>(); let best: number | null = null, bc = 1; for (const x of n) { const k = (c.get(x) ?? 0) + 1; c.set(x, k); if (k > bc) { bc = k; best = x; } } if (best === null) throw ERR.na(); return best; });
+def("VAR VAR.S", (a) => variance(nums(a), false));
+def("VARP VAR.P", (a) => variance(nums(a), true));
+def("STDEVP DESVESTP STDEV.P DESVEST.P", (a) => Math.sqrt(variance(nums(a), true)));
+def("RANK JERARQUIA RANK.EQ JERARQUIA.EQV", (a) => { need(a, 2, 3); const v = toNum(S(a[0])); const n = nums([a[1]]); if (!n.includes(v)) throw ERR.na(); const asc = a[2] !== undefined && toNum(S(a[2])) !== 0; return 1 + n.filter((x) => (asc ? x < v : x > v)).length; });
+def("PERCENTILE PERCENTIL PERCENTILE.INC PERCENTIL.INC", (a) => { need(a, 2); return percentile(nums([a[0]]), toNum(S(a[1]))); });
+def("QUARTILE CUARTIL QUARTILE.INC CUARTIL.INC", (a) => { need(a, 2); const q = Math.floor(toNum(S(a[1]))); if (q < 0 || q > 4) throw ERR.num(); return percentile(nums([a[0]]), q / 4); });
+def("CORREL COEF.DE.CORREL", (a) => { need(a, 2); const [x, y] = pairs(a[0], a[1]); if (x.length < 2) throw ERR.div(); const mx = mean(x), my = mean(y); let sxy = 0, sxx = 0, syy = 0; x.forEach((v, i) => { sxy += (v - mx) * (y[i] - my); sxx += (v - mx) ** 2; syy += (y[i] - my) ** 2; }); if (!sxx || !syy) throw ERR.div(); return sxy / Math.sqrt(sxx * syy); });
+def("SLOPE PENDIENTE", (a) => { need(a, 2); const [y, x] = pairs(a[0], a[1]); const mx = mean(x), my = mean(y); let sxy = 0, sxx = 0; x.forEach((v, i) => { sxy += (v - mx) * (y[i] - my); sxx += (v - mx) ** 2; }); if (!sxx) throw ERR.div(); return sxy / sxx; });
+def("INTERCEPT INTERSECCION.EJE", (a) => { need(a, 2); const [y, x] = pairs(a[0], a[1]); const mx = mean(x), my = mean(y); let sxy = 0, sxx = 0; x.forEach((v, i) => { sxy += (v - mx) * (y[i] - my); sxx += (v - mx) ** 2; }); if (!sxx) throw ERR.div(); return my - (sxy / sxx) * mx; });
+def("FORECAST PRONOSTICO FORECAST.LINEAR PRONOSTICO.LINEAL", (a) => { need(a, 3); const t = toNum(S(a[0])); const [y, x] = pairs(a[1], a[2]); const mx = mean(x), my = mean(y); let sxy = 0, sxx = 0; x.forEach((v, i) => { sxy += (v - mx) * (y[i] - my); sxx += (v - mx) ** 2; }); if (!sxx) throw ERR.div(); const b = sxy / sxx; return my - b * mx + b * t; });
+def("GEOMEAN MEDIA.GEOM", (a) => { const n = nums(a); if (!n.length || n.some((x) => x <= 0)) throw ERR.num(); return Math.exp(n.reduce((s, x) => s + Math.log(x), 0) / n.length); });
+def("HARMEAN MEDIA.ARMO", (a) => { const n = nums(a); if (!n.length || n.some((x) => x <= 0)) throw ERR.num(); return n.length / n.reduce((s, x) => s + 1 / x, 0); });
+def("AVEDEV DESVPROM", (a) => { const n = nums(a); if (!n.length) throw ERR.num(); const m = mean(n); return mean(n.map((x) => Math.abs(x - m))); });
+def("MAXIFS MAX.SI.CONJUNTO", (a) => { const m = asMat(a[0]); const ok = multi(a.slice(1)); const xs: number[] = []; m.forEach((row, r) => row.forEach((x, c) => { if (ok(r, c) && typeof x === "number") xs.push(x); })); return xs.length ? Math.max(...xs) : 0; });
+def("MINIFS MIN.SI.CONJUNTO", (a) => { const m = asMat(a[0]); const ok = multi(a.slice(1)); const xs: number[] = []; m.forEach((row, r) => row.forEach((x, c) => { if (ok(r, c) && typeof x === "number") xs.push(x); })); return xs.length ? Math.min(...xs) : 0; });
+
+// Lógicas e información
+def("XOR XO", (a) => a.flatMap(flat).filter((v) => v !== null).reduce<boolean>((x, v) => x !== toBool(v), false));
+lazy("IFNA SI.ND", (a, c) => { if (a.length !== 2) throw ERR.value(); try { const v = c.ev(a[0]); const sv = scalar(v); return isErr(sv) && sv.code === "#N/A" ? c.ev(a[1]) : v; } catch (e) { if (isErr(e) && e.code === "#N/A") return c.ev(a[1]); throw e; } });
+lazy("SWITCH CAMBIAR", (a, c) => { if (a.length < 3) throw ERR.value(); const v = c.evS(a[0]); let i = 1; for (; i + 1 < a.length; i += 2) if (cmp(v, c.evS(a[i])) === 0) return c.ev(a[i + 1]); if (i < a.length) return c.ev(a[i]); throw ERR.na(); });
+def("TRUE VERDADERO", () => true);
+def("FALSE FALSO", () => false);
+lazy("ISERR ESERR", (a, c) => { try { const v = c.evS(a[0]); return isErr(v) && v.code !== "#N/A"; } catch (e) { if (isErr(e)) return e.code !== "#N/A"; throw e; } });
+def("ISLOGICAL ESLOGICO", (a) => { need(a, 1); return typeof S(a[0]) === "boolean"; });
+def("ISNONTEXT ESNOTEXTO", (a) => { need(a, 1); return typeof S(a[0]) !== "string"; });
+def("ISEVEN ES.PAR", (a) => { need(a, 1); return Math.floor(Math.abs(toNum(S(a[0])))) % 2 === 0; });
+def("ISODD ES.IMPAR", (a) => { need(a, 1); return Math.floor(Math.abs(toNum(S(a[0])))) % 2 === 1; });
+lazy("ISREF ESREF", (a, c) => !!c.ref(a[0]));
+def("NA ND", () => { throw ERR.na(); });
+def("N", (a) => { need(a, 1); const v = S(a[0]); return typeof v === "number" ? v : typeof v === "boolean" ? (v ? 1 : 0) : isErr(v) ? (() => { throw v; })() : 0; });
+def("T", (a) => { need(a, 1); const v = S(a[0]); return typeof v === "string" ? v : isErr(v) ? (() => { throw v; })() : ""; });
+
+// Texto
+def("CHAR CARACTER", (a) => { need(a, 1); return String.fromCharCode(Math.floor(toNum(S(a[0])))); });
+def("CODE CODIGO", (a) => { need(a, 1); const s = toStr(S(a[0])); if (!s) throw ERR.value(); return s.charCodeAt(0); });
+def("UNICHAR UNICAR", (a) => { need(a, 1); return String.fromCodePoint(Math.floor(toNum(S(a[0])))); });
+def("UNICODE", (a) => { need(a, 1); const s = toStr(S(a[0])); if (!s) throw ERR.value(); return s.codePointAt(0)!; });
+def("EXACT IGUAL", (a) => { need(a, 2); return toStr(S(a[0])) === toStr(S(a[1])); });
+// eslint-disable-next-line no-control-regex
+def("CLEAN LIMPIAR", (a) => { need(a, 1); return toStr(S(a[0])).replace(/[\x00-\x1f]/g, ""); });
+def("REPLACE REEMPLAZAR", (a) => { need(a, 4); const s = toStr(S(a[0])); const st = Math.floor(toNum(S(a[1]))), n = Math.floor(toNum(S(a[2]))); if (st < 1 || n < 0) throw ERR.value(); return s.slice(0, st - 1) + toStr(S(a[3])) + s.slice(st - 1 + n); });
+def("TEXTBEFORE TEXTOANTES", (a) => { need(a, 2, 3); const s = toStr(S(a[0])), d = toStr(S(a[1])); let n = Math.floor(num1(a, 2, 1)); let i = -1; if (n > 0) { while (n-- > 0) { i = s.indexOf(d, i + 1); if (i < 0) throw ERR.na(); } } else { i = s.length; while (n++ < 0) { i = s.lastIndexOf(d, i - 1); if (i < 0) throw ERR.na(); } } return s.slice(0, i); });
+def("TEXTAFTER TEXTODESPUES", (a) => { need(a, 2, 3); const s = toStr(S(a[0])), d = toStr(S(a[1])); let n = Math.floor(num1(a, 2, 1)); let i = -1; if (n > 0) { while (n-- > 0) { i = s.indexOf(d, i + 1); if (i < 0) throw ERR.na(); } } else { i = s.length; while (n++ < 0) { i = s.lastIndexOf(d, i - 1); if (i < 0) throw ERR.na(); } } return s.slice(i + d.length); });
+def("FIXED DECIMAL", (a) => { need(a, 1, 3); const d = Math.floor(num1(a, 1, 2)); const noSep = a[2] !== undefined && toBool(S(a[2])); return round(toNum(S(a[0])), d, "round").toLocaleString(locale() === "es" ? "es-ES" : "en-GB", { minimumFractionDigits: Math.max(0, d), maximumFractionDigits: Math.max(0, d), useGrouping: noSep ? false : ("always" as unknown as boolean) }); });
+def("DOLLAR MONEDA", (a) => { need(a, 1, 2); const d = Math.floor(num1(a, 1, 2)); return round(toNum(S(a[0])), d, "round").toLocaleString(locale() === "es" ? "es-ES" : "en-GB", { style: "currency", currency: "EUR", minimumFractionDigits: Math.max(0, d), maximumFractionDigits: Math.max(0, d), useGrouping: "always" as unknown as boolean }); });
+def("NUMBERVALUE VALOR.NUMERO", (a) => { need(a, 1, 3); let s = toStr(S(a[0])).replace(/\s/g, ""); const dec = a[1] !== undefined ? toStr(S(a[1])) : locale() === "es" ? "," : "."; const grp = a[2] !== undefined ? toStr(S(a[2])) : dec === "," ? "." : ","; s = s.split(grp).join(""); if (dec !== ".") s = s.replace(dec, "."); let pct = 0; while (s.endsWith("%")) { pct++; s = s.slice(0, -1); } const n = Number(s); if (!s || Number.isNaN(n)) throw ERR.value(); return n / 100 ** pct; });
+def("HYPERLINK HIPERVINCULO", (a) => { need(a, 1, 2); return a[1] !== undefined ? S(a[1]) : toStr(S(a[0])); });
+
+// Fechas y horas
+const ymd = (n: number) => { const d = fromSerial(n); return [d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()] as const; };
+const addMonths = (n: number, m: number, end: boolean) => { const [y, mo, d] = ymd(n); const last = new Date(Date.UTC(y, mo - 1 + m + 1, 0)).getUTCDate(); return toSerial(y, mo + m, end ? last : Math.min(d, last)); };
+const isWork = (n: number, hol: Set<number>) => { const wd = fromSerial(n).getUTCDay(); return wd !== 0 && wd !== 6 && !hol.has(Math.floor(n)); };
+const holidays = (v?: Val) => new Set(v === undefined ? [] : flat(v).filter((x): x is number => typeof x === "number").map(Math.floor));
+def("EDATE FECHA.MES", (a) => { need(a, 2); return addMonths(Math.floor(toNum(S(a[0]))), Math.trunc(toNum(S(a[1]))), false); });
+def("EOMONTH FIN.MES", (a) => { need(a, 2); return addMonths(Math.floor(toNum(S(a[0]))), Math.trunc(toNum(S(a[1]))), true); });
+def("NETWORKDAYS DIAS.LAB", (a) => { need(a, 2, 3); let s = Math.floor(toNum(S(a[0]))), e = Math.floor(toNum(S(a[1]))); const sign = e < s ? -1 : 1; if (sign < 0) [s, e] = [e, s]; const hol = holidays(a[2]); let n = 0; for (let d = s; d <= e; d++) if (isWork(d, hol)) n++; return n * sign; });
+def("WORKDAY DIA.LAB", (a) => { need(a, 2, 3); let d = Math.floor(toNum(S(a[0]))); let k = Math.trunc(toNum(S(a[1]))); const hol = holidays(a[2]); const st = k < 0 ? -1 : 1; while (k !== 0) { d += st; if (isWork(d, hol)) k -= st; } return d; });
+def("HOUR HORA", (a) => { need(a, 1); return Math.floor(((toNum(S(a[0])) % 1) * 24) + 1e-9); });
+def("MINUTE MINUTO", (a) => { need(a, 1); return Math.floor(((toNum(S(a[0])) * 1440) % 60) + 1e-7) % 60; });
+def("SECOND SEGUNDO", (a) => { need(a, 1); return Math.round((toNum(S(a[0])) * 86400) % 60) % 60; });
+def("TIME NSHORA", (a) => { need(a, 3); const t = (toNum(S(a[0])) * 3600 + toNum(S(a[1])) * 60 + toNum(S(a[2]))) / 86400; return t - Math.floor(t); });
+def("DATEDIF SIFECHA", (a) => {
+  need(a, 3);
+  const s = Math.floor(toNum(S(a[0]))), e = Math.floor(toNum(S(a[1]))), u = toStr(S(a[2])).toUpperCase();
+  if (e < s) throw ERR.num();
+  const [y1, m1, d1] = ymd(s), [y2, m2, d2] = ymd(e);
+  const months = (y2 - y1) * 12 + (m2 - m1) - (d2 < d1 ? 1 : 0);
+  switch (u) {
+    case "D": return e - s;
+    case "M": return months;
+    case "Y": return Math.floor(months / 12);
+    case "YM": return months % 12;
+    case "MD": return d2 >= d1 ? d2 - d1 : e - toSerial(y2, m2 - 1, d1);
+    case "YD": { let base = toSerial(y2, m1, d1); if (base > e) base = toSerial(y2 - 1, m1, d1); return e - base; }
+    default: throw ERR.num();
+  }
+});
+def("WEEKNUM NUM.DE.SEMANA", (a) => { need(a, 1, 2); const n = Math.floor(toNum(S(a[0]))); const t = num1(a, 1, 1); const [y] = ymd(n); const jan1 = toSerial(y, 1, 1); const start = t === 2 || t === 11 ? 1 : 0; const wd = (fromSerial(jan1).getUTCDay() - start + 7) % 7; return Math.floor((n - jan1 + wd) / 7) + 1; });
+def("ISOWEEKNUM ISO.NUM.DE.SEMANA", (a) => { need(a, 1); const n = Math.floor(toNum(S(a[0]))); const d = fromSerial(n); const wd = (d.getUTCDay() + 6) % 7; const thu = n - wd + 3; const [y] = ymd(thu); return Math.floor((thu - toSerial(y, 1, 1)) / 7) + 1; });
+def("DATEVALUE FECHANUMERO", (a) => {
+  need(a, 1);
+  const s = toStr(S(a[0])).trim();
+  let m = /^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$/.exec(s);
+  if (m) { let y = Number(m[3]); if (y < 100) y += 2000; return toSerial(y, Number(m[2]), Number(m[1])); }
+  m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+  if (m) return toSerial(Number(m[1]), Number(m[2]), Number(m[3]));
+  throw ERR.value();
+});
+def("TIMEVALUE HORANUMERO", (a) => { need(a, 1); const m = /(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(am|pm)?/i.exec(toStr(S(a[0]))); if (!m) throw ERR.value(); let h = Number(m[1]); if (m[4]?.toLowerCase() === "pm" && h < 12) h += 12; if (m[4]?.toLowerCase() === "am" && h === 12) h = 0; return (h * 3600 + Number(m[2]) * 60 + Number(m[3] ?? 0)) / 86400; });
+def("DAYS360 DIAS360", (a) => { need(a, 2, 3); const [y1, m1, d1a] = ymd(Math.floor(toNum(S(a[0])))), [y2, m2, d2a] = ymd(Math.floor(toNum(S(a[1])))); let d1 = d1a, d2 = d2a; if (d1 === 31) d1 = 30; if (d2 === 31 && d1 >= 30) d2 = 30; return (y2 - y1) * 360 + (m2 - m1) * 30 + (d2 - d1); });
+def("YEARFRAC FRAC.AÑO", (a) => {
+  need(a, 2, 3);
+  const s0 = Math.floor(toNum(S(a[0]))), e0 = Math.floor(toNum(S(a[1]))), b = num1(a, 2, 0);
+  const s1 = Math.min(s0, e0), e1 = Math.max(s0, e0), d = e1 - s1;
+  if (b === 1) return d / 365.25;
+  if (b === 2) return d / 360;
+  if (b === 3) return d / 365;
+  const [y1, m1, d1a] = ymd(s1), [y2, m2, d2a] = ymd(e1);
+  let d1 = d1a, d2 = d2a;
+  if (d1 === 31) d1 = 30;
+  if (d2 === 31 && (b === 4 || d1 >= 30)) d2 = 30;
+  return ((y2 - y1) * 360 + (m2 - m1) * 30 + (d2 - d1)) / 360;
+});
+
+// Finanzas
+const fvOf = (r: number, n: number, p: number, pv: number, t: number) => (r === 0 ? -(pv + p * n) : -(pv * (1 + r) ** n + (p * (1 + r * t) * ((1 + r) ** n - 1)) / r));
+def("FV VF", (a) => { need(a, 3, 5); return fvOf(toNum(S(a[0])), toNum(S(a[1])), toNum(S(a[2])), num1(a, 3, 0), num1(a, 4, 0)); });
+def("PV VA", (a) => { need(a, 3, 5); const r = toNum(S(a[0])), n = toNum(S(a[1])), p = toNum(S(a[2])), fv = num1(a, 3, 0), t = num1(a, 4, 0); if (r === 0) return -(fv + p * n); return -(fv + (p * (1 + r * t) * ((1 + r) ** n - 1)) / r) / (1 + r) ** n; });
+def("NPV VNA", (a) => { const r = toNum(S(a[0])); return nums(a.slice(1)).reduce((s, x, i) => s + x / (1 + r) ** (i + 1), 0); });
+def("IRR TIR", (a) => {
+  need(a, 1, 2);
+  const cf = nums([a[0]]);
+  if (!cf.some((x) => x > 0) || !cf.some((x) => x < 0)) throw ERR.num();
+  let r = a[1] !== undefined ? toNum(S(a[1])) : 0.1;
+  for (let i = 0; i < 100; i++) {
+    let f = 0, df = 0;
+    cf.forEach((x, k) => { f += x / (1 + r) ** k; df -= (k * x) / (1 + r) ** (k + 1); });
+    if (Math.abs(df) < 1e-14) break;
+    const nr = r - f / df;
+    if (Math.abs(nr - r) < 1e-10) return nr;
+    r = nr;
+  }
+  throw ERR.num();
+});
+def("RATE TASA", (a) => {
+  need(a, 3, 6);
+  const n = toNum(S(a[0])), p = toNum(S(a[1])), pv = toNum(S(a[2])), fv = num1(a, 3, 0), t = num1(a, 4, 0);
+  let r = num1(a, 5, 0.1);
+  for (let i = 0; i < 200; i++) {
+    const f = (x: number) => (Math.abs(x) < 1e-12 ? pv + p * n + fv : pv * (1 + x) ** n + (p * (1 + x * t) * ((1 + x) ** n - 1)) / x + fv);
+    const y = f(r), d = (f(r + 1e-7) - y) / 1e-7;
+    if (!d) break;
+    const nr = r - y / d;
+    if (Math.abs(nr - r) < 1e-10) return nr;
+    r = nr;
+  }
+  throw ERR.num();
+});
+def("NPER", (a) => { need(a, 3, 5); const r = toNum(S(a[0])), p = toNum(S(a[1])), pv = toNum(S(a[2])), fv = num1(a, 3, 0), t = num1(a, 4, 0); if (r === 0) { if (p === 0) throw ERR.num(); return -(pv + fv) / p; } const z = p * (1 + r * t) / r; const v = (z - fv) / (pv + z); if (v <= 0) throw ERR.num(); return Math.log(v) / Math.log(1 + r); });
+const pmtOf = (r: number, n: number, pv: number, fv: number, t: number) => { if (r === 0) return -(pv + fv) / n; const q = (1 + r) ** n; return -(r * (pv * q + fv)) / ((1 + r * t) * (q - 1)); };
+def("IPMT PAGOINT", (a) => { need(a, 4, 6); const r = toNum(S(a[0])), per = toNum(S(a[1])), n = toNum(S(a[2])), pv = toNum(S(a[3])), fv = num1(a, 4, 0), t = num1(a, 5, 0); const pmt = pmtOf(r, n, pv, fv, t); if (per === 1 && t === 1) return 0; const bal = -fvOf(r, per - 1, pmt, pv, t); const ip = -bal * r; return t === 1 ? ip / (1 + r) : ip; });
+def("PPMT PAGOPRIN", (a) => { need(a, 4, 6); const r = toNum(S(a[0])), per = toNum(S(a[1])), n = toNum(S(a[2])), pv = toNum(S(a[3])), fv = num1(a, 4, 0), t = num1(a, 5, 0); const pmt = pmtOf(r, n, pv, fv, t); const bal = -fvOf(r, per - 1, pmt, pv, t); let ip = -bal * r; if (t === 1) ip = per === 1 ? 0 : ip / (1 + r); return pmt - ip; });
+def("SLN SLN", (a) => { need(a, 3); const life = toNum(S(a[2])); if (!life) throw ERR.div(); return (toNum(S(a[0])) - toNum(S(a[1]))) / life; });
+
+// Búsqueda y referencia
+lazy("ROW FILA", (a, c) => { if (!a.length) return c.here.r + 1; const q = c.ref(a[0]); if (!q) throw ERR.value(); return q.r0 + 1; });
+lazy("COLUMN COLUMNA", (a, c) => { if (!a.length) return c.here.c + 1; const q = c.ref(a[0]); if (!q) throw ERR.value(); return q.c0 + 1; });
+lazy("OFFSET DESREF", (a, c) => {
+  if (a.length < 3 || a.length > 5) throw ERR.value();
+  const q = c.ref(a[0]);
+  if (!q) throw ERR.value();
+  const dr = Math.trunc(toNum(c.evS(a[1]))), dc = Math.trunc(toNum(c.evS(a[2])));
+  const h = a[3] !== undefined && c.evS(a[3]) !== "" ? Math.trunc(toNum(c.evS(a[3]))) : q.r1 - q.r0 + 1;
+  const w = a[4] !== undefined && c.evS(a[4]) !== "" ? Math.trunc(toNum(c.evS(a[4]))) : q.c1 - q.c0 + 1;
+  const r0 = q.r0 + dr, c0 = q.c0 + dc;
+  if (r0 < 0 || c0 < 0 || h < 1 || w < 1) throw ERR.ref();
+  return c.area({ si: q.si, r0, c0, r1: r0 + h - 1, c1: c0 + w - 1 });
+});
+lazy("INDIRECT INDIRECTO", (a, c) => { if (a.length < 1 || a.length > 2) throw ERR.value(); const q = c.parseRef(toStr(c.evS(a[0]))); if (!q) throw ERR.ref(); return c.area(q); });
+lazy("ADDRESS DIRECCION", (a, c) => {
+  if (a.length < 2) throw ERR.value();
+  const r = Math.trunc(toNum(c.evS(a[0]))), col = Math.trunc(toNum(c.evS(a[1])));
+  if (r < 1 || col < 1) throw ERR.value();
+  const abs = a[2] !== undefined ? Math.trunc(toNum(c.evS(a[2]))) : 1;
+  const sheet = a[4] !== undefined ? toStr(c.evS(a[4])) : "";
+  const ref = `${abs === 1 || abs === 3 ? "$" : ""}${colName(col - 1)}${abs === 1 || abs === 2 ? "$" : ""}${r}`;
+  return sheet ? `${quoteSheet(sheet)}!${ref}` : ref;
+});
+lazy("ISFORMULA ESFORMULA", (a, c) => { const q = c.ref(a[0]); if (!q) throw ERR.value(); return c.raw(q.si, q.r0, q.c0).startsWith("="); });
+def("LOOKUP BUSCAR", (a) => {
+  need(a, 2, 3);
+  const look = asMat(a[1]);
+  const vertical = look.length >= (look[0]?.length ?? 0);
+  const list = vertical ? look.map((r) => r[0]) : look[0];
+  const i = lookupIndex(list, S(a[0]), 1);
+  if (i < 0) throw ERR.na();
+  if (a[2] !== undefined) { const res = asMat(a[2]); return res.length > 1 ? res[i]?.[0] ?? null : res[0]?.[i] ?? null; }
+  return vertical ? look[i][look[i].length - 1] : look[look.length - 1][i];
+});
+// Matrices (dentro de otras funciones: SUMA(FILTRAR(…)), CONTARA(UNICOS(…)))
+def("TRANSPOSE TRANSPONER", (a) => { need(a, 1); const m = asMat(a[0]); return m[0].map((_, c) => m.map((row) => row[c])); });
+def("UNIQUE UNICOS", (a) => { need(a, 1, 3); const m = asMat(a[0]); const seen = new Set<string>(); const out: Matrix = []; for (const row of m) { const k = JSON.stringify(row.map((v) => (typeof v === "string" ? v.toLowerCase() : isErr(v) ? v.code : v))); if (!seen.has(k)) { seen.add(k); out.push(row); } } return out.length ? out : [[ERR.value()]]; });
+def("FILTER FILTRAR", (a) => { need(a, 2, 3); const m = asMat(a[0]), inc = asMat(a[1]); const out = m.filter((_, r) => { const v = inc.length === m.length ? inc[r][0] : inc[0]?.[r]; return v !== null && toBool(v as Scalar); }); if (!out.length) { if (a[2] !== undefined) return a[2]; throw ERR.value(); } return out; });
+def("SORT ORDENAR", (a) => { need(a, 1, 4); const m = asMat(a[0]).map((r) => [...r]); const idx = Math.max(1, Math.floor(num1(a, 1, 1))) - 1; const ord = num1(a, 2, 1); m.sort((x, y) => cmp(x[idx] ?? null, y[idx] ?? null) * (ord < 0 ? -1 : 1)); return m; });
+def("SEQUENCE SECUENCIA", (a) => { need(a, 1, 4); const rows = Math.floor(toNum(S(a[0]))), cols = Math.floor(num1(a, 1, 1)), st = num1(a, 2, 1), step = num1(a, 3, 1); if (rows < 1 || cols < 1 || rows * cols > 1e6) throw ERR.value(); return Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (_, c) => st + (r * cols + c) * step)); });
+
 /** Nombres de función conocidos (para autocompletar). */
 export const FUNCTION_NAMES = Object.keys(F).sort();
 
 /** Funciones que Excel guarda con el prefijo _xlfn. (posteriores a Excel 2007). */
-const XLFN = new Set(["IFS", "XLOOKUP", "CONCAT", "TEXTJOIN", "STDEV.S", "DAYS"]);
+const XLFN = new Set(["IFS", "XLOOKUP", "CONCAT", "TEXTJOIN", "STDEV.S", "STDEV.P", "VAR.S", "VAR.P", "DAYS", "IFNA", "SWITCH", "XOR", "MAXIFS", "MINIFS", "CEILING.MATH", "FLOOR.MATH", "MODE.SNGL", "RANK.EQ", "PERCENTILE.INC", "QUARTILE.INC", "FORECAST.LINEAR", "ISOWEEKNUM", "NUMBERVALUE", "UNICHAR", "UNICODE", "ARABIC", "TEXTBEFORE", "TEXTAFTER", "ISFORMULA", "UNIQUE", "FILTER", "SORT", "SEQUENCE"]);
 
 /** Fórmula tal como la guarda Excel: funciones en inglés, «,» como separador y TRUE/FALSE. */
 export function toExcelFormula(formula: string): string {
@@ -627,9 +895,37 @@ export class Calc {
   private stack = new Set<string>();
   private ast = new Map<string, Node | Error>();
   private byName = new Map<string, number>();
+  private names = new Map<string, string>();
+  private here = { si: 0, r: 0, c: 0 };
   constructor(private book: Workbook) {
     book.sheets.forEach((s, i) => this.byName.set(s.name.toLowerCase(), i));
+    for (const [n, ref] of Object.entries(book.names ?? {})) this.names.set(n.toUpperCase(), ref.startsWith("=") ? ref : `=${ref}`);
   }
+
+  /** Rango de un nodo referencia o nombre. */
+  private refArea(n: Node, own: number): Area | null {
+    if (n.k === "name") { const t = this.names.get(n.v); if (!t) return null; const node = this.parsed(t); return node.k === "name" ? null : this.refArea(node, own); }
+    if (n.k !== "ref") return null;
+    const si = this.sheetIndex(n.sheet, own);
+    const sheet = this.book.sheets[si];
+    if (!sheet) return null;
+    const b = n.b ?? n.a;
+    return {
+      si,
+      r0: n.a.r === undefined ? 0 : Math.min(n.a.r, b.r ?? n.a.r), r1: n.a.r === undefined ? sheet.rows - 1 : Math.max(n.a.r, b.r ?? n.a.r),
+      c0: n.a.c === undefined ? 0 : Math.min(n.a.c, b.c ?? n.a.c), c1: n.a.c === undefined ? sheet.cols - 1 : Math.max(n.a.c, b.c ?? n.a.c),
+    };
+  }
+  private areaVal(q: Area): Val {
+    if (!this.book.sheets[q.si]) throw ERR.ref();
+    if (q.r0 === q.r1 && q.c0 === q.c1) return this.value(q.si, q.r0, q.c0);
+    if ((q.r1 - q.r0 + 1) * (q.c1 - q.c0 + 1) > 2e6) throw ERR.num();
+    const m: Matrix = [];
+    for (let r = q.r0; r <= q.r1; r++) { const row: Scalar[] = []; for (let c = q.c0; c <= q.c1; c++) row.push(this.value(q.si, r, c)); m.push(row); }
+    return m;
+  }
+  /** ¿Existe el nombre? (para el cuadro de nombres). */
+  hasName(n: string) { return this.names.has(n.toUpperCase()); }
 
   sheetIndex(name?: string, own = 0) {
     if (name === undefined) return own;
@@ -646,6 +942,8 @@ export class Calc {
     if (!raw.startsWith("=") || raw.length === 1) { const v = literal(raw); this.memo.set(id, v); return v; }
     if (this.stack.has(id)) return ERR.circ();
     this.stack.add(id);
+    const prevHere = this.here;
+    this.here = { si, r, c };
     let out: Scalar;
     try {
       const node = this.parsed(raw);
@@ -654,6 +952,7 @@ export class Calc {
     } catch (e) {
       out = isErr(e) ? e : ERR.name();
     }
+    this.here = prevHere;
     this.stack.delete(id);
     this.memo.set(id, out);
     return out;
@@ -699,7 +998,13 @@ export class Calc {
       case "str": return n.v;
       case "bool": return n.v;
       case "err": return new FErr(n.v);
-      case "name": throw ERR.name();
+      case "name": {
+        const t = this.names.get(n.v);
+        if (!t) throw ERR.name();
+        const node = this.parsed(t);
+        if (node.k === "name" && node.v === n.v) throw ERR.circ();
+        return this.eval(node, si);
+      }
       case "ref": return this.range(n, si);
       case "arr": return n.rows.map((row) => row.map((x) => scalar(this.eval(x, si))));
       case "neg": return -toNum(scalar(this.eval(n.e, si)));
@@ -707,7 +1012,15 @@ export class Calc {
       case "fn": {
         const fn = F[n.name] ?? F[n.name.replace(/^_XLFN\./, "")];
         if (!fn) throw ERR.name();
-        if (fn.lazy) return fn.f(n.args, { ev: (x) => this.eval(x, si), evS: (x) => scalar(this.eval(x, si)) });
+        if (fn.lazy) return fn.f(n.args, {
+          ev: (x) => this.eval(x, si), evS: (x) => scalar(this.eval(x, si)),
+          here: this.here,
+          ref: (x) => this.refArea(x, si),
+          area: (q) => this.areaVal(q),
+          parseRef: (text) => { try { const node = parse(text.replace(/^=/, "")); return this.refArea(node, si); } catch { return null; } },
+          sheetName: (i) => this.book.sheets[i]?.name ?? "",
+          raw: (i, r, c) => this.book.sheets[i]?.cells[key(r, c)]?.v ?? "",
+        });
         return (fn.f as (a: Val[]) => Val)(n.args.map((x) => this.eval(x, si)));
       }
       case "bin": {

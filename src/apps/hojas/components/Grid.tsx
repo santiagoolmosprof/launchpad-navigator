@@ -7,8 +7,8 @@
  */
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { FErr, formulaRefs, type Calc } from "../lib/formula";
-import { display } from "../lib/format";
-import { addr, colName, colW, HEAD_H, HEAD_W, key, norm, rowH, type Rect, type Sheet } from "../lib/model";
+import { display, displayColor } from "../lib/format";
+import { addr, colName, colW, HEAD_H, HEAD_W, key, norm, rowH, type BorderLine, type CellStyle, type Rect, type Sheet } from "../lib/model";
 import { PALETTES } from "@/suite/brand/palette";
 import { expandToMerges, type CondResult, type MergeMap } from "../lib/features";
 
@@ -55,7 +55,21 @@ type Props = {
   listAt: boolean;
   onFilterClick: (c: number, x: number, y: number) => void;
   onListClick: (x: number, y: number) => void;
+  /** Columnas ocultas a mano (las filas ocultas van en `hidden`). */
+  hiddenC: Set<number>;
+  /** Selección de otras personas (colaboración). */
+  others?: { name: string; color: string; sel: Rect; sheet: number }[];
 };
+
+/** Fuente de una celda (tamaño en puntos: 10 pt = 13 px). */
+export const cellFont = (st: CellStyle | undefined, z: number, bold = false) =>
+  `${st?.i ? "italic " : ""}${st?.b || bold ? "600" : "400"} ${(st?.fs ?? 10) * 1.3 * z}px ${st?.ff === "serif" ? "Georgia, 'Times New Roman', serif" : st?.ff === "mono" ? "'JetBrains Mono', ui-monospace, Menlo, monospace" : "Inter, system-ui, sans-serif"}`;
+
+/** Lados del borde de un estilo (la «línea inferior» antigua cuenta como borde inferior fino). */
+export function borders(st?: CellStyle): { t?: BorderLine; r?: BorderLine; b?: BorderLine; l?: BorderLine } | null {
+  if (!st?.bd && !st?.border) return null;
+  return { ...st.bd, ...(st.border && !st.bd?.b ? { b: "thin" } : {}) };
+}
 
 const REF_COLORS = ["#2F6FD0", "#C6413A", "#3E8E4F", "#8B4FC7", "#D07A1F", "#16858F"];
 const tones = PALETTES.hojas;
@@ -80,11 +94,12 @@ export const Grid = forwardRef<GridHandle, Props>(function Grid(p, ref) {
   const [extra, setExtra] = useState({ r: 0, c: 0 });
   const drag = useRef<null | { kind: "sel" | "fill" | "col" | "row" | "ref"; start: number; orig: number; idx: number; rect?: Rect; dst?: Rect; refStart?: [number, number] }>(null);
   const [fillDst, setFillDst] = useState<Rect | null>(null);
+  const [tip, setTip] = useState<{ r: number; c: number } | null>(null);
   const z = p.zoom;
 
   const rows = Math.max(p.sheet.rows, 100) + extra.r;
   const cols = Math.max(p.sheet.cols, 26) + extra.c;
-  const X = useMemo(() => offsets(cols, (c) => colW(p.sheet, c) * z), [cols, p.sheet, z]);
+  const X = useMemo(() => offsets(cols, (c) => (p.hiddenC.has(c) ? 0 : colW(p.sheet, c) * z)), [cols, p.sheet, z, p.hiddenC]);
   const Y = useMemo(() => offsets(rows, (r) => (p.hidden.has(r) ? 0 : rowH(p.sheet, r) * z)), [rows, p.sheet, z, p.hidden]);
   const M = p.merges;
   const hw = HEAD_W * z, hh = HEAD_H * z;
@@ -166,7 +181,6 @@ export const Grid = forwardRef<GridHandle, Props>(function Grid(p, ref) {
     ctx.fillStyle = C.paper;
     ctx.fillRect(0, 0, W, H);
     const sel = expandToMerges(selRect(p.sel), M.list);
-    const fontPx = 13 * z;
 
     const visible = (a: Float64Array, from: number, to: number, start: number, end: number) => {
       const i0 = Math.max(start, find(a, from));
@@ -215,6 +229,31 @@ export const Grid = forwardRef<GridHandle, Props>(function Grid(p, ref) {
         ctx.fillStyle = g;
         ctx.beginPath(); ctx.roundRect(a, y, Math.max(len, 1), h, Math.min(3 * z, h / 2)); ctx.fill();
       }
+      // bordes
+      const line = (spec: BorderLine, x0: number, y0: number, x1: number, y1: number) => {
+        const [kind, color] = spec.split(" ");
+        ctx.strokeStyle = color ?? C.text;
+        const w = kind === "thick" ? 3 : kind === "medium" ? 2 : 1;
+        ctx.lineWidth = w;
+        ctx.setLineDash(kind === "dashed" ? [4 * z, 2 * z] : kind === "dotted" ? [1, 2 * z] : []);
+        const vert = x0 === x1, off = w % 2 ? 0.5 : 0;
+        const draw = (d: number) => { ctx.beginPath(); if (vert) { ctx.moveTo(Math.round(x0 + d) + off, y0); ctx.lineTo(Math.round(x1 + d) + off, y1); } else { ctx.moveTo(x0, Math.round(y0 + d) + off); ctx.lineTo(x1, Math.round(y1 + d) + off); } ctx.stroke(); };
+        if (kind === "double") { draw(-1.5); draw(1.5); } else draw(0);
+        ctx.setLineDash([]);
+      };
+      for (let r = r0; r < r1; r++) for (let c = c0; c < c1; c++) {
+        const k = key(r, c);
+        if (M.covered.has(k)) continue;
+        const bd = borders(p.sheet.cells[k]?.st);
+        if (!bd) continue;
+        const mg = M.at.get(k);
+        const x = sx(c), y = sy(r), x2 = mg ? sx(mg.c1 + 1) : sx(c + 1), y2 = mg ? sy(mg.r1 + 1) : sy(r + 1);
+        if (y2 - y <= 0 || x2 - x <= 0) continue;
+        if (bd.t) line(bd.t, x, y, x2, y);
+        if (bd.b) line(bd.b, x, y2 - 1, x2, y2 - 1);
+        if (bd.l) line(bd.l, x, y, x, y2);
+        if (bd.r) line(bd.r, x2 - 1, y, x2 - 1, y2);
+      }
       // textos (los textos alineados a la izquierda se desbordan sobre celdas vacías)
       ctx.textBaseline = "middle";
       for (let r = r0; r < r1; r++) {
@@ -228,7 +267,7 @@ export const Grid = forwardRef<GridHandle, Props>(function Grid(p, ref) {
           if (!cell) continue;
           const mg = M.at.get(k);
           const h = mg ? sy(mg.r1 + 1) - y0 : hRow;
-          if (cell.st?.border) { ctx.strokeStyle = C.text; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(sx(c), Math.round(y0 + h) - 0.5); ctx.lineTo(sx(c + 1), Math.round(y0 + h) - 0.5); ctx.stroke(); }
+          if (cell.n) { const xr = mg ? sx(mg.c1 + 1) : sx(c + 1), t = 6 * z; ctx.fillStyle = "#D07A1F"; ctx.beginPath(); ctx.moveTo(xr - 1, y0 + 1); ctx.lineTo(xr - 1 - t, y0 + 1); ctx.lineTo(xr - 1, y0 + 1 + t); ctx.fill(); }
           if (!cell.v) continue;
           if (editing && p.sel.anchor[0] === r && p.sel.anchor[1] === c) continue;
           const v = p.calc.value(p.si, r, c);
@@ -238,8 +277,9 @@ export const Grid = forwardRef<GridHandle, Props>(function Grid(p, ref) {
           const isNum = typeof v === "number";
           const align = st?.align ?? (isNum ? "right" : v instanceof FErr || typeof v === "boolean" ? "center" : "left");
           const cf = p.cond.get(k);
-          ctx.font = `${st?.i ? "italic " : ""}${st?.b || cf?.b ? "600 " : "400 "}${fontPx}px Inter, system-ui, sans-serif`;
-          ctx.fillStyle = v instanceof FErr ? "#C6413A" : cf?.color ?? st?.color ?? C.text;
+          ctx.font = cellFont(st, z, cf?.b);
+          const fpx = (st?.fs ?? 10) * 1.3 * z;
+          ctx.fillStyle = v instanceof FErr ? "#C6413A" : cf?.color ?? displayColor(v, st) ?? st?.color ?? C.text;
           const x0 = sx(c), w = mg ? sx(mg.c1 + 1) - x0 : X[c + 1] - X[c], pad = 5 * z;
           let right = x0 + w;
           if (align === "left" && !isNum && !st?.wrap && !mg) {
@@ -254,18 +294,21 @@ export const Grid = forwardRef<GridHandle, Props>(function Grid(p, ref) {
             let line = "";
             for (const wd of words) { if (ctx.measureText(line + wd).width > w - pad * 2 && line.trim()) { lines.push(line); line = wd.trimStart(); } else line += wd; }
             lines.push(line);
-            const lh = fontPx * 1.3;
-            lines.forEach((ln, i) => { const tx = align === "right" ? x0 + w - pad : align === "center" ? x0 + w / 2 : x0 + pad; ctx.textAlign = align; ctx.fillText(ln, tx, y0 + pad + lh / 2 + i * lh); });
+            const lh = fpx * 1.3;
+            const total = lines.length * lh;
+            const top = st?.va === "bottom" ? y0 + h - pad - total : st?.va === "middle" ? y0 + (h - total) / 2 : y0 + pad;
+            lines.forEach((ln, i) => { const tx = align === "right" ? x0 + w - pad : align === "center" ? x0 + w / 2 : x0 + pad; ctx.textAlign = align; ctx.fillText(ln, tx, top + lh / 2 + i * lh); });
           } else {
             ctx.textAlign = align;
             let shown = txt;
             if (isNum && ctx.measureText(txt).width > w - pad) shown = "#".repeat(Math.max(1, Math.floor((w - pad) / ctx.measureText("#").width)));
             const tx = align === "right" ? x0 + w - pad : align === "center" ? x0 + w / 2 : x0 + pad;
-            ctx.fillText(shown, tx, y0 + h / 2 + 0.5);
+            const ty = st?.va === "top" ? y0 + pad * 0.6 + fpx / 2 : st?.va === "bottom" ? y0 + h - pad * 0.6 - fpx / 2 : y0 + h / 2 + 0.5;
+            ctx.fillText(shown, tx, ty);
             if (st?.u || st?.s) {
               const tw = ctx.measureText(shown).width;
               const lx = align === "right" ? tx - tw : align === "center" ? tx - tw / 2 : tx;
-              ctx.fillRect(lx, st.u ? y0 + h / 2 + fontPx * 0.55 : y0 + h / 2, tw, Math.max(1, z));
+              ctx.fillRect(lx, st.u ? ty + fpx * 0.55 : ty, tw, Math.max(1, z));
             }
           }
           ctx.restore();
@@ -303,6 +346,22 @@ export const Grid = forwardRef<GridHandle, Props>(function Grid(p, ref) {
         ctx.fillStyle = `${col}1A`; ctx.fillRect(x, y, w, h);
         ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.setLineDash([]); ctx.strokeRect(x + 0.75, y + 0.75, w - 1.5, h - 1.5);
       });
+    });
+
+    // selección de otras personas
+    overlay(() => {
+      ctx.font = `600 ${10.5 * z}px Inter, system-ui, sans-serif`;
+      ctx.textBaseline = "middle"; ctx.textAlign = "left";
+      for (const o of p.others ?? []) {
+        if (o.sheet !== p.si) continue;
+        const [x, y, w, h] = rectOf(expandToMerges(o.sel, M.list));
+        ctx.strokeStyle = o.color; ctx.lineWidth = 2; ctx.setLineDash([]);
+        ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
+        const tw = ctx.measureText(o.name).width + 10 * z, th = 15 * z;
+        ctx.fillStyle = o.color;
+        ctx.beginPath(); ctx.roundRect(x, Math.max(hh, y - th), tw, th, [3 * z, 3 * z, 3 * z, 0]); ctx.fill();
+        ctx.fillStyle = "#FFFFFF"; ctx.fillText(o.name, x + 5 * z, Math.max(hh, y - th) + th / 2 + 0.5);
+      }
     });
 
     // selección
@@ -348,7 +407,7 @@ export const Grid = forwardRef<GridHandle, Props>(function Grid(p, ref) {
       for (const [i0, i1] of ranges) for (let i = i0; i < i1; i++) {
         const on = axis === "c" ? i >= sel.c0 && i <= sel.c1 : i >= sel.r0 && i <= sel.r1;
         const a = axis === "c" ? sx(i) : sy(i), len = axis === "c" ? X[i + 1] - X[i] : Y[i + 1] - Y[i];
-        if (axis === "c" && (a + len < hw || (i >= fc && a < hw + fx))) continue;
+        if (axis === "c" && (a + len < hw || (i >= fc && a < hw + fx) || len <= 0)) continue;
         if (axis === "r" && (a + len < hh || (i >= fr && a < hh + fy) || len <= 0)) continue;
         if (on) { ctx.fillStyle = C.headSel; if (axis === "c") ctx.fillRect(a, 0, len, hh); else ctx.fillRect(0, a, hw, len); }
         ctx.fillStyle = on ? C.headSelText : C.headText;
@@ -360,6 +419,10 @@ export const Grid = forwardRef<GridHandle, Props>(function Grid(p, ref) {
     };
     heads("c", fc ? [[0, fc], vc] : [vc]);
     heads("r", fr ? [[0, fr], vr] : [vr]);
+    // marcas de filas y columnas ocultas
+    ctx.fillStyle = tones.main;
+    for (const c of p.hiddenC) { const x = sx(c); if (x >= hw && x < W && (c === 0 || !p.hiddenC.has(c - 1))) ctx.fillRect(Math.max(x, hw + 1.5) - 1.5, 3, 3, hh - 6); }
+    for (const r of p.hidden) { if (p.sheet.hideR?.includes(r) && (r === 0 || !p.hidden.has(r - 1))) { const y = sy(r); if (y >= hh && y < H) ctx.fillRect(3, Math.max(y, hh + 1.5) - 1.5, hw - 6, 3); } }
     ctx.fillStyle = C.head; ctx.fillRect(0, 0, hw, hh);
     ctx.strokeStyle = C.line; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(0, hh - 0.5); ctx.lineTo(W, hh - 0.5); ctx.moveTo(hw - 0.5, 0); ctx.lineTo(hw - 0.5, H); ctx.stroke();
@@ -369,7 +432,7 @@ export const Grid = forwardRef<GridHandle, Props>(function Grid(p, ref) {
     ctx.strokeStyle = C.frozen; ctx.lineWidth = 2;
     if (fr) { ctx.beginPath(); ctx.moveTo(0, hh + fy); ctx.lineTo(W, hh + fy); ctx.stroke(); }
     if (fc) { ctx.beginPath(); ctx.moveTo(hw + fx, 0); ctx.lineTo(hw + fx, H); ctx.stroke(); }
-  }, [p.sheet, p.calc, p.si, p.sel, p.grid, p.dark, p.marquee, size, scroll, X, Y, z, hw, hh, fx, fy, fr, fc, rows, cols, sx, sy, editing, refs, fillDst, M, p.cond, p.hidden, p.invalid, p.filterHead, p.listAt]);
+  }, [p.sheet, p.calc, p.si, p.sel, p.grid, p.dark, p.marquee, size, scroll, X, Y, z, hw, hh, fx, fy, fr, fc, rows, cols, sx, sy, editing, refs, fillDst, M, p.cond, p.hidden, p.invalid, p.filterHead, p.listAt, p.hiddenC, p.others]);
 
   /* ───────────── Ratón y tacto ───────────── */
 
@@ -455,6 +518,13 @@ export const Grid = forwardRef<GridHandle, Props>(function Grid(p, ref) {
     if (!d) {
       const b = nearBorder(px, py);
       el.style.cursor = b ? (b.axis === "c" ? "col-resize" : "row-resize") : onFillHandle(px, py) && !editing ? "crosshair" : "cell";
+      if (e.pointerType === "mouse") {
+        const h = hit(px, py);
+        const cov = !h.head && h.r >= 0 && h.c >= 0 ? p.merges.covered.get(key(h.r, h.c)) : undefined;
+        const at = cov ? { r: cov.r0, c: cov.c0 } : { r: h.r, c: h.c };
+        const has = !h.head && h.r >= 0 && h.c >= 0 && !!p.sheet.cells[key(at.r, at.c)]?.n;
+        if (has ? tip?.r !== at.r || tip?.c !== at.c : tip) setTip(has ? at : null);
+      }
       return;
     }
     if (d.kind === "col") { p.onColWidth(d.idx, Math.max(24, Math.round(d.orig + (px - d.start) / z))); return; }
@@ -508,7 +578,7 @@ export const Grid = forwardRef<GridHandle, Props>(function Grid(p, ref) {
       const [, cc] = k.split(",").map(Number);
       if (cc !== c || !cell.v) continue;
       const r = Number(k.split(",")[0]);
-      ctx.font = `${cell.st?.b ? "600" : "400"} 13px Inter, system-ui, sans-serif`;
+      ctx.font = cellFont(cell.st, 1);
       w = Math.max(w, ctx.measureText(display(p.calc.value(p.si, r, c), cell.st)).width + 14);
     }
     p.onColWidth(c, Math.min(600, Math.ceil(w)));
@@ -592,9 +662,9 @@ export const Grid = forwardRef<GridHandle, Props>(function Grid(p, ref) {
   const edW = useMemo(() => {
     const ctx = measure.getContext("2d");
     if (!ctx) return 0;
-    ctx.font = `${cellSt?.b ? 600 : 400} ${13 * z}px Inter, system-ui, sans-serif`;
+    ctx.font = cellFont(cellSt, z);
     return Math.max(...edLines.map((l) => ctx.measureText(l).width)) + 18 * z;
-  }, [edLines, cellSt?.b, z]);
+  }, [edLines, cellSt, z]);
 
   return (
     <div ref={wrap} className="cj-grid" onContextMenu={(e) => { e.preventDefault(); const [px, py] = local(e); const h = hit(px, py); const s = selRect(p.sel); if (!h.head && (h.r < s.r0 || h.r > s.r1 || h.c < s.c0 || h.c > s.c1)) p.onSel({ anchor: [h.r, h.c], focus: [h.r, h.c] }); p.onContext(e.clientX, e.clientY); }}>
@@ -607,6 +677,7 @@ export const Grid = forwardRef<GridHandle, Props>(function Grid(p, ref) {
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
+        onPointerLeave={() => setTip(null)}
         onDoubleClick={onDoubleClick}
         role="grid"
         aria-label={`Hoja ${p.sheet.name}`}
@@ -615,6 +686,11 @@ export const Grid = forwardRef<GridHandle, Props>(function Grid(p, ref) {
       >
         <div style={{ width: hw + X[cols], height: hh + Y[rows] }} />
       </div>
+      {tip && !editing && p.sheet.cells[key(tip.r, tip.c)]?.n && (() => {
+        const m = p.merges.at.get(key(tip.r, tip.c));
+        const x = sx((m ? m.c1 : tip.c) + 1), y = sy(tip.r);
+        return <div className="cj-note-tip" role="tooltip" style={{ left: Math.min(x + 6, size.w - 230), top: Math.max(hh, y) }}>{p.sheet.cells[key(tip.r, tip.c)]!.n}</div>;
+      })()}
       {p.overlay && <div className="cj-overlay" style={{ left: hw, top: hh }}>{p.overlay(scroll, z)}</div>}
       <textarea
         ref={sink}
@@ -643,7 +719,8 @@ export const Grid = forwardRef<GridHandle, Props>(function Grid(p, ref) {
           style={{
             left: ex, top: ey, minWidth: ew + 1, minHeight: eh + 1,
             width: Math.min(Math.max(ew + 1, edW), size.w - ex - 4), height: Math.max(eh + 1, edLines.length * 17 * z + 8),
-            fontSize: 13 * z,
+            fontSize: (cellSt?.fs ?? 10) * 1.3 * z,
+            fontFamily: cellSt?.ff === "serif" ? "Georgia, serif" : cellSt?.ff === "mono" ? "ui-monospace, Menlo, monospace" : undefined,
             fontWeight: cellSt?.b ? 600 : 400,
             fontStyle: cellSt?.i ? "italic" : undefined,
             textAlign: (p.edit ?? "").startsWith("=") ? "left" : cellSt?.align,

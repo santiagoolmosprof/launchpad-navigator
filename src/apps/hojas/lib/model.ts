@@ -4,7 +4,11 @@
  * se guardan: se recalculan al abrir.
  */
 export type HAlign = "left" | "center" | "right";
-export type NumFmt = "general" | "number" | "currency" | "percent" | "date" | "text";
+export type NumFmt = "general" | "number" | "currency" | "percent" | "date" | "time" | "datetime" | "scientific" | "fraction" | "accounting" | "text" | "custom";
+export type VAlign = "top" | "middle" | "bottom";
+/** Estilo de un lado del borde: grosor/tipo y, opcionalmente, color («thin», «thick #C6413A»). */
+export type BorderLine = string;
+export const BORDER_KINDS = ["thin", "medium", "thick", "dashed", "dotted", "double"] as const;
 
 export interface CellStyle {
   b?: boolean;
@@ -18,11 +22,39 @@ export interface CellStyle {
   /** Decimales para los formatos número, moneda y porcentaje. */
   dec?: number;
   wrap?: boolean;
-  /** Borde inferior (para líneas de totales y cabeceras). */
+  /** Borde inferior (para líneas de totales y cabeceras). Equivale a `bd.b = "thin"`. */
   border?: boolean;
+  /** Bordes por lado: arriba, derecha, abajo, izquierda. */
+  bd?: { t?: BorderLine; r?: BorderLine; b?: BorderLine; l?: BorderLine };
+  /** Alineación vertical (por defecto, abajo, como Excel). */
+  va?: VAlign;
+  /** Tamaño de letra en puntos (por defecto 10). */
+  fs?: number;
+  /** Familia de letra: sin serifa (por defecto), con serifa o monoespaciada. */
+  ff?: "serif" | "mono";
+  /** Código de formato propio (fmt = "custom"), con la sintaxis de Excel: «#.##0,00 €;[Rojo]-#.##0,00 €». */
+  code?: string;
 }
 
-export interface CellData { v: string; st?: CellStyle }
+export interface PrintSetup {
+  landscape?: boolean;
+  /** Ajustar al ancho de la página o a una sola página. */
+  fit?: "none" | "width" | "page";
+  /** Imprimir la cuadrícula y las cabeceras de filas y columnas. */
+  grid?: boolean;
+  headings?: boolean;
+  /** Filas que se repiten arriba en cada página (desde la primera). */
+  repeat?: number;
+  /** Área de impresión («A1:F40»); sin ella, el rango usado. */
+  area?: string;
+  margins?: "normal" | "narrow" | "wide";
+  center?: boolean;
+  header?: string;
+  footer?: string;
+}
+
+/** Celda: lo escrito (`v`), su formato y, si la tiene, una nota. */
+export interface CellData { v: string; st?: CellStyle; n?: string }
 
 export type ChartType = "column" | "bar" | "line" | "area" | "pie";
 
@@ -100,6 +132,12 @@ export interface Sheet {
   cond?: CondRule[];
   filter?: SheetFilter;
   valid?: Validation[];
+  /** Filas y columnas ocultas a mano. */
+  hideR?: number[];
+  hideC?: number[];
+  /** Color de la pestaña. */
+  tab?: string;
+  print?: PrintSetup;
 }
 
 export interface Workbook {
@@ -107,6 +145,10 @@ export interface Workbook {
   title: string;
   sheets: Sheet[];
   active: number;
+  /** Rangos con nombre: nombre → referencia («Ventas!$B$2:$B$13»). */
+  names?: Record<string, string>;
+  /** Sala de colaboración en tiempo real. */
+  collab?: { room: string; server?: string; host: boolean };
   createdAt: string;
   updatedAt: string;
 }
