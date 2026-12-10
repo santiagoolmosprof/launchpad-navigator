@@ -1,10 +1,18 @@
 /** Dibujo de una diapositiva y de sus elementos (lienzo, miniaturas, presentación e impresión). */
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, memo, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Music, Pause, Play } from "lucide-react";
 import { DEFAULT_FRAME, bgOf, color, fontCss, layoutBg, underOf, type El, type Footer, type Frame, type ImageEl, type MediaEl, type Slide, type TextStyle, type Theme } from "../lib/model";
 import { shapePath } from "../lib/geom";
 import { ChartSvg } from "../lib/chart";
 import { clean } from "../lib/sanitize";
+
+/**
+ * Sincronía de vídeo y audio entre la vista del orador y la ventana del público. El orador
+ * («leader») ve el vídeo en silencio y manda las órdenes; el público («follower») suena y obedece.
+ */
+export type MediaCmd = { id: string; play: boolean; t: number };
+export type MediaSync = { role: "leader" | "follower"; send?: (c: MediaCmd) => void; listen?: (fn: (c: MediaCmd) => void) => () => void };
+export const MediaSyncContext = createContext<MediaSync | null>(null);
 
 export function textCss(st: TextStyle | undefined, t: Theme, pad = 0): React.CSSProperties {
   const s = st ?? {};
@@ -86,23 +94,41 @@ function MediaStill({ el, theme }: { el: MediaEl; theme: Theme }) {
 function LiveMedia({ el, theme }: { el: MediaEl; theme: Theme }) {
   const ref = useRef<HTMLVideoElement & HTMLAudioElement>(null);
   const [playing, setPlaying] = useState(false);
+  const sync = useContext(MediaSyncContext);
+  const leader = sync?.role === "leader";
   useEffect(() => {
     const m = ref.current;
     if (!m) return;
     if (el.autoplay) void m.play().catch(() => {});
     return () => { m.pause(); };
   }, [el.autoplay, el.src]);
+  // El público sigue las órdenes del orador
+  useEffect(() => {
+    if (sync?.role !== "follower" || !sync.listen) return;
+    return sync.listen((c) => {
+      const m = ref.current;
+      if (!m || c.id !== el.id) return;
+      if (Math.abs(m.currentTime - c.t) > 0.3) m.currentTime = c.t;
+      if (c.play && m.paused) void m.play().catch(() => {});
+      else if (!c.play && !m.paused) m.pause();
+    });
+  }, [sync, el.id]);
+  const send = () => { const m = ref.current; if (leader && m) sync?.send?.({ id: el.id, play: !m.paused, t: m.currentTime }); };
   const toggle = (e: React.MouseEvent) => { e.stopPropagation(); const m = ref.current; if (!m) return; if (m.paused) void m.play().catch(() => {}); else m.pause(); };
-  const events = { onPlay: () => setPlaying(true), onPause: () => setPlaying(false), onEnded: () => setPlaying(false) };
+  const events = {
+    onPlay: () => { setPlaying(true); send(); }, onPause: () => { setPlaying(false); send(); }, onEnded: () => setPlaying(false), onSeeked: send,
+  };
+  // Con la ventana del público abierta, el orador no suena: el sonido sale por el público
+  const muted = el.muted || leader;
   if (el.media === "video") return (
     <div className="cl-media is-live" onClick={toggle}>
-      <video ref={ref} src={el.src} poster={el.poster} loop={el.loop} muted={el.muted} playsInline preload="auto" {...events} />
+      <video ref={ref} src={el.src} poster={el.poster} loop={el.loop} muted={muted} playsInline preload="auto" {...events} />
       {!playing && <span className="cl-media-play"><Play /></span>}
     </div>
   );
   return (
     <div className="cl-media is-audio is-live" style={{ background: theme.a[0], color: theme.bg }} onClick={toggle}>
-      <audio ref={ref} src={el.src} loop={el.loop} preload="auto" {...events} />
+      <audio ref={ref} src={el.src} loop={el.loop} muted={leader} preload="auto" {...events} />
       {playing ? <Pause /> : <Music />}
     </div>
   );

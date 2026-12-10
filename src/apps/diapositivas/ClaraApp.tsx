@@ -14,7 +14,7 @@ import { tt } from "@/suite/i18n";
 import { forgetRoom, newRoomId, rememberRoom, roomDoc, takeRoomParam } from "@/suite/collab/session";
 import { useCollabSession, useCollabStatus } from "@/suite/collab/useCollab";
 import { CollabBadge, CollabDialog } from "@/suite/collab/CollabDialog";
-import { LAYOUTS, SW, THEMES, frameOf, themeOf, cloneEls, cloneSlide, color, elId, newSlide, plain, slideTitle, type ChartEl, type Deck, type El, type LayoutId, type MediaEl, type Master, type Slide, type TableEl, type TextStyle, type ThemeId } from "./lib/model";
+import { LAYOUTS, MAIN_MASTER, SW, getMaster, putMaster, THEMES, frameOf, themeOf, cloneEls, cloneSlide, color, elId, newSlide, plain, slideTitle, type ChartEl, type Deck, type El, type LayoutId, type MediaEl, type Slide, type TableEl, type TextStyle, type ThemeId } from "./lib/model";
 import { SHAPES, union } from "./lib/geom";
 import { FindPanel } from "./components/FindPanel";
 import { expandGroups } from "./lib/model";
@@ -147,8 +147,8 @@ function ClaraEditor() {
   const [snapGrid, setSnapGrid] = useState(() => localStorage.getItem("clara-snap") === "1");
   useEffect(() => { localStorage.setItem("clara-grid", grid ? "1" : "0"); localStorage.setItem("clara-snap", snapGrid ? "1" : "0"); }, [grid, snapGrid]);
   const [painter, setPainter] = useState<El | null>(null);
-  const [masterMode, setMasterMode] = useState(false);
-  const masterRef = useRef(false);
+  const [masterMode, setMasterMode] = useState<string | false>(false);
+  const masterRef = useRef<string | false>(false);
   masterRef.current = masterMode;
   const mediaRef = useRef<HTMLInputElement>(null);
   const [save, setSave] = useState<SaveState>("saved");
@@ -175,7 +175,7 @@ function ClaraEditor() {
   const theme = deck ? themeOf(deck) : THEMES.gremio;
   const ci = deck ? Math.min(cur, deck.slides.length - 1) : 0;
   const frame = useMemo(() => frameOf(deck), [deck]);
-  const masterSlide = useMemo<Slide | null>(() => (deck ? { id: "master", layout: "blank", els: deck.master?.els ?? [], bg: deck.master?.bg, notes: "" } : null), [deck]);
+  const masterSlide = useMemo<Slide | null>(() => { if (!deck || !masterMode) return null; const m = getMaster(deck, masterMode); return { id: "master", layout: "blank", els: m.els, bg: m.bg, notes: "" }; }, [deck, masterMode]);
   const slide = masterMode ? masterSlide : deck?.slides[ci] ?? null;
   // Fuentes propias de la presentación
   const [, setFontTick] = useState(0);
@@ -253,9 +253,11 @@ function ClaraEditor() {
     const d = deckRef.current;
     if (masterRef.current && d) {
       // Editando el patrón: la «diapositiva» es el patrón
-      const m = f({ id: "master", layout: "blank", els: d.master?.els ?? [], bg: d.master?.bg, notes: "" });
-      const master: Master | undefined = m.els.length || m.bg ? { els: m.els, ...(m.bg ? { bg: m.bg } : {}) } : undefined;
-      commit({ ...d, master }, history);
+      const id = masterRef.current;
+      const cur = getMaster(d, id);
+      const m = f({ id: "master", layout: "blank", els: cur.els, bg: cur.bg, notes: "" });
+      if (id === MAIN_MASTER) commit({ ...d, master: m.els.length || m.bg ? { els: m.els, ...(m.bg ? { bg: m.bg } : {}) } : undefined }, history);
+      else commit(putMaster(d, id, { els: m.els, bg: m.bg }), history);
       return;
     }
     editSlideAt(Math.min(curRef.current, (deckRef.current?.slides.length ?? 1) - 1), f, history);
@@ -310,7 +312,7 @@ function ClaraEditor() {
     try {
       let d: Deck;
       const base = file.name.replace(/\.[^.]+$/, "");
-      if (/\.pptx$/i.test(file.name)) { const p = await importPptx(await file.arrayBuffer(), base); d = { ...newDeck(p.title, p.slides, p.theme, p.custom), ...(p.loop ? { loop: true } : {}), ...(p.footer ? { footer: p.footer } : {}), ...(p.size ? { size: p.size } : {}), ...(p.master ? { master: p.master } : {}), ...(p.fonts ? { fonts: p.fonts } : {}) }; }
+      if (/\.pptx$/i.test(file.name)) { const p = await importPptx(await file.arrayBuffer(), base); d = { ...newDeck(p.title, p.slides, p.theme, p.custom), ...(p.loop ? { loop: true } : {}), ...(p.footer ? { footer: p.footer } : {}), ...(p.size ? { size: p.size } : {}), ...(p.dims ? { dims: p.dims } : {}), ...(p.master ? { master: p.master } : {}), ...(p.masters ? { masters: p.masters } : {}), ...(p.fonts ? { fonts: p.fonts } : {}) }; }
       else if (isAtelierName(file.name)) {
         const f = await readAtelierFile(file);
         if (f.kind !== "diapositivas") throw new Error(tt("Este archivo es de otra app de Gremio."));
@@ -334,7 +336,7 @@ function ClaraEditor() {
     try {
       if (type === "pptx") { const id = toast.loading(tt("Preparando el PowerPoint…")); download(await exportPptx(deck), `${name}.pptx`); toast.dismiss(id); }
       else if (type === "gremio") downloadAtelier(toAtelier(deck));
-      else { const cv = await renderSlide(slide, theme, frame.w, deck.footer ? { f: deck.footer, n: ci + 1 } : undefined, masterMode ? { ...frame, master: undefined } : frame); cv.toBlob((b) => b && download(b, `${name}-${ci + 1}.png`), "image/png"); }
+      else { const cv = await renderSlide(slide, theme, frame.w, deck.footer ? { f: deck.footer, n: ci + 1 } : undefined, masterMode ? { ...frame, master: undefined, masters: undefined } : frame); cv.toBlob((b) => b && download(b, `${name}-${ci + 1}.png`), "image/png"); }
     } catch (e) { toast.error(`${tt("No se pudo exportar:")} ${(e as Error).message}`); }
   };
 
@@ -565,7 +567,9 @@ function ClaraEditor() {
 
   /* ───────────── Teclado y portapapeles ───────────── */
 
-  const openMaster = (on: boolean) => { setMasterMode(on); setSel([]); setEditing(null); setSorter(false); setTab(on ? "slide" : "slide"); };
+  const openMaster = (id: string | false) => { setMasterMode(id); setSel([]); setEditing(null); setSorter(false); setTab("slide"); };
+  /** Patrón de la diapositiva actual, para abrirlo desde los menús. */
+  const slideMaster = () => { const s = deck?.slides[ci]; return s && !s.noMaster && s.master && deck?.masters?.some((m) => m.id === s.master) ? s.master : MAIN_MASTER; };
   const present = (fromCurrent: boolean, presenter = false) => { setEditing(null); setShow({ start: fromCurrent ? ci : 0, presenter }); };
 
   useEffect(() => {
@@ -718,7 +722,7 @@ function ClaraEditor() {
       { sub: tt("Tema"), items: [...(deck?.custom ? ["custom" as const] : []), ...(Object.keys(THEMES) as ThemeId[])].map((id) => ({ label: id === "custom" ? deck!.custom!.name : THEMES[id].name, checked: deck?.theme === id, run: () => deck && commit({ ...deck, theme: id }) })) },
       { label: tt("Diseño, fondo y transición…"), run: () => setTab("slide") },
       "-",
-      { label: tt("Patrón de diapositivas"), checked: masterMode, run: () => openMaster(!masterMode) },
+      { label: tt("Patrón de diapositivas"), checked: !!masterMode, run: () => openMaster(masterMode ? false : slideMaster()) },
     ] },
     { title: tt("Organizar"), items: [
       { label: tt("Traer al frente"), run: () => arrange("front"), disabled: !sel.length },
@@ -740,7 +744,7 @@ function ClaraEditor() {
       { label: tt("Notas del orador"), checked: notesOpen, run: () => setNotesOpen((o) => !o) },
       { label: tt("Inspector"), checked: inspOpen, run: () => setInspOpen((o) => !o) },
       { label: tt("Clasificador de diapositivas"), checked: sorter, run: () => setSorter((o) => !o) },
-      { label: tt("Patrón de diapositivas"), checked: masterMode, run: () => openMaster(!masterMode) },
+      { label: tt("Patrón de diapositivas"), checked: !!masterMode, run: () => openMaster(masterMode ? false : slideMaster()) },
       "-",
       { label: tt("Cuadrícula"), checked: grid, run: () => setGrid((o) => !o) },
       { label: tt("Ajustar a la cuadrícula"), checked: snapGrid, run: () => setSnapGrid((o) => !o) },
@@ -931,7 +935,7 @@ function ClaraEditor() {
             <div className="cl-canvas-wrap" style={{ minWidth: frame.w * scale + 48, minHeight: frame.h * scale + 48 }} onPointerDown={(e) => { if (e.target === e.currentTarget) { setSel([]); setEditing(null); setArea("canvas"); } }}>
               {masterMode && <div className="cl-master-bar"><LayoutTemplate size={14} /> {tt("Editando el patrón de diapositivas")}<button type="button" className="st-action" onClick={() => openMaster(false)}>{tt("Cerrar el patrón")}</button></div>}
               <Canvas
-                frame={masterMode ? { ...frame, master: undefined } : frame}
+                frame={masterMode ? { ...frame, master: undefined, masters: undefined } : frame}
                 slide={slide} theme={theme} scale={scale} sel={sel} editing={editing} others={others} editorRef={editorRef}
                 onSelect={pickCanvas} grid={grid} snapGrid={snapGrid} painting={!!painter} footer={!masterMode && deck.footer ? { f: deck.footer, n: ci + 1 } : undefined}
                 onEdit={(f, h) => editEls(f, h)}
@@ -957,7 +961,7 @@ function ClaraEditor() {
           editEls={(f) => editSel(f)}
           editAll={(f) => commit({ ...deck, slides: deck.slides.map(f) })}
           arrange={arrange} align={align} remove={remove} duplicate={duplicate} replaceImage={() => replaceRef.current?.click()}
-          master={masterMode} setMaster={openMaster}
+          master={masterMode || undefined} setMaster={openMaster}
         />}
       </div>
       )}
@@ -967,7 +971,7 @@ function ClaraEditor() {
         <button type="button" className={`cl-status-btn${inspOpen ? " is-on" : ""}`} onClick={() => setInspOpen((o) => !o)} title={tt("Inspector")}><PanelRight size={14} /> {tt("Inspector")}</button>
         <ZoomControl value={zoom} onChange={setZoom} min={40} max={300} step={10} />
       </>}>
-        <span>{masterMode ? tt("Patrón de diapositivas") : tt("Diapositiva {0} de {1}", ci + 1, deck.slides.length)}</span>
+        <span>{masterMode ? (masterMode === MAIN_MASTER ? tt("Patrón principal") : tt("Patrón «{0}»", deck.masters?.find((m) => m.id === masterMode)?.name ?? "")) : tt("Diapositiva {0} de {1}", ci + 1, deck.slides.length)}</span>
         <span>{theme.name}</span>
         <span>{words === 1 ? tt("1 palabra") : tt("{0} palabras", words)}</span>
         {one && <span>{`${Math.round(one.x)}, ${Math.round(one.y)} · ${Math.round(one.w)} × ${Math.round(one.h)}`}</span>}

@@ -6,14 +6,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Eraser, Monitor, MousePointer2, Pause, PenLine, Play, RotateCcw, X } from "lucide-react";
 import { tt } from "@/suite/i18n";
 import { DEFAULT_FRAME, frameOf, themeOf, type Deck, type Frame, type Slide } from "../lib/model";
-import { SlideStage, buildSteps } from "./SlideView";
+import { MediaSyncContext, SlideStage, buildSteps, type MediaCmd, type MediaSync } from "./SlideView";
 
 const CHANNEL = "clara-show";
 type Pos = { i: number; step: number };
 type Stroke = { c: string; pts: [number, number][] };
 type Ink = Record<string, Stroke[]>;
 type Msg = { type: "pos"; pos: Pos; deck?: Deck } | { type: "hello" } | { type: "end" } | { type: "black"; on: boolean }
-  | { type: "ink"; ink: Ink } | { type: "laser"; p: [number, number] | null } | { type: "done"; on: boolean };
+  | { type: "ink"; ink: Ink } | { type: "laser"; p: [number, number] | null } | { type: "done"; on: boolean } | { type: "media"; cmd: MediaCmd };
 type Tool = "none" | "laser" | "pen";
 const INK = ["#E5484D", "#F5C518", "#2F6BC4", "#111111"];
 
@@ -135,6 +135,8 @@ export function Show({ deck, start, presenter, onExit }: { deck: Deck; start: nu
   const scale = useFit(mainRef, mode ? 24 : 0, frameOf(deck));
   const chan = useRef<BroadcastChannel | null>(null);
   const theme = themeOf(deck);
+  // Con la ventana del público abierta, el orador manda en el vídeo y el audio; si no, suenan aquí
+  const leader = useMemo<MediaSync>(() => ({ role: "leader", send: (cmd) => chan.current?.postMessage({ type: "media", cmd } satisfies Msg) }), []);
   const doneRef = useRef(false);
   doneRef.current = done;
   const exitRef = useRef<() => void>(() => {});
@@ -240,11 +242,12 @@ export function Show({ deck, start, presenter, onExit }: { deck: Deck; start: nu
   const upcoming = cur && pos.step < buildSteps(cur) ? cur : slides[pos.i + 1];
   const steps = cur ? buildSteps(cur) : 0;
 
+  const withSync = (node: React.ReactNode) => (audience ? <MediaSyncContext.Provider value={leader}>{node}</MediaSyncContext.Provider> : node);
   if (!mode) {
-    return (
+    return withSync(
       <div ref={rootRef} className={`cl-show${cursor && tool !== "laser" ? "" : " no-cursor"}`} onMouseMove={() => setCursor(true)} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}
         onClick={(e) => { if (e.clientX < window.innerWidth * 0.18) prev(); else next(); }}>
-        <div ref={mainRef} className="cl-show-main"><Stage slides={slides} deck={deck} pos={pos} scale={scale} black={black} done={done} tool={tool} inkColor={inkColor} ink={ink[slides[pos.i]?.id ?? ""]} laser={laser} onLaser={setLaser} onLink={onLink} playMedia={!audience} onInk={(st) => { const id = slides[pos.i]?.id; if (id) setInk((m) => ({ ...m, [id]: st })); }} /></div>
+        <div ref={mainRef} className="cl-show-main"><Stage slides={slides} deck={deck} pos={pos} scale={scale} black={black} done={done} tool={tool} inkColor={inkColor} ink={ink[slides[pos.i]?.id ?? ""]} laser={laser} onLaser={setLaser} onLink={onLink} playMedia onInk={(st) => { const id = slides[pos.i]?.id; if (id) setInk((m) => ({ ...m, [id]: st })); }} /></div>
         <div className={`cl-show-hud${cursor ? " is-on" : ""}`} onClick={(e) => e.stopPropagation()}>
           <button type="button" onClick={prev} aria-label={tt("Anterior")}><ChevronLeft size={18} /></button>
           <span>{pos.i + 1} / {slides.length}</span>
@@ -258,7 +261,7 @@ export function Show({ deck, start, presenter, onExit }: { deck: Deck; start: nu
     );
   }
 
-  return (
+  return withSync(
     <div ref={rootRef} className="cl-presenter" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
       <header className="cl-pr-bar">
         <div className="cl-pr-time">
@@ -276,7 +279,7 @@ export function Show({ deck, start, presenter, onExit }: { deck: Deck; start: nu
       </header>
       <div className="cl-pr-body">
         <div className="cl-pr-main" ref={mainRef} onClick={next}>
-          <Stage slides={slides} deck={deck} pos={pos} scale={scale} black={black} done={done} tool={tool} inkColor={inkColor} ink={ink[slides[pos.i]?.id ?? ""]} laser={laser} onLaser={setLaser} onLink={onLink} playMedia={!audience} onInk={(st) => { const id = slides[pos.i]?.id; if (id) setInk((m) => ({ ...m, [id]: st })); }} />
+          <Stage slides={slides} deck={deck} pos={pos} scale={scale} black={black} done={done} tool={tool} inkColor={inkColor} ink={ink[slides[pos.i]?.id ?? ""]} laser={laser} onLaser={setLaser} onLink={onLink} playMedia onInk={(st) => { const id = slides[pos.i]?.id; if (id) setInk((m) => ({ ...m, [id]: st })); }} />
         </div>
         <aside className="cl-pr-side">
           <div className="cl-pr-label">{upcoming === cur ? tt("Siguiente animación") : tt("Siguiente")}</div>
@@ -315,6 +318,8 @@ export function Audience() {
   const [done, setDone] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const scale = useFit(ref, 0, frameOf(state?.deck));
+  const subs = useRef(new Set<(c: MediaCmd) => void>());
+  const follower = useMemo<MediaSync>(() => ({ role: "follower", listen: (fn) => { subs.current.add(fn); return () => { subs.current.delete(fn); }; } }), []);
   useEffect(() => {
     const c = new BroadcastChannel(CHANNEL);
     c.onmessage = (e: MessageEvent<Msg>) => {
@@ -324,6 +329,7 @@ export function Audience() {
       else if (m.type === "ink") setInk(m.ink);
       else if (m.type === "laser") setLaser(m.p);
       else if (m.type === "done") setDone(m.on);
+      else if (m.type === "media") subs.current.forEach((fn) => fn(m.cmd));
       else if (m.type === "end") window.close();
     };
     c.postMessage({ type: "hello" } satisfies Msg);
@@ -333,7 +339,7 @@ export function Audience() {
   return (
     <div className="cl-show" ref={ref} onDoubleClick={() => void ref.current?.requestFullscreen?.().catch(() => {})}>
       <div className="cl-show-main">
-        {state ? <Stage slides={slides} deck={state.deck} pos={state.pos} scale={scale} black={black ? "black" : null} ink={ink[slides[state.pos.i]?.id ?? ""]} laser={laser} done={done} playMedia /> : <p className="cl-show-wait">{tt("Esperando a la vista del orador…")}</p>}
+        {state ? <MediaSyncContext.Provider value={follower}><Stage slides={slides} deck={state.deck} pos={state.pos} scale={scale} black={black ? "black" : null} ink={ink[slides[state.pos.i]?.id ?? ""]} laser={laser} done={done} playMedia /></MediaSyncContext.Provider> : <p className="cl-show-wait">{tt("Esperando a la vista del orador…")}</p>}
       </div>
     </div>
   );

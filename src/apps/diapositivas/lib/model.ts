@@ -71,15 +71,26 @@ export interface Slide {
   auto?: number;
   /** No mostrar los elementos del patrón en esta diapositiva. */
   noMaster?: boolean;
+  /** Patrón que usa la diapositiva (id de `Deck.masters`); sin él, el principal. */
+  master?: string;
 }
 
 /** Patrón de diapositivas: elementos y fondo que aparecen detrás de todas las diapositivas. */
 export interface Master { els: El[]; bg?: string }
+/** Patrón adicional con nombre (para portadas, secciones, cierres…). */
+export interface NamedMaster extends Master { id: string; name: string }
+export const MAIN_MASTER = "main";
 
 /** Fuente propia incrustada en la presentación. */
-export interface DeckFont { name: string; src: string; weight?: number; style?: "normal" | "italic" }
+export interface DeckFont {
+  name: string; src: string; weight?: number; style?: "normal" | "italic";
+  /** Grosor máximo de una fuente variable (de `weight` a `weightMax`). */
+  weightMax?: number;
+  /** Caracteres que cubre el archivo (los juegos de Google Fonts van por separado). */
+  range?: string;
+}
 
-export type SizeId = "16:9" | "4:3" | "16:10" | "a4" | "1:1" | "4:5" | "9:16";
+export type SizeId = "16:9" | "4:3" | "16:10" | "a4" | "1:1" | "4:5" | "9:16" | "custom";
 export const SIZES: { id: SizeId; name: string; w: number; h: number }[] = [
   { id: "16:9", name: tt("Panorámica 16:9"), w: 1920, h: 1080 },
   { id: "16:10", name: tt("Panorámica 16:10"), w: 1728, h: 1080 },
@@ -89,31 +100,60 @@ export const SIZES: { id: SizeId; name: string; w: number; h: number }[] = [
   { id: "4:5", name: tt("Vertical 4:5"), w: 1080, h: 1350 },
   { id: "9:16", name: tt("Vertical 9:16"), w: 1080, h: 1920 },
 ];
+/** Unidades de diseño por pulgada: 1920 unidades = 13,333 pulgadas, como PowerPoint. */
+export const UNITS_PER_IN = 144;
+/** Límites de un tamaño propio: de 1 a 56 pulgadas por lado, los mismos que PowerPoint. */
+export const MIN_SIDE = 144, MAX_SIDE = 8064;
+export const clampSide = (n: number) => Math.round(Math.min(MAX_SIDE, Math.max(MIN_SIDE, n || 0)));
 /** Medidas, patrón y fuentes con las que se dibuja una diapositiva. */
-export interface Frame { w: number; h: number; master?: Master }
+export interface Frame { w: number; h: number; master?: Master; masters?: NamedMaster[] }
 export const DEFAULT_FRAME: Frame = { w: SW, h: SH };
-export function frameOf(d: { size?: SizeId; master?: Master } | null | undefined): Frame {
+type Sized = { size?: SizeId; dims?: { w: number; h: number } };
+/** Medidas de diseño de un tamaño (el propio sale de `dims`). */
+export function sizeDims(d: Sized | null | undefined): { w: number; h: number } {
+  if (d?.size === "custom" && d.dims) return { w: clampSide(d.dims.w), h: clampSide(d.dims.h) };
   const z = SIZES.find((x) => x.id === d?.size) ?? SIZES[0];
-  return { w: z.w, h: z.h, ...(d?.master && (d.master.els.length || d.master.bg) ? { master: d.master } : {}) };
+  return { w: z.w, h: z.h };
 }
+export function frameOf(d: (Sized & { master?: Master; masters?: NamedMaster[] }) | null | undefined): Frame {
+  const { w, h } = sizeDims(d);
+  return { w, h, ...(d?.master && (d.master.els.length || d.master.bg) ? { master: d.master } : {}), ...(d?.masters?.length ? { masters: d.masters } : {}) };
+}
+/** Patrón que corresponde a una diapositiva. */
+export const masterOf = (s: Slide, f: Frame): Master | undefined => (s.noMaster ? undefined : (s.master && f.masters?.find((m) => m.id === s.master)) || f.master);
 /** Elementos del patrón que van detrás de una diapositiva. */
-export const underOf = (s: Slide, f: Frame): El[] => (f.master && !s.noMaster ? f.master.els : []);
+export const underOf = (s: Slide, f: Frame): El[] => masterOf(s, f)?.els ?? [];
 /** Fondo de una diapositiva teniendo en cuenta el patrón. */
-export const bgOf = (s: Slide, f: Frame): string => s.bg ?? f.master?.bg ?? "@bg";
+export const bgOf = (s: Slide, f: Frame): string => s.bg ?? masterOf(s, f)?.bg ?? "@bg";
+/** Lee un patrón por id («main» es el principal). */
+export function getMaster(d: Pick<Deck, "master" | "masters">, id: string): Master {
+  return id === MAIN_MASTER ? d.master ?? { els: [] } : d.masters?.find((m) => m.id === id) ?? { els: [] };
+}
+/** Cambia un patrón por id. */
+export function putMaster<D extends Pick<Deck, "master" | "masters">>(d: D, id: string, m: Master): D {
+  if (id === MAIN_MASTER) return { ...d, master: m };
+  return { ...d, masters: (d.masters ?? []).map((x) => (x.id === id ? { ...x, els: m.els, bg: m.bg } : x)) };
+}
 
 /**
  * Lleva elementos de un tamaño de diapositiva a otro. Las posiciones se estiran con la diapositiva;
  * las formas redondas y los textos conservan sus proporciones (se escalan con el lado menor).
  */
-export function resizeEls(els: El[], from: [number, number], to: [number, number]): El[] {
-  const sx = to[0] / from[0], sy = to[1] / from[1], k = Math.min(sx, sy);
+export type FitMode = "fit" | "max";
+export function resizeEls(els: El[], from: [number, number], to: [number, number], mode: FitMode = "fit"): El[] {
+  const sx = to[0] / from[0], sy = to[1] / from[1];
   if (sx === 1 && sy === 1) return els;
+  // «Ajustar»: todo cabe (lado menor). «Maximizar»: llena la diapositiva (lado mayor) y puede salirse.
+  const k = mode === "max" ? Math.max(sx, sy) : Math.min(sx, sy);
+  // El texto se recoloca en líneas: su tamaño sigue a la superficie, no solo al lado menor,
+  // para que no quede diminuto al pasar de horizontal a vertical.
+  const kt = mode === "max" ? k : Math.min(Math.max(Math.sqrt(sx * sy), k), k * 1.6, Math.max(sx, sy));
   const keep = (e: El) => e.kind === "image" || e.kind === "media" || e.kind === "chart" || (e.kind === "shape" && e.shape !== "rect" && e.shape !== "round" && e.shape !== "pill");
   return els.map((e) => {
     const cx = (e.x + e.w / 2) * sx, cy = (e.y + e.h / 2) * sy;
     const w = keep(e) ? e.w * k : e.w * sx, h = keep(e) ? e.h * k : e.h * sy;
     const out = { ...e, x: Math.round(cx - w / 2), y: Math.round(cy - h / 2), w: Math.round(w), h: Math.round(h) } as El;
-    if (out.kind === "text") out.style = { ...out.style, size: Math.round((out.style.size ?? 40) * k) };
+    if (out.kind === "text") out.style = { ...out.style, size: Math.round((out.style.size ?? 40) * kt) };
     if (out.kind === "shape" && out.style?.size) out.style = { ...out.style, size: Math.round(out.style.size * k) };
     if (out.kind === "table") out.size = Math.round((out.size ?? 28) * k);
     if (out.kind === "line") out.strokeW = Math.max(1, Math.round(out.strokeW * k));
@@ -134,7 +174,11 @@ export interface Deck {
   loop?: boolean;
   slides: Slide[];
   size?: SizeId;
+  /** Medidas de diseño cuando `size` es «custom» (144 unidades por pulgada). */
+  dims?: { w: number; h: number };
   master?: Master;
+  /** Patrones adicionales; cada diapositiva elige el suyo. */
+  masters?: NamedMaster[];
   fonts?: DeckFont[];
   createdAt: string;
   updatedAt: string;
@@ -297,13 +341,14 @@ export function newSlide(layout: LayoutId = "content", txt?: { title?: string; b
 }
 
 /** Cambia el tamaño de las diapositivas adaptando los elementos de todas ellas y del patrón. */
-export function resizeDeck<D extends Pick<Deck, "slides" | "size" | "master">>(d: D, size: SizeId): D {
-  const from = frameOf(d), z = SIZES.find((x) => x.id === size) ?? SIZES[0];
+export function resizeDeck<D extends Pick<Deck, "slides" | "size" | "master" | "masters" | "dims">>(d: D, size: SizeId, dims?: { w: number; h: number }, mode: FitMode = "fit"): D {
+  const from = sizeDims(d), z = sizeDims({ size, dims });
   const to: [number, number] = [z.w, z.h], f: [number, number] = [from.w, from.h];
   return {
-    ...d, size: size === "16:9" ? undefined : size,
-    slides: d.slides.map((s) => ({ ...s, els: resizeEls(s.els, f, to) })),
-    ...(d.master ? { master: { ...d.master, els: resizeEls(d.master.els, f, to) } } : {}),
+    ...d, size: size === "16:9" ? undefined : size, dims: size === "custom" ? z : undefined,
+    slides: d.slides.map((s) => ({ ...s, els: resizeEls(s.els, f, to, mode) })),
+    ...(d.master ? { master: { ...d.master, els: resizeEls(d.master.els, f, to, mode) } } : {}),
+    ...(d.masters ? { masters: d.masters.map((m) => ({ ...m, els: resizeEls(m.els, f, to, mode) })) } : {}),
   };
 }
 

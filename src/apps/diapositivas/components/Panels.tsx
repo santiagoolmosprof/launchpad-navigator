@@ -6,9 +6,9 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { tt } from "@/suite/i18n";
-import { DEFAULT_FRAME, FONTS, LAYOUTS, SH, SIZES, SW, THEMES, THEME_COLORS, color, frameOf, layoutEls, layoutBg, newSlide, resizeDeck, resizeEls, type AnimKind, type ChartEl, type El, type Frame, type LayoutId, type SizeId, type Slide, type TableEl, type TextStyle, type Theme, type ThemeId, type TransKind, type Deck } from "../lib/model";
+import { DEFAULT_FRAME, MAIN_MASTER, MAX_SIDE, MIN_SIDE, UNITS_PER_IN, clampSide, cloneEls, elId, getMaster, sizeDims, type FitMode, FONTS, LAYOUTS, SH, SIZES, SW, THEMES, THEME_COLORS, color, frameOf, layoutEls, layoutBg, newSlide, resizeDeck, resizeEls, type AnimKind, type ChartEl, type El, type Frame, type LayoutId, type SizeId, type Slide, type TableEl, type TextStyle, type Theme, type ThemeId, type TransKind, type Deck } from "../lib/model";
 import { SlideStage } from "./SlideView";
-import { fontChoices, googleFont, readFontFile, registerFonts } from "../lib/fonts";
+import { fontChoices, googleFont, readFontFile, registerFonts, styleCount } from "../lib/fonts";
 
 /** Escala para que una diapositiva de cualquier tamaño quepa en la caja de una de 16:9. */
 export const fitScale = (scale: number, f: Frame) => scale * Math.min(SW / f.w, SH / f.h);
@@ -111,8 +111,9 @@ type Props = {
   align: (op: "left" | "hcenter" | "right" | "top" | "vcenter" | "bottom" | "dh" | "dv") => void;
   remove: () => void; duplicate: () => void; replaceImage: () => void;
   /** Editando el patrón de diapositivas en lugar de una diapositiva. */
-  master?: boolean;
-  setMaster: (on: boolean) => void;
+  /** Id del patrón que se está editando («main» es el principal). */
+  master?: string;
+  setMaster: (id: string | false) => void;
 };
 
 const TRANS: { id: TransKind; label: string }[] = [
@@ -165,9 +166,10 @@ function SlidePanel(p: Props) {
   if (master) return <>
     <div className="cl-master-note">
       <LayoutTemplate size={16} />
-      <p>{tt("Lo que pongas en el patrón aparece detrás de todas las diapositivas. Cada diapositiva puede ocultarlo.")}</p>
+      <p>{tt("Lo que pongas en el patrón aparece detrás de las diapositivas que lo usan. Cada diapositiva elige su patrón o ninguno.")}</p>
       <button type="button" className="st-action is-primary" onClick={() => setMaster(false)}>{tt("Cerrar el patrón")}</button>
     </div>
+    <MastersSection deck={deck} editDeck={editDeck} master={master} setMaster={setMaster} />
     <Section title={tt("Fondo")}>
       <div className="cl-row">
         <ColorField label={tt("Color de fondo")} value={slide.bg ?? "@bg"} theme={theme} onChange={(c) => editSlide((s) => ({ ...s, bg: c === "@bg" ? undefined : c }))} />
@@ -179,13 +181,77 @@ function SlidePanel(p: Props) {
   return <SlideOptions {...p} />;
 }
 
+/** Lista de patrones: elegir cuál se edita, crear, duplicar, renombrar y eliminar. */
+function MastersSection({ deck, editDeck, master, setMaster }: Pick<Props, "deck" | "editDeck" | "setMaster"> & { master: string }) {
+  const named = deck.masters ?? [];
+  const cur = named.find((m) => m.id === master);
+  const add = (copy: boolean) => {
+    const id = `m${elId()}`;
+    const src = getMaster(deck, master);
+    editDeck((d) => ({ ...d, masters: [...(d.masters ?? []), { id, name: tt("Patrón {0}", (d.masters?.length ?? 0) + 2), els: copy ? cloneEls(src.els) : [], ...(copy && src.bg ? { bg: src.bg } : {}) }] }));
+    setMaster(id);
+  };
+  const remove = () => {
+    if (!cur) return;
+    editDeck((d) => ({ ...d, masters: (d.masters ?? []).filter((m) => m.id !== cur.id), slides: d.slides.map((s) => (s.master === cur.id ? { ...s, master: undefined } : s)) }));
+    setMaster(MAIN_MASTER);
+  };
+  const uses = deck.slides.filter((s) => !s.noMaster && (s.master ?? MAIN_MASTER) === master).length;
+  return (
+    <Section title={tt("Patrones")}>
+      <select className="st-select" aria-label={tt("Patrón que editas")} value={master} onChange={(e) => setMaster(e.target.value)}>
+        <option value={MAIN_MASTER}>{tt("Principal")}</option>
+        {named.map((m) => <option key={m.id} value={m.id}>{m.name || tt("Sin nombre")}</option>)}
+      </select>
+      {cur && <label className="cl-field"><span>{tt("Nombre")}</span><input className="st-input" value={cur.name} onChange={(e) => editDeck((d) => ({ ...d, masters: (d.masters ?? []).map((m) => (m.id === cur.id ? { ...m, name: e.target.value } : m)) }))} /></label>}
+      <p className="cl-hint">{uses === 1 ? tt("Lo usa 1 diapositiva.") : tt("Lo usan {0} diapositivas.", uses)}</p>
+      <div className="cl-row">
+        <button type="button" className="cl-small" onClick={() => add(false)}><Plus size={12} /> {tt("Nuevo patrón")}</button>
+        <button type="button" className="cl-small" onClick={() => add(true)}><Copy size={12} /> {tt("Duplicar")}</button>
+        {cur && <button type="button" className="cl-small" onClick={remove}><Trash2 size={12} /> {tt("Eliminar")}</button>}
+      </div>
+    </Section>
+  );
+}
+
+type Unit = "cm" | "in" | "px";
+const UNIT_K: Record<Unit, number> = { cm: UNITS_PER_IN / 2.54, in: UNITS_PER_IN, px: 1 };
+const fmt = (n: number, u: Unit) => (u === "px" ? String(Math.round(n)) : (Math.round((n / UNIT_K[u]) * 100) / 100).toLocaleString());
+
 function SizeSection({ deck, editDeck }: Pick<Props, "deck" | "editDeck">) {
+  const cur = sizeDims(deck);
+  const [unit, setUnitState] = useState<Unit>(() => (localStorage.getItem("clara.unit") as Unit) || "cm");
+  const setUnit = (u: Unit) => { setUnitState(u); localStorage.setItem("clara.unit", u); };
+  const [fit, setFit] = useState<FitMode>("fit");
+  const [custom, setCustom] = useState(deck.size === "custom");
+  const apply = (size: SizeId, dims?: { w: number; h: number }) => editDeck((d) => resizeDeck(d, size, dims, fit));
+  const setSide = (side: "w" | "h", v: number) => apply("custom", { ...cur, [side]: clampSide(v * UNIT_K[unit]) });
+  const k = UNIT_K[unit];
   return (
     <Section title={tt("Tamaño de las diapositivas")}>
-      <select className="st-select" aria-label={tt("Tamaño de las diapositivas")} value={deck.size ?? "16:9"} onChange={(e) => editDeck((d) => resizeDeck(d, e.target.value as SizeId))}>
+      <select className="st-select" aria-label={tt("Tamaño de las diapositivas")} value={custom || deck.size === "custom" ? "custom" : deck.size ?? "16:9"}
+        onChange={(e) => { const v = e.target.value as SizeId; if (v === "custom") { setCustom(true); apply("custom", cur); } else { setCustom(false); apply(v); } }}>
         {SIZES.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
+        <option value="custom">{tt("Personalizado…")}</option>
       </select>
-      <p className="cl-hint">{tt("Los elementos se adaptan al nuevo tamaño.")}</p>
+      {(custom || deck.size === "custom") && <>
+        <div className="cl-row">
+          <Num label={tt("An.")} value={Math.round((cur.w / k) * 100) / 100} step={unit === "px" ? 10 : 0.1} min={MIN_SIDE / k} max={MAX_SIDE / k} onChange={(n) => setSide("w", n)} />
+          <Num label={tt("Al.")} value={Math.round((cur.h / k) * 100) / 100} step={unit === "px" ? 10 : 0.1} min={MIN_SIDE / k} max={MAX_SIDE / k} onChange={(n) => setSide("h", n)} />
+        </div>
+        <div className="cl-row">
+          <div className="cl-row cl-seg" style={{ flex: 1 }} role="group" aria-label={tt("Unidades")}>
+            {(["cm", "in", "px"] as Unit[]).map((u) => <button key={u} type="button" className={unit === u ? "is-on" : ""} onClick={() => setUnit(u)}>{u === "in" ? tt("pulg.") : u}</button>)}
+          </div>
+          <button type="button" className="cl-small" title={tt("Girar")} onClick={() => apply("custom", { w: cur.h, h: cur.w })}><RotateCw size={12} /> {tt("Girar")}</button>
+        </div>
+      </>}
+      <p className="cl-hint">{tt("{0} × {1} cm · {2} × {3} px", fmt(cur.w, "cm"), fmt(cur.h, "cm"), cur.w, cur.h)}</p>
+      <div className="cl-row cl-seg" role="group" aria-label={tt("Al cambiar el tamaño")}>
+        <button type="button" className={fit === "fit" ? "is-on" : ""} onClick={() => setFit("fit")} title={tt("Todo cabe en la diapositiva nueva")}>{tt("Ajustar")}</button>
+        <button type="button" className={fit === "max" ? "is-on" : ""} onClick={() => setFit("max")} title={tt("El contenido llena la diapositiva y puede salirse por los bordes")}>{tt("Maximizar")}</button>
+      </div>
+      <p className="cl-hint">{fit === "fit" ? tt("Al cambiar el tamaño, todo cabe y el texto se recoloca en líneas.") : tt("Al cambiar el tamaño, el contenido llena la diapositiva y puede salirse por los bordes.")}</p>
     </Section>
   );
 }
@@ -196,7 +262,7 @@ function FontsSection({ deck, editDeck }: Pick<Props, "deck" | "editDeck">) {
   const [busy, setBusy] = useState(false);
   const add = async (list: NonNullable<Deck["fonts"]>) => {
     await registerFonts(list);
-    editDeck((d) => ({ ...d, fonts: [...(d.fonts ?? []).filter((f) => !list.some((n) => n.name === f.name && (n.weight ?? 400) === (f.weight ?? 400) && n.style === f.style)), ...list] }));
+    editDeck((d) => ({ ...d, fonts: [...(d.fonts ?? []).filter((f) => !list.some((n) => n.name === f.name && (n.weight ?? 400) === (f.weight ?? 400) && n.weightMax === f.weightMax && n.style === f.style && n.range === f.range)), ...list] }));
     toast.success(tt("Fuente «{0}» añadida", list[0].name));
   };
   const names = [...new Set((deck.fonts ?? []).map((f) => f.name))];
@@ -204,7 +270,7 @@ function FontsSection({ deck, editDeck }: Pick<Props, "deck" | "editDeck">) {
     <Section title={tt("Fuentes propias")}>
       {names.length > 0 && <ul className="cl-fonts">
         {names.map((n) => (
-          <li key={n}><span style={{ fontFamily: `'${n}'` }}>{n}</span><em>{((c) => (c === 1 ? tt("1 estilo") : tt("{0} estilos", c)))((deck.fonts ?? []).filter((f) => f.name === n).length)}</em>
+          <li key={n}><span style={{ fontFamily: `'${n}'` }}>{n}</span><em>{((c) => (c === 1 ? tt("1 estilo") : tt("{0} estilos", c)))(styleCount(deck.fonts, n))}</em>
             <button type="button" className="cl-ibtn" title={tt("Quitar fuente")} aria-label={tt("Quitar fuente")} onClick={() => editDeck((d) => ({ ...d, fonts: (d.fonts ?? []).filter((f) => f.name !== n) }))}><X size={13} /></button></li>
         ))}
       </ul>}
@@ -284,8 +350,16 @@ function SlideOptions({ deck, slide, theme, setTheme, editSlide, editAll, editDe
       <label className="cl-check"><input type="checkbox" checked={!!deck.loop} onChange={(e) => editDeck((d) => ({ ...d, loop: e.target.checked || undefined }))} /> {tt("Repetir al terminar")}</label>
     </Section>
     <Section title={tt("Patrón de diapositivas")}>
-      <button type="button" className="cl-small" onClick={() => setMaster(true)}><LayoutTemplate size={12} /> {tt("Editar el patrón…")}</button>
-      {deck.master && (deck.master.els.length > 0 || deck.master.bg) && <label className="cl-check"><input type="checkbox" checked={!!slide.noMaster} onChange={(e) => editSlide((s) => ({ ...s, noMaster: e.target.checked || undefined }))} /> {tt("Ocultar el patrón en esta diapositiva")}</label>}
+      <select className="st-select" aria-label={tt("Patrón de esta diapositiva")} value={slide.noMaster ? "" : slide.master ?? MAIN_MASTER}
+        onChange={(e) => { const v = e.target.value; editSlide((s) => ({ ...s, noMaster: v === "" || undefined, master: v && v !== MAIN_MASTER ? v : undefined })); }}>
+        <option value={MAIN_MASTER}>{tt("Principal")}</option>
+        {(deck.masters ?? []).map((m) => <option key={m.id} value={m.id}>{m.name || tt("Sin nombre")}</option>)}
+        <option value="">{tt("Ninguno")}</option>
+      </select>
+      <div className="cl-row">
+        <button type="button" className="cl-small" onClick={() => setMaster(slide.noMaster ? MAIN_MASTER : slide.master ?? MAIN_MASTER)}><LayoutTemplate size={12} /> {tt("Editar el patrón…")}</button>
+        <button type="button" className="cl-link" onClick={() => editAll((s) => ({ ...s, master: slide.master, noMaster: slide.noMaster }))}>{tt("Aplicar a todas")}</button>
+      </div>
     </Section>
     <SizeSection deck={deck} editDeck={editDeck} />
     <FontsSection deck={deck} editDeck={editDeck} />

@@ -180,3 +180,50 @@ describe("Clara: tamaños, patrón y fuentes", () => {
     expect(info.italic).toBe(true);
   });
 });
+
+describe("Clara: tamaño propio, varios patrones y fuentes para PowerPoint", () => {
+  it("acepta un tamaño propio y lo limita a lo que admite PowerPoint", async () => {
+    const { resizeDeck, frameOf, MAX_SIDE } = await import("@/apps/diapositivas/lib/model");
+    const d = resizeDeck(newDeck("T", [newSlide("title")]), "custom", { w: 1000, h: 99999 });
+    expect(d.size).toBe("custom");
+    expect(frameOf(d)).toMatchObject({ w: 1000, h: MAX_SIDE });
+    const back = fromAtelier(JSON.parse(JSON.stringify(toAtelier(d))));
+    expect(frameOf(back).h).toBe(MAX_SIDE);
+  });
+  it("al pasar a vertical el texto no queda diminuto", async () => {
+    const { resizeEls } = await import("@/apps/diapositivas/lib/model");
+    const t = { id: "t", kind: "text", x: 100, y: 100, w: 1200, h: 200, html: "<p>Hola</p>", style: { size: 100 } } as never;
+    const [fit] = resizeEls([t], [1920, 1080], [1080, 1920]) as { style: { size: number } }[];
+    const [max] = resizeEls([t], [1920, 1080], [1080, 1920], "max") as { style: { size: number } }[];
+    expect(fit.style.size).toBeGreaterThan(56);
+    expect(max.style.size).toBeGreaterThan(fit.style.size);
+  });
+  it("cada diapositiva usa su patrón", async () => {
+    const { underOf, bgOf, frameOf, getMaster, putMaster } = await import("@/apps/diapositivas/lib/model");
+    let d = newDeck("T", [newSlide("title"), { ...newSlide("blank"), master: "m2" }, { ...newSlide("blank"), noMaster: true }]);
+    d.master = { els: [{ id: "a", kind: "shape", shape: "rect", x: 0, y: 0, w: 1, h: 1, fill: "@a1" }] as never };
+    d.masters = [{ id: "m2", name: "Portada", els: [], bg: "#000000" }];
+    d = putMaster(d, "m2", { els: [{ id: "b", kind: "shape", shape: "rect", x: 0, y: 0, w: 1, h: 1, fill: "@a1" }] as never, bg: "#111111" });
+    const f = frameOf(d);
+    expect(underOf(d.slides[0], f).map((e) => e.id)).toEqual(["a"]);
+    expect(underOf(d.slides[1], f).map((e) => e.id)).toEqual(["b"]);
+    expect(bgOf(d.slides[1], f)).toBe("#111111");
+    expect(underOf(d.slides[2], f)).toEqual([]);
+    expect(getMaster(d, "m2").els).toHaveLength(1);
+  });
+  it("envuelve una fuente TrueType en EOT y la recupera", async () => {
+    const { readFileSync, existsSync } = await import("node:fs");
+    const { toEot, fromFntdata } = await import("@/apps/diapositivas/lib/fonts");
+    const p = "/usr/share/fonts/truetype/crosextra/Carlito-Regular.ttf";
+    if (!existsSync(p)) return;
+    const ttf = new Uint8Array(readFileSync(p));
+    const eot = toEot(ttf, { family: "Carlito", style: "Regular" })!;
+    expect(eot).not.toBeNull();
+    const v = new DataView(eot.buffer, eot.byteOffset, eot.byteLength);
+    expect(v.getUint32(0, true)).toBe(eot.length);
+    expect(v.getUint16(34, true)).toBe(0x504c);
+    const back = fromFntdata(eot)!;
+    expect(back.length).toBe(ttf.length);
+    expect(back[100]).toBe(ttf[100]);
+  });
+});

@@ -4,7 +4,7 @@
  */
 import JSZip from "jszip";
 import { tt } from "@/suite/i18n";
-import { SIZES, THEMES, bgOf, frameOf, underOf, themeOf, color, elId, fontName, slideId, type AnimKind, type ChartEl, type Deck, type El, type Footer, type ThemeId, type ShapeKind, type Slide, type TextStyle, type Theme, type TransKind } from "./model";
+import { SIZES, THEMES, clampSide, type Master, bgOf, frameOf, underOf, themeOf, color, elId, fontName, slideId, type AnimKind, type ChartEl, type Deck, type El, type Footer, type ThemeId, type ShapeKind, type Slide, type TextStyle, type Theme, type TransKind } from "./model";
 import { footerDate, footerOn } from "../components/SlideView";
 import { clean } from "./sanitize";
 
@@ -121,7 +121,7 @@ export async function exportPptx(deck: Deck): Promise<Blob> {
     if (s.hidden) sl.hidden = true;
     if (s.notes) sl.addNotes(s.notes);
     // Los elementos del patrón van primero, con un nombre que permite reconocerlos al importar
-    const all: [El, string][] = [...underOf(s, frame).map((e): [El, string] => [e, `clara-master-${e.id}`]), ...s.els.map((e): [El, string] => [e, e.id])];
+    const all: [El, string][] = [...underOf(s, frame).map((e): [El, string] => [e, `clara-master-${s.master && frame.masters?.some((m) => m.id === s.master) ? s.master : "main"}~${e.id}~${encodeURIComponent(frame.masters?.find((m) => m.id === s.master)?.name ?? "")}`]), ...s.els.map((e): [El, string] => [e, e.id])];
     for (const [el, objectName] of all) {
       const pos = { x: el.x / IN, y: el.y / IN, w: Math.max(1, el.w) / IN, h: Math.max(1, el.h) / IN, rotate: el.rot ?? 0, objectName,
         ...(el.shadow ? { shadow } : {}), ...(link(el.link) ? { hyperlink: link(el.link) } : {}) };
@@ -228,6 +228,68 @@ function timingXml(steps: Eff[][]): string {
 
 const spidOf = (xml: string, name: string) => { const m = xml.match(new RegExp(`<p:cNvPr id="(\\d+)" name="${name}"`)); return m ? Number(m[1]) : null; };
 
+/**
+ * Incrusta las fuentes propias en el PowerPoint (ppt/fonts/*.fntdata, Embedded OpenType), como hace
+ * PowerPoint con «Incrustar fuentes». Cada familia admite normal, negrita, cursiva y negrita cursiva.
+ */
+const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+async function embedFonts(zip: JSZip, deck: Deck) {
+  const fonts = deck.fonts ?? [];
+  if (!fonts.length) return;
+  const { sfntOf, toEot } = await import("./fonts");
+  const latin = (f: (typeof fonts)[number]) => !f.range || /U\+0000-00FF/i.test(f.range);
+  const slots = [["regular", false, false], ["bold", true, false], ["italic", false, true], ["boldItalic", true, true]] as const;
+  const entries: string[] = [];
+  const rels: string[] = [];
+  let n = 0;
+  for (const name of [...new Set(fonts.map((f) => f.name))]) {
+    const fam = fonts.filter((f) => f.name === name && latin(f));
+    const parts: string[] = [];
+    for (const [slot, bold, italic] of slots) {
+      const want = bold ? 700 : 400;
+      const cands = fam.filter((f) => (f.style === "italic") === italic && (f.weightMax ? f.weight! <= want && want <= f.weightMax : (f.weight ?? 400) >= 600 === bold));
+      const f = cands.sort((a, b) => Math.abs((a.weight ?? 400) - want) - Math.abs((b.weight ?? 400) - want))[0];
+      if (!f) continue;
+      const ttf = await sfntOf(f);
+      const eot = ttf && toEot(ttf, { family: name, style: bold ? (italic ? "Bold Italic" : "Bold") : italic ? "Italic" : "Regular" });
+      if (!eot) continue;
+      n++;
+      zip.file(`ppt/fonts/font${n}.fntdata`, eot);
+      rels.push(`<Relationship Id="rIdClaraFont${n}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/font" Target="fonts/font${n}.fntdata"/>`);
+      parts.push(`<p:${slot} r:id="rIdClaraFont${n}"/>`);
+    }
+    if (parts.length) entries.push(`<p:embeddedFont><p:font typeface="${esc(name)}"/>${parts.join("")}</p:embeddedFont>`);
+  }
+  if (!entries.length) return;
+  const pp = "ppt/presentation.xml", rp = "ppt/_rels/presentation.xml.rels", ct = "[Content_Types].xml";
+  let pres = await zip.file(pp)!.async("text");
+  pres = pres.replace(/<p:presentation\b([^>]*)>/, (m, a: string) => (/embedTrueTypeFonts/.test(a) ? m : `<p:presentation${a} embedTrueTypeFonts="1">`));
+  pres = pres.replace(/(<p:notesSz[^>]*\/>)/, `$1<p:embeddedFontLst>${entries.join("")}</p:embeddedFontLst>`);
+  zip.file(pp, pres);
+  zip.file(rp, (await zip.file(rp)!.async("text")).replace("</Relationships>", `${rels.join("")}</Relationships>`));
+  let types = await zip.file(ct)!.async("text");
+  if (!/Extension="fntdata"/.test(types)) types = types.replace("<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">", (m) => `${m}<Default Extension="fntdata" ContentType="application/x-fontdata"/>`);
+  zip.file(ct, types);
+}
+
+/** Recupera las fuentes incrustadas en un PowerPoint. */
+async function fontsFrom(zip: JSZip, pres: Document, presRels: Record<string, string>): Promise<Deck["fonts"]> {
+  const { fromFntdata, bytesToDataUrl } = await import("./fonts");
+  const out: NonNullable<Deck["fonts"]> = [];
+  for (const ef of qa(pres, "p:embeddedFont")) {
+    const name = attr(q(ef, "p:font"), "typeface");
+    if (!name) continue;
+    for (const [slot, weight, style] of [["p:regular", 400, "normal"], ["p:bold", 700, "normal"], ["p:italic", 400, "italic"], ["p:boldItalic", 700, "italic"]] as const) {
+      const rid = attr(q(ef, slot), "r:id");
+      const file = rid && presRels[rid] ? zip.file(presRels[rid]) : null;
+      if (!file) continue;
+      const ttf = fromFntdata(await file.async("uint8array"));
+      if (ttf) out.push({ name, src: await bytesToDataUrl(ttf, "font/ttf"), weight, style });
+    }
+  }
+  return out.length ? out : undefined;
+}
+
 async function finishPptx(buf: ArrayBuffer, deck: Deck): Promise<Blob> {
   const zip = await JSZip.loadAsync(buf);
   for (let i = 0; i < deck.slides.length; i++) {
@@ -286,6 +348,7 @@ async function finishPptx(buf: ArrayBuffer, deck: Deck): Promise<Blob> {
     const pp = zip.file("ppt/presProps.xml");
     if (pp) zip.file("ppt/presProps.xml", (await pp.async("text")).replace(/<p:presentationPr([^>]*?)\/>/, '<p:presentationPr$1><p:showPr loop="1" showNarration="1"><p:present/><p:sldAll/><p:penClr><a:srgbClr val="FF0000"/></p:penClr></p:showPr></p:presentationPr>'));
   }
+  await embedFonts(zip, deck);
   return zip.generateAsync({ type: "blob", mimeType: "application/vnd.openxmlformats-officedocument.presentationml.presentation" });
 }
 
@@ -315,7 +378,12 @@ async function themeFrom(zip: JSZip): Promise<Theme | undefined> {
   const x = new DOMParser().parseFromString(await f.async("text"), "application/xml");
   const scheme = q(x, "a:clrScheme");
   if (!scheme) return undefined;
-  const col = (n: string, d: string) => { const e = q(scheme, `a:${n}`); const c = e && (q(e, "a:srgbClr") ?? q(e, "a:sysClr")); const v = c && (attr(c, "val")?.length === 6 ? attr(c, "val") : attr(c, "lastClr")); return v ? `#${v}` : d; };
+  const col = (n: string, d: string) => {
+    const e = q(scheme, `a:${n}`);
+    // Los colores de sistema («window», «windowText») traen el color real en lastClr
+    const v = e && (attr(q(e, "a:srgbClr"), "val") ?? attr(q(e, "a:sysClr"), "lastClr"));
+    return v && /^[0-9a-f]{6}$/i.test(v) ? `#${v}` : d;
+  };
   const font = (n: string, d: string) => attr(q(q(x, n) ?? x.createElement("x"), "a:latin"), "typeface") || d;
   const ink = col("dk1", "#111111"), bg = col("lt1", "#FFFFFF");
   const mix = (a: string, b: string) => `#${[1, 3, 5].map((i) => Math.round((parseInt(a.slice(i, i + 2), 16) + parseInt(b.slice(i, i + 2), 16)) / 2).toString(16).padStart(2, "0")).join("")}`;
@@ -388,7 +456,7 @@ function textOf(body: Element, rels: Record<string, string> = {}, ext: Record<st
   }
   if (inList) paras.push("</ul>");
   const anchor = attr(q(body, "a:bodyPr"), "anchor");
-  return { html: paras.join(""), style: { font: font ?? "@body", size: size ?? 36, color: col ?? "@ink", align, valign: anchor === "ctr" ? "middle" : anchor === "b" ? "bottom" : "top" } };
+  return { html: paras.join(""), style: { font: font ?? "@body", size, color: col ?? "@ink", align, valign: anchor === "ctr" ? "middle" : anchor === "b" ? "bottom" : "top" } };
 }
 
 /** Destinos externos (enlaces web) de las relaciones de una parte. */
@@ -423,13 +491,16 @@ export async function importPptx(buf: ArrayBuffer, title: string): Promise<Omit<
   const cx = Number(attr(sz, "cx") ?? 12192000), cy = Number(attr(sz, "cy") ?? 6858000);
   // Tamaño: el formato de Clara más parecido; si ninguno encaja, 16:9 con bandas
   const ratio = cx / cy;
-  const near = SIZES.map((z) => ({ z, d: Math.abs(z.w / z.h / ratio - 1) })).sort((a, b) => a.d - b.d)[0];
-  const size = near.d < 0.02 ? near.z : SIZES[0];
+  // Un formato de Clara solo si coinciden la proporción y las medidas (un 16:10 de otro tamaño es un tamaño propio)
+  const near = SIZES.map((z) => ({ z, d: Math.max(Math.abs(z.w / z.h / ratio - 1), Math.abs(z.w / (cx / EMU) - 1) * 0.5) })).sort((a, b) => a.d - b.d)[0];
+  // Sin un formato parecido, la diapositiva conserva sus medidas como tamaño propio
+  const size = near.d < 0.02 ? near.z : { id: "custom" as const, w: clampSide(cx / EMU), h: clampSide(cy / EMU) };
   const SW = size.w, SH = size.h;
   const k = Math.min(SW / (cx / EMU), SH / (cy / EMU));
   const ox = (SW - (cx / EMU) * k) / 2, oy = (SH - (cy / EMU) * k) / 2;
-  const masterEls = new Map<string, El>();
-  const noMaster: boolean[] = [];
+  /** Patrones de Clara encontrados en las diapositivas: id → nombre y elementos. */
+  const claraMasters = new Map<string, { name: string; els: Map<string, El> }>();
+  const slideMasterOf: (string | null)[] = [];
   const presRels = await relsOf(zip, "ppt/presentation.xml");
   const order = qa(pres, "p:sldId").map((s) => presRels[attr(s, "r:id") ?? ""]).filter(Boolean);
   const slides: Slide[] = [];
@@ -439,111 +510,167 @@ export async function importPptx(buf: ArrayBuffer, title: string): Promise<Omit<
     const num = (e: Element | undefined, n: string) => Number(attr(e, n) ?? 0) / EMU * k;
     return { x: Math.round(num(off, "x") + ox), y: Math.round(num(off, "y") + oy), w: Math.round(num(ext, "cx")), h: Math.round(num(ext, "cy")), rot: xfrm && attr(xfrm, "rot") ? Math.round(Number(attr(xfrm, "rot")) / 60000) : undefined };
   };
-  for (const path of order) {
-    const file = zip.file(path);
-    if (!file) continue;
-    const x = new DOMParser().parseFromString(await file.async("text"), "application/xml");
-    const rels = await relsOf(zip, path);
-    const ext = await extRelsOf(zip, path);
-    const els: El[] = [];
-    let sawMaster = false;
-    const spids = new Map<string, string>();
-    const tree = q(x, "p:spTree");
-    /** Datos comunes: id de PowerPoint, enlace del elemento y sombra. */
-    const common = (n: Element, group?: string) => {
-      const nv = q(n, "p:cNvPr");
-      const hl = nv && kids(nv, "a:hlinkClick")[0];
-      const rid = attr(hl, "r:id");
-      const link = rid ? (ext[rid] ?? (rels[rid] ? `#path:${rels[rid]}` : undefined)) : undefined;
-      const shadow = !!q(n, "a:outerShdw");
-      return { nvId: attr(nv, "id"), extra: { ...(group ? { group } : {}), ...(link ? { link } : {}), ...(shadow ? { shadow: true } : {}) } };
-    };
-    let masterId: string | null = null;
-    const add = (el: El, nvId: string | null) => {
-      // Elementos del patrón de Clara: vuelven al patrón, no a la diapositiva
-      if (masterId) { sawMaster = true; if (!masterEls.has(masterId)) masterEls.set(masterId, { ...el, id: masterId }); return; }
-      els.push(el); if (nvId) spids.set(nvId, el.id);
-    };
-    const visit = async (node: Element, group?: string) => {
-      for (const n of Array.from(node.children)) {
-        if (n.tagName === "p:grpSp") { await visit(n, group ?? `g${elId()}`); continue; }
-        const { nvId, extra } = common(n, group);
-        const fname = attr(q(n, "p:cNvPr"), "name") ?? "";
-        masterId = fname.startsWith("clara-master-") ? fname.slice(13) : null;
-        if (fname.startsWith("clara-footer-")) {
-          const k = fname.slice(13);
-          if (k === "text") footer.text = (q(n, "p:txBody")?.textContent ?? "").trim() || undefined;
-          else if (k === "date") footer.date = true;
-          else footer.number = true;
-          continue;
-        }
-        if (n.tagName === "p:sp") {
-          const spPr = q(n, "p:spPr");
-          const b = box(spPr && q(spPr, "a:xfrm"));
-          if (!b.w && !b.h) continue;
-          const geom = attr(spPr && q(spPr, "a:prstGeom"), "prst");
-          const fill = spPr ? srgb(kids(spPr, "a:solidFill")[0]) : undefined;
-          const body = q(n, "p:txBody");
-          const tx = body ? textOf(body, rels, ext) : null;
-          const ph = attr(q(n, "p:ph"), "type");
-          const hasText = !!tx && tx.html.replace(/<[^>]+>/g, "").trim().length > 0;
-          if (fill && geom && geom !== "rect" || fill && !hasText) {
-            add({ id: elId(), kind: "shape", shape: PRESET_IN[geom ?? "rect"] ?? "rect", ...b, fill, ...extra, ...(hasText ? { html: tx!.html, style: { ...tx!.style, align: tx!.style.align ?? "center", valign: "middle" } } : {}) }, nvId);
-          } else if (hasText) {
-            const isTitle = ph === "title" || ph === "ctrTitle";
-            add({ id: elId(), kind: "text", ...b, ...extra, html: tx!.html, style: { ...tx!.style, ...(isTitle ? { font: tx!.style.font === "@body" ? "@head" : tx!.style.font, bold: true, size: tx!.style.size ?? 72 } : {}) }, ...(fill ? { fill } : {}), role: isTitle ? "title" : ph === "subTitle" ? "subtitle" : ph ? "body" : undefined }, nvId);
-          }
-        } else if (n.tagName === "p:pic" && (q(n, "a:videoFile") || q(n, "a:audioFile"))) {
-          // Vídeo o audio incrustado: el archivo va en p14:media y la portada en a:blip
-          const b = box(q(n, "a:xfrm"));
-          const mext = (() => { const r0 = attr(q(n, "p14:media"), "r:embed") ?? attr(q(n, "a:videoFile") ?? q(n, "a:audioFile"), "r:link"); return r0 && rels[r0] ? rels[r0].split(".").pop()!.toLowerCase() : ""; })();
-          const isVideo = !!q(n, "a:videoFile") && !(MEDIA_MIME[mext] ?? "").startsWith("audio/");
-          const mrid = attr(q(n, "p14:media"), "r:embed") ?? attr(q(n, isVideo ? "a:videoFile" : "a:audioFile"), "r:link");
-          const target = mrid ? rels[mrid] : undefined;
-          const file = target ? zip.file(target) : null;
-          if (!file) continue;
-          const ext = target!.split(".").pop()!.toLowerCase();
-          const mime = MEDIA_MIME[ext] ?? (isVideo ? "video/mp4" : "audio/mpeg");
-          const prid = attr(q(n, "a:blip"), "r:embed");
-          const pf = prid && rels[prid] ? zip.file(rels[prid]) : null;
-          const pext = prid ? rels[prid].split(".").pop()!.toLowerCase() : "";
-          const poster = pf && isVideo ? `data:${pext === "jpg" || pext === "jpeg" ? "image/jpeg" : "image/png"};base64,${await pf.async("base64")}` : undefined;
-          const descr = attr(q(n, "p:cNvPr"), "descr") ?? attr(q(n, "p:cNvPr"), "name") ?? undefined;
-          add({ id: elId(), kind: "media", media: isVideo ? "video" : "audio", ...b, ...extra, src: `data:${mime};base64,${await file.async("base64")}`, mime, ...(poster ? { poster } : {}), ...(descr ? { name: descr } : {}) }, nvId);
-        } else if (n.tagName === "p:pic") {
-          const b = box(q(n, "a:xfrm"));
-          const rid = attr(q(n, "a:blip"), "r:embed");
-          const target = rid ? rels[rid] : undefined;
-          const img = target ? zip.file(target) : null;
-          if (img) {
-            const ext = target!.split(".").pop()!.toLowerCase();
-            const mime = ext === "jpg" || ext === "jpeg" ? "image/jpeg" : ext === "gif" ? "image/gif" : ext === "svg" ? "image/svg+xml" : "image/png";
-            const sr = q(n, "a:srcRect");
-            const fr = (k: string) => Math.max(0, Math.min(0.8, Number(attr(sr, k) ?? 0) / 100000));
-            const crop = sr && (fr("l") || fr("t") || fr("r") || fr("b")) ? { l: fr("l"), t: fr("t"), r: fr("r"), b: fr("b") } : undefined;
-            const lum = q(n, "a:lum");
-            add({ id: elId(), kind: "image", ...b, ...extra, src: `data:${mime};base64,${await img.async("base64")}`, fit: "cover", alt: attr(q(n, "p:cNvPr"), "descr") ?? undefined,
-              ...(crop ? { crop } : {}), ...(q(n, "a:grayscl") ? { gray: true } : {}),
-              ...(lum && attr(lum, "bright") ? { bright: Math.round(Number(attr(lum, "bright")) / 1000) } : {}), ...(lum && attr(lum, "contrast") ? { contrast: Math.round(Number(attr(lum, "contrast")) / 1000) } : {}) }, nvId);
-          }
-        } else if (n.tagName === "p:cxnSp") {
-          const xf = q(n, "a:xfrm");
-          const b = box(xf);
-          const ln = q(n, "a:ln");
-          add({ id: elId(), kind: "line", ...b, ...extra, stroke: srgb(ln) ?? "@ink", strokeW: Math.max(2, Math.round(Number(attr(ln, "w") ?? 12700) / 12700 / PT)), flip: attr(xf, "flipV") === "1", ...(ln && q(ln, "a:tailEnd") && attr(q(ln, "a:tailEnd"), "type") !== "none" ? { arrow: true } : {}) }, nvId);
-        } else if (n.tagName === "p:graphicFrame" && q(n, "a:tbl")) {
-          const b = box(q(n, "p:xfrm"));
-          const rows = qa(q(n, "a:tbl")!, "a:tr").map((tr) => qa(tr, "a:tc").map((tc) => qa(tc, "a:t").map((t) => t.textContent).join("")));
-          add({ id: elId(), kind: "table", ...b, ...extra, rows, header: true }, nvId);
-        } else if (n.tagName === "p:graphicFrame" && q(n, "c:chart")) {
-          const b = box(q(n, "p:xfrm"));
-          const rid = attr(q(n, "c:chart"), "r:id");
-          const data = rid && rels[rid] ? await chartFrom(zip, rels[rid]) : null;
-          if (data) add({ id: elId(), kind: "chart", ...b, ...extra, ...data }, nvId);
-        }
+  /** Lee el árbol de formas de una diapositiva, un diseño o un patrón. */
+  // Tamaños de letra por defecto del patrón (títulos y cuerpo), para los marcadores que no traen el suyo
+  const msx = zip.file("ppt/slideMasters/slideMaster1.xml");
+  const mdoc = msx ? new DOMParser().parseFromString(await msx.async("text"), "application/xml") : null;
+  const defSz = (tag: string) => { const v = attr(q(q(q(mdoc ?? new Document(), tag) ?? new Document().createElement("x"), "a:lvl1pPr") ?? new Document().createElement("x"), "a:defRPr"), "sz"); return v ? Math.round(Number(v) / 100 / PT) : undefined; };
+  const phSize = { title: defSz("p:titleStyle"), body: defSz("p:bodyStyle") };
+  const algnOf = (tag: string): TextStyle["align"] => { const a = attr(q(q(mdoc ?? new Document(), tag) ?? new Document().createElement("x"), "a:lvl1pPr"), "algn"); return a === "ctr" ? "center" : a === "r" ? "right" : undefined; };
+  const phAlign = { title: algnOf("p:titleStyle"), body: algnOf("p:bodyStyle") };
+  /** Posiciones de los marcadores de un diseño y su patrón (las diapositivas las heredan si no traen la suya). */
+  const phCache = new Map<string, Map<string, Element>>();
+  const phKey = (ph: Element) => [attr(ph, "idx") ? `idx:${attr(ph, "idx")}` : "", `type:${attr(ph, "type") ?? "body"}`].filter(Boolean);
+  const inheritedOf = async (slidePath: string): Promise<Map<string, Element>> => {
+    const sr = await relsOf(zip, slidePath);
+    const layout = Object.values(sr).find((t) => /slideLayouts\/slideLayout\d+\.xml$/.test(t));
+    if (!layout) return new Map();
+    if (phCache.has(layout)) return phCache.get(layout)!;
+    const out = new Map<string, Element>();
+    const lr = await relsOf(zip, layout);
+    const mpath = Object.values(lr).find((t) => /slideMasters\/slideMaster\d+\.xml$/.test(t));
+    for (const path of [mpath, layout]) {
+      const f = path ? zip.file(path) : null;
+      if (!f) continue;
+      const x = new DOMParser().parseFromString(await f.async("text"), "application/xml");
+      for (const sp of qa(x, "p:sp")) {
+        const ph = q(sp, "p:ph"), xf = q(sp, "a:xfrm");
+        if (!ph || !xf) continue;
+        for (const k of phKey(ph)) out.set(k, xf);
+        // El título del patrón también sirve para el título de portada, y el cuerpo para «obj»
+        const t = attr(ph, "type");
+        if (t === "title" && !out.has("type:ctrTitle")) out.set("type:ctrTitle", xf);
+        if ((t ?? "body") === "body") { if (!out.has("type:obj")) out.set("type:obj", xf); if (!out.has("type:subTitle")) out.set("type:subTitle", xf); }
       }
-    };
-    if (tree) await visit(tree);
+    }
+    phCache.set(layout, out);
+    return out;
+  };
+  const parsePart = async (path: string, skipPh = false, inherit?: Map<string, Element>) => {
+      const file = zip.file(path);
+      if (!file) return null;
+      const x = new DOMParser().parseFromString(await file.async("text"), "application/xml");
+      const rels = await relsOf(zip, path);
+      const ext = await extRelsOf(zip, path);
+      const els: El[] = [];
+      let sawMaster: string | null = null;
+      const spids = new Map<string, string>();
+      const tree = q(x, "p:spTree");
+      /** Datos comunes: id de PowerPoint, enlace del elemento y sombra. */
+      const common = (n: Element, group?: string) => {
+        const nv = q(n, "p:cNvPr");
+        const hl = nv && kids(nv, "a:hlinkClick")[0];
+        const rid = attr(hl, "r:id");
+        const link = rid ? (ext[rid] ?? (rels[rid] ? `#path:${rels[rid]}` : undefined)) : undefined;
+        const shadow = !!q(n, "a:outerShdw");
+        return { nvId: attr(nv, "id"), extra: { ...(group ? { group } : {}), ...(link ? { link } : {}), ...(shadow ? { shadow: true } : {}) } };
+      };
+      let masterRef: [string, string, string] | null = null;
+      const add = (el: El, nvId: string | null) => {
+        // Elementos del patrón de Clara: vuelven a su patrón, no a la diapositiva
+        if (masterRef) {
+          const [mid, eid, name] = masterRef;
+          sawMaster = mid;
+          const m = claraMasters.get(mid) ?? { name, els: new Map<string, El>() };
+          claraMasters.set(mid, m);
+          if (!m.els.has(eid)) m.els.set(eid, { ...el, id: eid });
+          return;
+        }
+        els.push(el); if (nvId) spids.set(nvId, el.id);
+      };
+      const visit = async (node: Element, group?: string) => {
+        for (const n of Array.from(node.children)) {
+          if (n.tagName === "p:grpSp") { await visit(n, group ?? `g${elId()}`); continue; }
+          const { nvId, extra } = common(n, group);
+          const fname = attr(q(n, "p:cNvPr"), "name") ?? "";
+          if (skipPh && q(n, "p:ph")) continue;
+          if (fname.startsWith("clara-master-")) {
+            // clara-master-<patrón>~<elemento>~<nombre>; los archivos antiguos solo llevan el elemento
+            const parts = fname.slice(13).split("~");
+            masterRef = parts.length >= 2 ? [parts[0], parts[1], decodeURIComponent(parts[2] ?? "")] : ["main", parts[0], ""];
+          } else masterRef = null;
+          if (fname.startsWith("clara-footer-")) {
+            const k = fname.slice(13);
+            if (k === "text") footer.text = (q(n, "p:txBody")?.textContent ?? "").trim() || undefined;
+            else if (k === "date") footer.date = true;
+            else footer.number = true;
+            continue;
+          }
+          if (n.tagName === "p:sp") {
+            const spPr = q(n, "p:spPr");
+            const ownXf = spPr && q(spPr, "a:xfrm");
+            const phEl = q(n, "p:ph");
+            const b = box(ownXf ?? (phEl && inherit ? phKey(phEl).map((k) => inherit.get(k)).find(Boolean) : undefined));
+            if (!b.w && !b.h) continue;
+            const geom = attr(spPr && q(spPr, "a:prstGeom"), "prst");
+            const fill = spPr ? srgb(kids(spPr, "a:solidFill")[0]) : undefined;
+            const body = q(n, "p:txBody");
+            const tx = body ? textOf(body, rels, ext) : null;
+            const ph = attr(q(n, "p:ph"), "type");
+            const hasText = !!tx && tx.html.replace(/<[^>]+>/g, "").trim().length > 0;
+            if (fill && geom && geom !== "rect" || fill && !hasText) {
+              add({ id: elId(), kind: "shape", shape: PRESET_IN[geom ?? "rect"] ?? "rect", ...b, fill, ...extra, ...(hasText ? { html: tx!.html, style: { ...tx!.style, size: tx!.style.size ?? 36, align: tx!.style.align ?? "center", valign: "middle" } } : {}) }, nvId);
+            } else if (hasText) {
+              const isTitle = ph === "title" || ph === "ctrTitle";
+              add({ id: elId(), kind: "text", ...b, ...extra, html: tx!.html, style: { ...tx!.style, ...(isTitle ? { font: tx!.style.font === "@body" ? "@head" : tx!.style.font, bold: true, size: tx!.style.size ?? phSize.title ?? 72, align: tx!.style.align ?? phAlign.title } : { size: tx!.style.size ?? (ph ? phSize.body : undefined) ?? 36, ...(ph && !tx!.style.align && phAlign.body ? { align: phAlign.body } : {}) }) }, ...(fill ? { fill } : {}), role: isTitle ? "title" : ph === "subTitle" ? "subtitle" : ph ? "body" : undefined }, nvId);
+            }
+          } else if (n.tagName === "p:pic" && (q(n, "a:videoFile") || q(n, "a:audioFile"))) {
+            // Vídeo o audio incrustado: el archivo va en p14:media y la portada en a:blip
+            const b = box(q(n, "a:xfrm"));
+            const mext = (() => { const r0 = attr(q(n, "p14:media"), "r:embed") ?? attr(q(n, "a:videoFile") ?? q(n, "a:audioFile"), "r:link"); return r0 && rels[r0] ? rels[r0].split(".").pop()!.toLowerCase() : ""; })();
+            const isVideo = !!q(n, "a:videoFile") && !(MEDIA_MIME[mext] ?? "").startsWith("audio/");
+            const mrid = attr(q(n, "p14:media"), "r:embed") ?? attr(q(n, isVideo ? "a:videoFile" : "a:audioFile"), "r:link");
+            const target = mrid ? rels[mrid] : undefined;
+            const file = target ? zip.file(target) : null;
+            if (!file) continue;
+            const ext = target!.split(".").pop()!.toLowerCase();
+            const mime = MEDIA_MIME[ext] ?? (isVideo ? "video/mp4" : "audio/mpeg");
+            const prid = attr(q(n, "a:blip"), "r:embed");
+            const pf = prid && rels[prid] ? zip.file(rels[prid]) : null;
+            const pext = prid ? rels[prid].split(".").pop()!.toLowerCase() : "";
+            const poster = pf && isVideo ? `data:${pext === "jpg" || pext === "jpeg" ? "image/jpeg" : "image/png"};base64,${await pf.async("base64")}` : undefined;
+            const descr = attr(q(n, "p:cNvPr"), "descr") ?? attr(q(n, "p:cNvPr"), "name") ?? undefined;
+            add({ id: elId(), kind: "media", media: isVideo ? "video" : "audio", ...b, ...extra, src: `data:${mime};base64,${await file.async("base64")}`, mime, ...(poster ? { poster } : {}), ...(descr ? { name: descr } : {}) }, nvId);
+          } else if (n.tagName === "p:pic") {
+            const b = box(q(n, "a:xfrm"));
+            const rid = attr(q(n, "a:blip"), "r:embed");
+            const target = rid ? rels[rid] : undefined;
+            const img = target ? zip.file(target) : null;
+            if (img) {
+              const ext = target!.split(".").pop()!.toLowerCase();
+              const mime = ext === "jpg" || ext === "jpeg" ? "image/jpeg" : ext === "gif" ? "image/gif" : ext === "svg" ? "image/svg+xml" : "image/png";
+              const sr = q(n, "a:srcRect");
+              const fr = (k: string) => Math.max(0, Math.min(0.8, Number(attr(sr, k) ?? 0) / 100000));
+              const crop = sr && (fr("l") || fr("t") || fr("r") || fr("b")) ? { l: fr("l"), t: fr("t"), r: fr("r"), b: fr("b") } : undefined;
+              const lum = q(n, "a:lum");
+              add({ id: elId(), kind: "image", ...b, ...extra, src: `data:${mime};base64,${await img.async("base64")}`, fit: "cover", alt: attr(q(n, "p:cNvPr"), "descr") ?? undefined,
+                ...(crop ? { crop } : {}), ...(q(n, "a:grayscl") ? { gray: true } : {}),
+                ...(lum && attr(lum, "bright") ? { bright: Math.round(Number(attr(lum, "bright")) / 1000) } : {}), ...(lum && attr(lum, "contrast") ? { contrast: Math.round(Number(attr(lum, "contrast")) / 1000) } : {}) }, nvId);
+            }
+          } else if (n.tagName === "p:cxnSp") {
+            const xf = q(n, "a:xfrm");
+            const b = box(xf);
+            const ln = q(n, "a:ln");
+            add({ id: elId(), kind: "line", ...b, ...extra, stroke: srgb(ln) ?? "@ink", strokeW: Math.max(2, Math.round(Number(attr(ln, "w") ?? 12700) / 12700 / PT)), flip: attr(xf, "flipV") === "1", ...(ln && q(ln, "a:tailEnd") && attr(q(ln, "a:tailEnd"), "type") !== "none" ? { arrow: true } : {}) }, nvId);
+          } else if (n.tagName === "p:graphicFrame" && q(n, "a:tbl")) {
+            const b = box(q(n, "p:xfrm"));
+            const rows = qa(q(n, "a:tbl")!, "a:tr").map((tr) => qa(tr, "a:tc").map((tc) => qa(tc, "a:t").map((t) => t.textContent).join("")));
+            add({ id: elId(), kind: "table", ...b, ...extra, rows, header: true }, nvId);
+          } else if (n.tagName === "p:graphicFrame" && q(n, "c:chart")) {
+            const b = box(q(n, "p:xfrm"));
+            const rid = attr(q(n, "c:chart"), "r:id");
+            const data = rid && rels[rid] ? await chartFrom(zip, rels[rid]) : null;
+            if (data) add({ id: elId(), kind: "chart", ...b, ...extra, ...data }, nvId);
+          }
+        }
+      };
+      if (tree) await visit(tree);
+    return { x, rels, els, spids, sawMaster };
+  };
+  for (const path of order) {
+    const part = await parsePart(path, false, await inheritedOf(path));
+    if (!part) continue;
+    const { x, rels, els, spids, sawMaster } = part;
     let notes = "";
     const notesPath = Object.values(rels).find((p) => /notesSlide/.test(p));
     if (notesPath && zip.file(notesPath)) {
@@ -577,7 +704,7 @@ export async function importPptx(buf: ArrayBuffer, title: string): Promise<Omit<
       ...(attr(q(x, "p:sld"), "show") === "0" ? { hidden: true } : {}),
     });
     paths.push(path);
-    noMaster.push(!sawMaster);
+    slideMasterOf.push(sawMaster);
   }
   if (!slides.length) throw new Error(tt("El archivo no contiene diapositivas."));
   // Enlaces a otras diapositivas: de la ruta interna al id de Clara
@@ -587,19 +714,59 @@ export async function importPptx(buf: ArrayBuffer, title: string): Promise<Omit<
   // Un tema de Clara exportado vuelve como ese tema
   const builtIn = custom && Object.values(THEMES).find((b) => b.name === custom.name && b.a.every((c, i) => c.toUpperCase() === custom.a[i]?.toUpperCase()));
   const hasFooter = Object.values(footer).some(Boolean);
-  // Patrón: los elementos de Clara, o el fondo del patrón de PowerPoint
+  // Patrones: los de Clara si el archivo viene de Clara; si no, los diseños y patrones de PowerPoint
   let master: Deck["master"];
-  if (masterEls.size) {
-    master = { els: [...masterEls.values()] };
-    slides.forEach((sl, i) => { if (noMaster[i]) sl.noMaster = true; });
+  let masters: Deck["masters"];
+  if (claraMasters.size) {
+    const main = claraMasters.get("main");
+    if (main) master = { els: [...main.els.values()] };
+    masters = [...claraMasters].filter(([id]) => id !== "main").map(([id, m]) => ({ id, name: m.name, els: [...m.els.values()] }));
+    slides.forEach((sl, i) => { const m = slideMasterOf[i]; if (!m) sl.noMaster = true; else if (m !== "main") sl.master = m; });
   } else {
-    const mf = zip.file("ppt/slideMasters/slideMaster1.xml");
-    if (mf) {
-      const mx = new DOMParser().parseFromString(await mf.async("text"), "application/xml");
-      const mbg = srgb(q(q(mx, "p:bg") ?? mx.createElement("x"), "a:solidFill"));
-      if (mbg) master = { els: [], bg: mbg };
+    // Cada combinación de diseño + patrón de PowerPoint con contenido propio se convierte en un patrón de Clara
+    const byLayout = new Map<string, Master | null>();
+    const bgFrom = (x: Document) => srgb(q(q(x, "p:bg") ?? x.createElement("x"), "a:solidFill"));
+    const used: string[] = [];
+    for (let i = 0; i < paths.length; i++) {
+      const sr = await relsOf(zip, paths[i]);
+      const layout = Object.values(sr).find((t) => /slideLayouts\/slideLayout\d+\.xml$/.test(t));
+      if (!layout) { used.push(""); continue; }
+      if (!byLayout.has(layout)) {
+        const lr = await relsOf(zip, layout);
+        const mpath = Object.values(lr).find((t) => /slideMasters\/slideMaster\d+\.xml$/.test(t));
+        const mp = mpath ? await parsePart(mpath, true) : null;
+        const lp = await parsePart(layout, true);
+        const showMaster = lp ? attr(q(lp.x, "p:sldLayout"), "showMasterSp") !== "0" : true;
+        const els2 = [...(showMaster && mp ? mp.els : []), ...(lp?.els ?? [])].map((e) => ({ ...e, id: elId() }));
+        const bg = (lp && bgFrom(lp.x)) ?? (mp && bgFrom(mp.x)) ?? undefined;
+        byLayout.set(layout, els2.length || bg ? { els: els2, ...(bg ? { bg } : {}) } : null);
+      }
+      used.push(byLayout.get(layout) ? layout : "");
+    }
+    // El diseño más usado es el patrón principal; los demás, patrones con nombre
+    const counts = new Map<string, number>();
+    for (const u of used) if (u) counts.set(u, (counts.get(u) ?? 0) + 1);
+    const ranked = [...counts].sort((a, b) => b[1] - a[1]).map(([l]) => l);
+    const ids = new Map<string, string>();
+    for (const [n, l] of ranked.entries()) {
+      const m = byLayout.get(l)!;
+      if (n === 0) { master = m; ids.set(l, "main"); continue; }
+      const id = `m${elId()}`;
+      ids.set(l, id);
+      const lx = new DOMParser().parseFromString(await zip.file(l)!.async("text"), "application/xml");
+      (masters ??= []).push({ id, name: attr(q(lx, "p:cSld"), "name") || tt("Patrón {0}", n + 1), ...m });
+    }
+    slides.forEach((sl, i) => {
+      const id = used[i] ? ids.get(used[i]) : undefined;
+      if (!id) { if (master || masters) sl.noMaster = true; return; }
+      if (id !== "main") sl.master = id;
+    });
+    for (let i = 0; i < paths.length; i++) {
+      const sx = new DOMParser().parseFromString(await zip.file(paths[i])!.async("text"), "application/xml");
+      if (attr(q(sx, "p:sld"), "showMasterSp") === "0") slides[i].noMaster = true;
     }
   }
+  const fonts = await fontsFrom(zip, pres, presRels);
   const loop = /<p:showPr[^>]*loop="1"/.test(await zip.file("ppt/presProps.xml")?.async("text") ?? "");
-  return { title, theme: builtIn ? (builtIn.id as ThemeId) : custom ? "custom" : "minimo", ...(custom && !builtIn ? { custom } : {}), ...(loop ? { loop } : {}), ...(hasFooter ? { footer } : {}), ...(size.id !== "16:9" ? { size: size.id } : {}), ...(master ? { master } : {}), slides };
+  return { title, theme: builtIn ? (builtIn.id as ThemeId) : custom ? "custom" : "minimo", ...(custom && !builtIn ? { custom } : {}), ...(loop ? { loop } : {}), ...(hasFooter ? { footer } : {}), ...(size.id !== "16:9" ? { size: size.id } : {}), ...(size.id === "custom" ? { dims: { w: size.w, h: size.h } } : {}), ...(master ? { master } : {}), ...(masters?.length ? { masters } : {}), ...(fonts ? { fonts } : {}), slides };
 }
