@@ -37,11 +37,18 @@ interface Base {
   anim?: { kind: AnimKind; order: number; dir?: "left" | "right" | "up" | "down" };
   /** Papel del elemento en el diseño (título, cuerpo…): lo usan los diseños y el esquema. */
   role?: "title" | "subtitle" | "body" | "deco" | "number";
+  /** Elementos con el mismo grupo se seleccionan y mueven juntos. */
+  group?: string;
+  shadow?: boolean;
+  /** Enlace del elemento al presentar: una URL o «#slide:<id>». */
+  link?: string;
 }
 
 export interface TextEl extends Base { kind: "text"; html: string; style: TextStyle; fill?: string; pad?: number }
 export interface ShapeEl extends Base { kind: "shape"; shape: ShapeKind; fill: string; stroke?: string; strokeW?: number; flip?: 0 | 1 | 2 | 3; html?: string; style?: TextStyle }
-export interface ImageEl extends Base { kind: "image"; src: string; fit?: "cover" | "contain"; radius?: number; alt?: string }
+/** Recorte de imagen: fracción que se quita de cada lado (0–0,9). */
+export type Crop = { l: number; t: number; r: number; b: number };
+export interface ImageEl extends Base { kind: "image"; src: string; fit?: "cover" | "contain"; radius?: number; alt?: string; crop?: Crop; gray?: boolean; bright?: number; contrast?: number }
 export interface LineEl extends Base { kind: "line"; stroke: string; strokeW: number; flip?: boolean; arrow?: boolean; dash?: boolean }
 export interface TableEl extends Base { kind: "table"; rows: string[][]; header?: boolean; accent?: string; size?: number }
 export interface ChartEl extends Base { kind: "chart"; chart: ChartKind; labels: string[]; series: { name: string; values: number[] }[]; title?: string; legend?: boolean }
@@ -57,12 +64,21 @@ export interface Slide {
   notes: string;
   trans?: { kind: TransKind; dur?: number };
   hidden?: boolean;
+  /** Avance automático en segundos al presentar. */
+  auto?: number;
 }
+
+export interface Footer { number?: boolean; date?: boolean; text?: string; skipTitle?: boolean }
 
 export interface Deck {
   id: string;
   title: string;
-  theme: ThemeId;
+  theme: ThemeId | "custom";
+  /** Tema propio (el de un PowerPoint importado) cuando `theme` es «custom». */
+  custom?: Theme;
+  footer?: Footer;
+  /** Repetir la presentación al terminar (útil con avance automático). */
+  loop?: boolean;
   slides: Slide[];
   createdAt: string;
   updatedAt: string;
@@ -73,7 +89,7 @@ export interface Deck {
 
 export type ThemeId = "gremio" | "clara" | "bauhaus" | "noche" | "papel" | "minimo";
 export interface Theme {
-  id: ThemeId;
+  id: string;
   name: string;
   bg: string;
   /** Fondo alternativo (portadas, secciones). */
@@ -106,6 +122,9 @@ export const THEMES: Record<ThemeId, Theme> = {
   papel: { id: "papel", name: tt("Papel"), bg: "#FBF8F1", alt: "#EDE6D6", ink: "#2B2723", muted: "#80786C", altInk: "#2B2723", a: ["#9C4A3A", "#3E5C76", "#7C8B5A", "#B0873E"], head: "Fraunces", body: "Source Serif 4", headWeight: 500 },
   minimo: { id: "minimo", name: tt("Mínimo"), bg: "#FFFFFF", alt: "#111111", ink: "#111111", muted: "#6E6E6E", altInk: "#FFFFFF", a: ["#C27A6E", "#111111", "#9A9A9A", "#E8E4DE"], head: "Inter Tight", body: "Inter", headWeight: 700 },
 };
+
+/** Tema que usa una presentación. */
+export const themeOf = (d: { theme: string; custom?: Theme }): Theme => (d.theme === "custom" && d.custom ? d.custom : THEMES[d.theme as ThemeId] ?? THEMES.gremio);
 
 /** Resuelve un color del tema («@a1», «@ink», «@bg»…) o lo deja tal cual. */
 export function color(c: string | undefined, t: Theme, fallback = t.ink): string {
@@ -234,4 +253,21 @@ export function slideTitle(s: Slide): string {
 
 /** Copia profunda con identificadores nuevos. */
 export const cloneEl = <T extends El>(e: T): T => ({ ...structuredClone(e), id: elId() });
-export const cloneSlide = (s: Slide): Slide => ({ ...structuredClone(s), id: slideId(), els: s.els.map(cloneEl) });
+/** Amplía una selección con el resto de miembros de sus grupos. */
+export function expandGroups(ids: string[], els: El[]): string[] {
+  const groups = new Set(els.filter((e) => ids.includes(e.id) && e.group).map((e) => e.group));
+  if (!groups.size) return ids;
+  return [...new Set([...ids, ...els.filter((e) => e.group && groups.has(e.group)).map((e) => e.id)])];
+}
+export const GRID = 60;
+
+/** Copia elementos dando grupos nuevos a las copias (no se unen al grupo del original). */
+export function cloneEls<T extends El>(els: T[]): T[] {
+  const map = new Map<string, string>();
+  return els.map((e) => {
+    const c = cloneEl(e);
+    if (e.group) { if (!map.has(e.group)) map.set(e.group, `g${elId()}`); c.group = map.get(e.group); }
+    return c;
+  });
+}
+export const cloneSlide = (s: Slide): Slide => ({ ...structuredClone(s), id: slideId(), els: cloneEls(s.els) });

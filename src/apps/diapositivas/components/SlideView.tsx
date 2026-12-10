@@ -1,6 +1,6 @@
 /** Dibujo de una diapositiva y de sus elementos (lienzo, miniaturas, presentación e impresión). */
 import { memo, useMemo } from "react";
-import { SH, SW, color, fontCss, type El, type Slide, type TextStyle, type Theme } from "../lib/model";
+import { SH, SW, color, fontCss, layoutBg, type El, type Footer, type ImageEl, type Slide, type TextStyle, type Theme } from "../lib/model";
 import { shapePath } from "../lib/geom";
 import { ChartSvg } from "../lib/chart";
 import { clean } from "../lib/sanitize";
@@ -39,7 +39,16 @@ export const ElBody = memo(function ElBody({ el, theme, hideText }: { el: El; th
         {html && !hideText && <div className="cl-text cl-shape-text" style={textCss({ align: "center", valign: "middle", color: "@altInk", ...el.style }, theme, 24)}><div className="cl-rich" dangerouslySetInnerHTML={{ __html: html }} /></div>}
       </>
     );
-    case "image": return <img className="cl-img" src={el.src} alt={el.alt ?? ""} draggable={false} style={{ objectFit: el.fit ?? "cover", borderRadius: el.radius ?? 0 }} />;
+    case "image": {
+      const c = el.crop, filter = imgFilter(el);
+      if (!c) return <img className="cl-img" src={el.src} alt={el.alt ?? ""} draggable={false} style={{ objectFit: el.fit ?? "cover", borderRadius: el.radius ?? 0, filter }} />;
+      const fw = 1 / Math.max(0.05, 1 - c.l - c.r), fh = 1 / Math.max(0.05, 1 - c.t - c.b);
+      return (
+        <div className="cl-img-crop" style={{ borderRadius: el.radius ?? 0 }}>
+          <img src={el.src} alt={el.alt ?? ""} draggable={false} style={{ width: `${fw * 100}%`, height: `${fh * 100}%`, left: `${-c.l * fw * 100}%`, top: `${-c.t * fh * 100}%`, filter }} />
+        </div>
+      );
+    }
     case "line": {
       const [x1, y1, x2, y2] = el.flip ? [0, el.h, el.w, 0] : [0, 0, el.w, el.h];
       const c = color(el.stroke, theme);
@@ -64,12 +73,38 @@ export const ElBody = memo(function ElBody({ el, theme, hideText }: { el: El; th
   }
 });
 
+/** Filtros de imagen (blanco y negro, brillo y contraste). */
+export function imgFilter(el: ImageEl): string | undefined {
+  const f = [el.gray ? "grayscale(1)" : "", el.bright ? `brightness(${1 + el.bright / 100})` : "", el.contrast ? `contrast(${1 + el.contrast / 100})` : ""].filter(Boolean).join(" ");
+  return f || undefined;
+}
+
+export const SHADOW = "drop-shadow(0 14px 22px rgb(0 0 0 / 0.28))";
+
 export function elStyle(el: El): React.CSSProperties {
   return {
     left: el.x, top: el.y, width: Math.max(1, Math.abs(el.w)), height: Math.max(1, Math.abs(el.h)),
     transform: el.rot ? `rotate(${el.rot}deg)` : undefined,
     opacity: el.opacity ?? 1,
+    filter: el.shadow ? SHADOW : undefined,
   };
+}
+
+/** Pie de diapositiva: fecha, texto y número. */
+export type FooterInfo = { f: Footer; n: number };
+export const footerOn = (fi: FooterInfo | undefined, s: Slide) => !!fi && (fi.f.number || fi.f.date || !!fi.f.text) && !(fi.f.skipTitle && s.layout === "title");
+export const footerDate = () => new Intl.DateTimeFormat(document.documentElement.lang || undefined, { dateStyle: "long" }).format(new Date());
+export function FooterLayer({ fi, slide, theme }: { fi?: FooterInfo; slide: Slide; theme: Theme }) {
+  if (!fi || !footerOn(fi, slide)) return null;
+  const dark = (slide.bg ?? layoutBg(slide.layout)) === "@alt";
+  const st: React.CSSProperties = { fontFamily: fontCss("@body", theme), color: dark ? theme.altInk : theme.muted, opacity: dark ? 0.75 : 1 };
+  return (
+    <div className="cl-footer" style={st}>
+      <span>{fi.f.date ? footerDate() : ""}</span>
+      <span>{fi.f.text ?? ""}</span>
+      <span>{fi.f.number ? fi.n : ""}</span>
+    </div>
+  );
 }
 
 export const slideBg = (s: Slide, t: Theme) => color(s.bg ?? "@bg", t, t.bg);
@@ -78,8 +113,9 @@ export const slideBg = (s: Slide, t: Theme) => color(s.bg ?? "@bg", t, t.bg);
  * Una diapositiva a escala. `step` oculta las entradas animadas que aún no han llegado
  * (presentación); `play` marca las que entran en este paso.
  */
-export const SlideStage = memo(function SlideStage({ slide, theme, scale, step, className, style, children }: {
+export const SlideStage = memo(function SlideStage({ slide, theme, scale, step, className, style, children, footer, onLink }: {
   slide: Slide; theme: Theme; scale: number; step?: number; className?: string; style?: React.CSSProperties; children?: React.ReactNode;
+  footer?: FooterInfo; onLink?: (link: string) => void;
 }) {
   return (
     <div className={`cl-stage-box ${className ?? ""}`} style={{ width: SW * scale, height: SH * scale, ...style }}>
@@ -88,11 +124,17 @@ export const SlideStage = memo(function SlideStage({ slide, theme, scale, step, 
           const pending = step !== undefined && el.anim && el.anim.order > step;
           const enter = step !== undefined && el.anim && el.anim.order === step && step > 0;
           return (
-            <div key={el.id} className={`cl-el is-${el.kind}${enter ? ` cl-in-${el.anim!.kind}${el.anim!.dir ? `-${el.anim!.dir}` : ""}` : ""}`} style={{ ...elStyle(el), visibility: pending ? "hidden" : undefined }}>
+            <div key={el.id} className={`cl-el is-${el.kind}${enter ? ` cl-in-${el.anim!.kind}${el.anim!.dir ? `-${el.anim!.dir}` : ""}` : ""}${onLink && el.link ? " is-link" : ""}`} style={{ ...elStyle(el), visibility: pending ? "hidden" : undefined }}
+              onClick={onLink ? (e) => {
+                const a = (e.target as HTMLElement).closest("a[href]");
+                const link = a?.getAttribute("href") ?? el.link;
+                if (link) { e.stopPropagation(); e.preventDefault(); onLink(link); }
+              } : undefined}>
               <ElBody el={el} theme={theme} />
             </div>
           );
         })}
+        <FooterLayer fi={footer} slide={slide} theme={theme} />
         {children}
       </div>
     </div>

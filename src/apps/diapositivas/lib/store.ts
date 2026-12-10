@@ -2,14 +2,14 @@
 import { docStore } from "@/suite/storage/registry";
 import { newId, wrapAtelier, type AtelierFile } from "@/suite/storage/atelier";
 import { tt } from "@/suite/i18n";
-import { THEMES, plain, slideTitle, type Deck, type Slide, type ThemeId } from "./model";
+import { THEMES, plain, slideTitle, type Deck, type Footer, type Slide, type Theme, type ThemeId } from "./model";
 import { deckThumb } from "./raster";
 
 export const store = docStore<Deck>("diapositivas");
 
-export function newDeck(title: string, slides: Slide[], theme: ThemeId = "gremio"): Deck {
+export function newDeck(title: string, slides: Slide[], theme: ThemeId | "custom" = "gremio", custom?: Theme): Deck {
   const now = new Date().toISOString();
-  return { id: newId("pres"), title, theme, slides, createdAt: now, updatedAt: now };
+  return { id: newId("pres"), title, theme: theme === "custom" && !custom ? "gremio" : theme, ...(custom ? { custom } : {}), slides, createdAt: now, updatedAt: now };
 }
 
 export function preview(d: Deck): string {
@@ -27,11 +27,12 @@ export async function saveDeck(d: Deck) {
   });
 }
 
-export const toAtelier = (d: Deck): AtelierFile<{ slides: Slide[]; theme: ThemeId }> =>
-  wrapAtelier("diapositivas", { id: d.id, title: d.title, createdAt: d.createdAt, updatedAt: d.updatedAt, preview: preview(d) }, { slides: d.slides, theme: d.theme });
+type Payload = { slides: Slide[]; theme: Deck["theme"]; custom?: Theme; footer?: Footer; loop?: boolean };
+export const toAtelier = (d: Deck): AtelierFile<Payload> =>
+  wrapAtelier("diapositivas", { id: d.id, title: d.title, createdAt: d.createdAt, updatedAt: d.updatedAt, preview: preview(d) }, { slides: d.slides, theme: d.theme, custom: d.custom, footer: d.footer, loop: d.loop });
 
 export function fromAtelier(f: AtelierFile): Deck {
-  const p = f.payload as { slides?: Slide[]; theme?: ThemeId };
+  const p = f.payload as Partial<Payload>;
   if (!Array.isArray(p?.slides) || !p.slides.length) throw new Error(tt("El archivo no contiene diapositivas."));
-  return { id: f.id, title: f.title, theme: p.theme && THEMES[p.theme] ? p.theme : "gremio", slides: p.slides.map((s) => ({ ...s, els: Array.isArray(s.els) ? s.els : [], notes: s.notes ?? "" })), createdAt: f.createdAt, updatedAt: f.updatedAt };
+  return { id: f.id, title: f.title, theme: p.theme === "custom" && p.custom ? "custom" : p.theme && THEMES[p.theme as ThemeId] ? p.theme : "gremio", custom: p.custom, footer: p.footer, loop: p.loop, slides: p.slides.map((s) => ({ ...s, els: Array.isArray(s.els) ? s.els : [], notes: s.notes ?? "" })), createdAt: f.createdAt, updatedAt: f.updatedAt };
 }

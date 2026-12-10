@@ -1,5 +1,5 @@
 /** Limpia el HTML de los textos (lo que llega de archivos ajenos, del portapapeles o de PPTX). */
-const ALLOWED = new Set(["P", "BR", "B", "STRONG", "I", "EM", "U", "S", "STRIKE", "SPAN", "UL", "OL", "LI", "SUB", "SUP", "DIV", "FONT"]);
+const ALLOWED = new Set(["A", "P", "BR", "B", "STRONG", "I", "EM", "U", "S", "STRIKE", "SPAN", "UL", "OL", "LI", "SUB", "SUP", "DIV", "FONT"]);
 const cache = new Map<string, string>();
 
 function walk(node: Node, out: Document): Node | null {
@@ -21,6 +21,10 @@ function walk(node: Node, out: Document): Node | null {
   const ta = el.style?.textAlign;
   if (tag === "P" && ta && /^(left|center|right)$/.test(ta)) st.push(`text-align:${ta}`);
   if (st.length) copy.setAttribute("style", st.join(";"));
+  if (tag === "A") {
+    const href = el.getAttribute("href") ?? "";
+    if (/^(https?:|mailto:|#slide:)/i.test(href)) { copy.setAttribute("href", href); if (!href.startsWith("#")) { copy.setAttribute("target", "_blank"); copy.setAttribute("rel", "noopener noreferrer"); } }
+  }
   copy.appendChild(kids());
   return copy;
 }

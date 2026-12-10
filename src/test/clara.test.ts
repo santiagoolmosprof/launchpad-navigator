@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { shapePath, union, hit } from "@/apps/diapositivas/lib/geom";
 import { clean } from "@/apps/diapositivas/lib/sanitize";
 import { newDeck, toAtelier, fromAtelier } from "@/apps/diapositivas/lib/store";
-import { bullets, color, layoutEls, newSlide, para, plain, slideTitle, text, THEMES, type TextEl } from "@/apps/diapositivas/lib/model";
+import { bullets, cloneEls, color, expandGroups, layoutEls, newSlide, para, plain, slideTitle, text, themeOf, THEMES, type TextEl } from "@/apps/diapositivas/lib/model";
+import { findAll, replace } from "@/apps/diapositivas/lib/find";
 import { applyLayout } from "@/apps/diapositivas/components/Panels";
 import { TEMPLATES } from "@/apps/diapositivas/lib/templates";
 
@@ -84,5 +85,42 @@ describe("Clara: archivos", () => {
       const slides = t.build();
       expect(slides.length).toBeGreaterThan(0);
     }
+  });
+});
+
+describe("Clara: buscar, grupos y temas", () => {
+  const tx = (id: string, html: string, extra: Partial<TextEl> = {}): TextEl => ({ ...text(0, 0, 100, 100, html, {}), id, ...extra });
+  const deck = () => newDeck("Prueba", [
+    { ...newSlide("content"), els: [tx("t1", "<p>Hola mundo, hola Clara</p>"), tx("t2", "<p>Holanda</p>")], notes: "Decir hola al público" },
+  ]);
+  it("encuentra en textos y notas, con palabra completa y mayúsculas", () => {
+    const d = deck();
+    expect(findAll(d, "hola", {}).length).toBe(4);
+    expect(findAll(d, "hola", { wholeWord: true }).length).toBe(3);
+    expect(findAll(d, "Hola", { matchCase: true }).length).toBe(2);
+    expect(findAll(d, "hola", {}).some((h) => h.notes)).toBe(true);
+  });
+  it("reemplaza todo sin romper el HTML", () => {
+    const d = replace(deck(), "hola", "adiós", { wholeWord: true });
+    const html = (d.slides[0].els[0] as TextEl).html;
+    expect(html).toBe("<p>adiós mundo, adiós Clara</p>");
+    expect((d.slides[0].els[1] as TextEl).html).toBe("<p>Holanda</p>");
+    expect(d.slides[0].notes).toBe("Decir adiós al público");
+  });
+  it("amplía la selección a grupos completos y las copias forman un grupo nuevo", () => {
+    const els = [tx("a", "", { group: "g1" }), tx("b", "", { group: "g1" }), tx("c", "")];
+    expect(expandGroups(["a"], els).sort()).toEqual(["a", "b"]);
+    expect(expandGroups(["c"], els)).toEqual(["c"]);
+    const copy = cloneEls(els.slice(0, 2));
+    expect(copy[0].group).toBeTruthy();
+    expect(copy[0].group).toBe(copy[1].group);
+    expect(copy[0].group).not.toBe("g1");
+    expect(copy[0].id).not.toBe("a");
+  });
+  it("resuelve el tema propio de un archivo importado", () => {
+    const custom = { ...THEMES.papel, id: "custom", name: "Mío" };
+    expect(themeOf({ theme: "custom", custom }).name).toBe("Mío");
+    expect(themeOf({ theme: "noche" }).id).toBe("noche");
+    expect(themeOf({ theme: "custom" }).id).toBeTruthy();
   });
 });

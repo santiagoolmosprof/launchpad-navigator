@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { toast, Toaster } from "sonner";
 import {
   AlignCenter, AlignLeft, AlignRight, BarChart3, Bold, ChevronDown, Download, Image as ImageIcon, Italic, List, ListOrdered, Minus, MonitorPlay, PanelBottom, Play, Plus, Redo2, Shapes, Strikethrough, Table2, Type, Underline, Undo2,
-  PanelRight } from "lucide-react";
+  PanelRight, Link as LinkIcon, Paintbrush } from "lucide-react";
 import { ActionButton, AppFrame, AppHeader, StatusBar, ToolButton, ToolGroup, Toolbar, ZoomControl, type SaveState } from "@/suite/shell/AppShell";
 import { Library } from "@/suite/shell/Library";
 import { mod, type MenuDef } from "@/suite/shell/menu";
@@ -14,8 +14,10 @@ import { tt } from "@/suite/i18n";
 import { forgetRoom, newRoomId, rememberRoom, roomDoc, takeRoomParam } from "@/suite/collab/session";
 import { useCollabSession, useCollabStatus } from "@/suite/collab/useCollab";
 import { CollabBadge, CollabDialog } from "@/suite/collab/CollabDialog";
-import { FONTS, LAYOUTS, SH, SW, THEMES, cloneEl, cloneSlide, color, elId, newSlide, plain, slideTitle, type ChartEl, type Deck, type El, type LayoutId, type Slide, type TableEl, type TextStyle, type ThemeId } from "./lib/model";
+import { FONTS, LAYOUTS, SH, SW, THEMES, themeOf, cloneEls, cloneSlide, color, elId, newSlide, plain, slideTitle, type ChartEl, type Deck, type El, type LayoutId, type Slide, type TableEl, type TextStyle, type ThemeId } from "./lib/model";
 import { SHAPES, union } from "./lib/geom";
+import { FindPanel } from "./components/FindPanel";
+import { expandGroups } from "./lib/model";
 import { fromAtelier, newDeck, saveDeck, store, toAtelier } from "./lib/store";
 import { TEMPLATES } from "./lib/templates";
 import { renderSlide } from "./lib/raster";
@@ -64,6 +66,43 @@ function Popover({ icon, label, children, wide }: { icon: React.ReactNode; label
   );
 }
 
+/** Enlace: sobre el texto seleccionado (al editar) o sobre el elemento entero. */
+function LinkPopover({ deck, disabled, current, onOpen, onApply }: { deck: Deck; disabled: boolean; current?: string; onOpen: () => void; onApply: (url: string | undefined) => void }) {
+  const [url, setUrl] = useState("");
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    window.addEventListener("pointerdown", close);
+    return () => window.removeEventListener("pointerdown", close);
+  }, [open]);
+  const apply = (v: string | undefined) => { onApply(v); setOpen(false); };
+  const web = (v: string) => (/^(https?:|mailto:|#)/i.test(v) ? v : /@/.test(v) && !/\//.test(v) ? `mailto:${v}` : `https://${v}`);
+  return (
+    <div className="cl-popwrap" ref={ref}>
+      <ToolButton title={tt("Enlace")} disabled={disabled} active={!!current} onMouseDown={(e) => { e.preventDefault(); onOpen(); }} onClick={() => { setUrl(current && !current.startsWith("#") ? current : ""); setOpen((o) => !o); }}><LinkIcon /></ToolButton>
+      {open && (
+        <div className="cl-pop cl-link-pop" role="dialog" aria-label={tt("Enlace")}>
+          <label className="cl-field"><span>{tt("Dirección web o correo")}</span>
+            <input className="st-input" autoFocus value={url} placeholder="https://" onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && url.trim()) apply(web(url.trim())); }} />
+          </label>
+          <label className="cl-field"><span>{tt("O ir a una diapositiva")}</span>
+            <select className="st-select" value="" onChange={(e) => e.target.value && apply(`#slide:${e.target.value}`)}>
+              <option value="">—</option>
+              {deck.slides.map((s, i) => <option key={s.id} value={s.id}>{`${i + 1}. ${slideTitle(s) || tt("Diapositiva {0}", i + 1)}`}</option>)}
+            </select>
+          </label>
+          <div className="cl-row">
+            <button type="button" className="st-action is-primary" disabled={!url.trim()} onClick={() => apply(web(url.trim()))}>{tt("Aplicar")}</button>
+            <button type="button" className="st-action" onClick={() => apply(undefined)}>{tt("Quitar enlace")}</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function ClaraApp() {
   if (new URLSearchParams(location.search).has("audience")) return <Audience />;
   return <ClaraEditor />;
@@ -81,6 +120,12 @@ function ClaraEditor() {
   const [zoom, setZoom] = useState(100);
   const [notesOpen, setNotesOpen] = useState(true);
   const [inspOpen, setInspOpen] = useState(() => typeof window === "undefined" || window.innerWidth > 820);
+  const [findOpen, setFindOpen] = useState(false);
+  const [sorter, setSorter] = useState(false);
+  const [grid, setGrid] = useState(() => localStorage.getItem("clara-grid") === "1");
+  const [snapGrid, setSnapGrid] = useState(() => localStorage.getItem("clara-snap") === "1");
+  useEffect(() => { localStorage.setItem("clara-grid", grid ? "1" : "0"); localStorage.setItem("clara-snap", snapGrid ? "1" : "0"); }, [grid, snapGrid]);
+  const [painter, setPainter] = useState<El | null>(null);
   const [save, setSave] = useState<SaveState>("saved");
   const [ctx, setCtx] = useState<Ctx | null>(null);
   const [show, setShow] = useState<null | { start: number; presenter: boolean }>(null);
@@ -102,7 +147,7 @@ function ClaraEditor() {
   const saveTimer = useRef(0);
   const notesFirst = useRef(true);
 
-  const theme = THEMES[deck?.theme ?? "gremio"] ?? THEMES.gremio;
+  const theme = deck ? themeOf(deck) : THEMES.gremio;
   const ci = deck ? Math.min(cur, deck.slides.length - 1) : 0;
   const slide = deck?.slides[ci] ?? null;
   const selected = useMemo(() => slide?.els.filter((e) => sel.includes(e.id)) ?? [], [slide, sel]);
@@ -225,7 +270,7 @@ function ClaraEditor() {
     try {
       let d: Deck;
       const base = file.name.replace(/\.[^.]+$/, "");
-      if (/\.pptx$/i.test(file.name)) { const p = await importPptx(await file.arrayBuffer(), base); d = newDeck(p.title, p.slides, p.theme); }
+      if (/\.pptx$/i.test(file.name)) { const p = await importPptx(await file.arrayBuffer(), base); d = { ...newDeck(p.title, p.slides, p.theme, p.custom), ...(p.loop ? { loop: true } : {}) }; }
       else if (isAtelierName(file.name)) {
         const f = await readAtelierFile(file);
         if (f.kind !== "diapositivas") throw new Error(tt("Este archivo es de otra app de Gremio."));
@@ -246,7 +291,7 @@ function ClaraEditor() {
     try {
       if (type === "pptx") { const id = toast.loading(tt("Preparando el PowerPoint…")); download(await exportPptx(deck), `${name}.pptx`); toast.dismiss(id); }
       else if (type === "gremio") downloadAtelier(toAtelier(deck));
-      else { const cv = await renderSlide(slide, theme, 1920); cv.toBlob((b) => b && download(b, `${name}-${ci + 1}.png`), "image/png"); }
+      else { const cv = await renderSlide(slide, theme, 1920, deck.footer ? { f: deck.footer, n: ci + 1 } : undefined); cv.toBlob((b) => b && download(b, `${name}-${ci + 1}.png`), "image/png"); }
     } catch (e) { toast.error(`${tt("No se pudo exportar:")} ${(e as Error).message}`); }
   };
 
@@ -312,7 +357,7 @@ function ClaraEditor() {
   const remove = () => { if (!sel.length) return; editEls((els) => els.filter((e) => !sel.includes(e.id))); setSel([]); setEditing(null); };
   const duplicate = () => {
     if (!selected.length) return;
-    const copies = selected.map((e) => ({ ...cloneEl(e), x: e.x + 30, y: e.y + 30 }));
+    const copies = cloneEls(selected).map((e) => ({ ...e, x: e.x + 30, y: e.y + 30 }));
     editEls((els) => [...els, ...copies]);
     setSel(copies.map((c) => c.id));
   };
@@ -323,9 +368,9 @@ function ClaraEditor() {
     if (cut) remove();
   };
   const pasteEls = (els: El[]) => {
-    const copies = els.map((e) => {
+    const copies = cloneEls(els).map((e) => {
       const off = slide?.els.some((o) => o.x === e.x && o.y === e.y) ? 30 : 0;
-      return { ...cloneEl(e), x: e.x + off, y: e.y + off };
+      return { ...e, x: e.x + off, y: e.y + off };
     });
     editEls((list) => [...list, ...copies]);
     setSel(copies.map((c) => c.id)); setTab("format");
@@ -366,6 +411,42 @@ function ClaraEditor() {
     });
   };
 
+  const group = () => {
+    if (sel.length < 2) return;
+    const g = `g${elId()}`;
+    // Los miembros quedan juntos en el orden de capas, a la altura del más alto
+    editEls((els) => {
+      const ids = new Set(sel);
+      const top = Math.max(...els.map((e, i) => (ids.has(e.id) ? i : -1)));
+      const members = els.filter((e) => ids.has(e.id)).map((e) => ({ ...e, group: g }));
+      const rest = els.filter((e) => !ids.has(e.id));
+      const at = els.slice(0, top + 1).filter((e) => !ids.has(e.id)).length;
+      return [...rest.slice(0, at), ...members, ...rest.slice(at)];
+    });
+  };
+  const ungroup = () => editSel((e) => (e.group ? { ...e, group: undefined } : e));
+
+  /** Pincel de formato: copia el aspecto de un elemento a otro. */
+  const paintOnto = (target: El, src: El): El => {
+    const look: Partial<El> = { opacity: src.opacity, shadow: src.shadow };
+    if ("style" in src && src.style && (target.kind === "text" || target.kind === "shape")) Object.assign(look, { style: { ...src.style } });
+    if (src.kind === "shape" && target.kind === "shape") Object.assign(look, { fill: src.fill, stroke: src.stroke, strokeW: src.strokeW });
+    if (src.kind === "text" && target.kind === "text") Object.assign(look, { fill: src.fill, pad: src.pad });
+    if (src.kind === "line" && target.kind === "line") Object.assign(look, { stroke: src.stroke, strokeW: src.strokeW, dash: src.dash, arrow: src.arrow });
+    if (src.kind === "image" && target.kind === "image") Object.assign(look, { radius: src.radius, gray: src.gray, bright: src.bright, contrast: src.contrast });
+    if (src.kind === "table" && target.kind === "table") Object.assign(look, { accent: src.accent, size: src.size, header: src.header });
+    return { ...target, ...look } as El;
+  };
+  const pickCanvas = (ids: string[]) => {
+    if (painter && ids.length) {
+      const targets = new Set(ids);
+      editEls((els) => els.map((e) => (targets.has(e.id) && e.id !== painter.id ? paintOnto(e, painter) : e)));
+      setPainter(null);
+    }
+    setSel(ids); setArea("canvas");
+    if (ids.length) setTab((t) => (t === "slide" ? "format" : t)); else setTab((t) => (t === "format" ? "slide" : t));
+  };
+
   /* ───────────── Formato de texto ───────────── */
 
   const textEls = selected.filter((e) => e.kind === "text" || (e.kind === "shape" && e.html));
@@ -399,6 +480,23 @@ function ClaraEditor() {
     setStyle((st) => ({ ...st, color: c }));
   };
 
+  const savedRange = useRef<Range | null>(null);
+  const saveRange = () => {
+    const s = window.getSelection();
+    savedRange.current = editing && s && s.rangeCount && editorRef.current?.contains(s.anchorNode) ? s.getRangeAt(0).cloneRange() : null;
+  };
+  const applyLink = (url: string | undefined) => {
+    const r = savedRange.current;
+    if (editing && r && !r.collapsed && editorRef.current) {
+      editorRef.current.focus();
+      const s = window.getSelection(); s?.removeAllRanges(); s?.addRange(r);
+      if (url) document.execCommand("createLink", false, url); else document.execCommand("unlink");
+      editorRef.current.dispatchEvent(new Event("input", { bubbles: true }));
+      return;
+    }
+    if (selected.length) editSel((e) => ({ ...e, link: url }));
+  };
+
   /* ───────────── Teclado y portapapeles ───────────── */
 
   const present = (fromCurrent: boolean, presenter = false) => { setEditing(null); setShow({ start: fromCurrent ? ci : 0, presenter }); };
@@ -411,6 +509,8 @@ function ClaraEditor() {
       const m = e.ctrlKey || e.metaKey;
       if (e.key === "F5") { e.preventDefault(); present(e.shiftKey); return; }
       if (m && e.key === "Enter") { e.preventDefault(); present(false); return; }
+      if (m && (e.key === "f" || e.key === "h") && !e.altKey) { e.preventDefault(); setFindOpen(true); return; }
+      if (e.key === "Escape" && painter) { setPainter(null); return; }
       if (editing) {
         if (e.key === "Escape") { e.preventDefault(); setEditing(null); }
         return;
@@ -433,6 +533,7 @@ function ClaraEditor() {
       if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); remove(); return; }
       if (e.key === "Escape") { setSel([]); return; }
       if (m && k === "d") { e.preventDefault(); duplicate(); return; }
+      if (m && k === "g") { e.preventDefault(); if (e.shiftKey) ungroup(); else group(); return; }
       if (m && k === "b") { e.preventDefault(); inline("bold", "bold"); return; }
       if (m && k === "i") { e.preventDefault(); inline("italic", "italic"); return; }
       if (m && k === "u") { e.preventDefault(); inline("underline", "bold"); return; }
@@ -521,6 +622,9 @@ function ClaraEditor() {
       { label: tt("Eliminar"), sc: "Supr", run: remove, disabled: !sel.length },
       "-",
       { label: tt("Seleccionar todo"), sc: `${mod}A`, run: () => setSel(slide?.els.map((x) => x.id) ?? []) },
+      "-",
+      { label: tt("Buscar y reemplazar…"), sc: `${mod}F`, run: () => setFindOpen(true) },
+      { label: tt("Copiar formato"), run: () => selected.length === 1 && setPainter(selected[0]), disabled: selected.length !== 1 },
     ] },
     { title: tt("Insertar"), items: [
       { sub: tt("Nueva diapositiva"), items: LAYOUTS.map((l) => ({ label: l.name, run: () => addSlide(l.id) })) },
@@ -543,7 +647,7 @@ function ClaraEditor() {
       { label: tt("Subir"), run: () => moveSlide(ci, ci - 1), disabled: ci === 0 },
       { label: tt("Bajar"), run: () => moveSlide(ci, ci + 1), disabled: !deck || ci >= deck.slides.length - 1 },
       "-",
-      { sub: tt("Tema"), items: (Object.keys(THEMES) as ThemeId[]).map((id) => ({ label: THEMES[id].name, checked: deck?.theme === id, run: () => deck && commit({ ...deck, theme: id }) })) },
+      { sub: tt("Tema"), items: [...(deck?.custom ? ["custom" as const] : []), ...(Object.keys(THEMES) as ThemeId[])].map((id) => ({ label: id === "custom" ? deck!.custom!.name : THEMES[id].name, checked: deck?.theme === id, run: () => deck && commit({ ...deck, theme: id }) })) },
       { label: tt("Diseño, fondo y transición…"), run: () => setTab("slide") },
     ] },
     { title: tt("Organizar"), items: [
@@ -558,10 +662,18 @@ function ClaraEditor() {
       ] },
       { label: tt("Distribuir en horizontal"), run: () => align("dh"), disabled: sel.length < 3 },
       { label: tt("Distribuir en vertical"), run: () => align("dv"), disabled: sel.length < 3 },
+      "-",
+      { label: tt("Agrupar"), sc: `${mod}G`, run: group, disabled: sel.length < 2 },
+      { label: tt("Desagrupar"), sc: `Mayús+${mod}G`, run: ungroup, disabled: !selected.some((e) => e.group) },
     ] },
     { title: tt("Ver"), items: [
       { label: tt("Notas del orador"), checked: notesOpen, run: () => setNotesOpen((o) => !o) },
       { label: tt("Inspector"), checked: inspOpen, run: () => setInspOpen((o) => !o) },
+      { label: tt("Clasificador de diapositivas"), checked: sorter, run: () => setSorter((o) => !o) },
+      "-",
+      { label: tt("Cuadrícula"), checked: grid, run: () => setGrid((o) => !o) },
+      { label: tt("Ajustar a la cuadrícula"), checked: snapGrid, run: () => setSnapGrid((o) => !o) },
+      "-",
       { label: tt("Ajustar a la ventana"), run: () => setZoom(100) },
     ] },
     { title: tt("Presentar"), items: [
@@ -573,8 +685,8 @@ function ClaraEditor() {
 
   const elContext = (e: React.MouseEvent, id: string | null) => {
     setArea("canvas");
-    const ids = id ? (sel.includes(id) ? sel : [id]) : [];
-    if (id && !sel.includes(id)) setSel([id]);
+    const ids = id ? (sel.includes(id) ? sel : expandGroups([id], slide?.els ?? [])) : [];
+    if (id && !sel.includes(id)) setSel(ids);
     const has = ids.length > 0;
     setCtx({ x: e.clientX, y: e.clientY, items: has ? [
       { label: tt("Cortar"), sc: `${mod}X`, run: () => copy(true) },
@@ -585,6 +697,8 @@ function ClaraEditor() {
       { label: tt("Traer al frente"), run: () => arrange("front") },
       { label: tt("Enviar al fondo"), run: () => arrange("back") },
       { label: tt("Animación…"), run: () => setTab("anim") },
+      ...(ids.length > 1 ? [{ label: tt("Agrupar"), sc: `${mod}G`, run: group }] : []),
+      ...(slide?.els.some((x) => ids.includes(x.id) && x.group) ? [{ label: tt("Desagrupar"), sc: `Mayús+${mod}G`, run: ungroup }] : []),
       "-",
       { label: tt("Eliminar"), sc: "Supr", run: remove, danger: true },
     ] : [
@@ -689,6 +803,10 @@ function ClaraEditor() {
           <ToolButton title={tt("Gráfico")} onClick={addChart}><BarChart3 /></ToolButton>
         </ToolGroup>
         <ToolGroup>
+          <ToolButton title={tt("Copiar formato")} active={!!painter} disabled={!painter && selected.length !== 1} onClick={() => setPainter(painter ? null : selected[0])}><Paintbrush /></ToolButton>
+          <LinkPopover deck={deck} disabled={!editing && !selected.length} current={!editing && selected.length === 1 ? selected[0].link : undefined} onOpen={saveRange} onApply={applyLink} />
+        </ToolGroup>
+        <ToolGroup>
           <select className="st-select cl-font" aria-label={tt("Tipo de letra")} disabled={!hasText} value={curSt.font ?? "@body"} onChange={(e) => setStyle((s) => ({ ...s, font: e.target.value }))}>
             <option value="@head">{tt("Títulos ({0})", theme.head)}</option>
             <option value="@body">{tt("Cuerpo ({0})", theme.body)}</option>
@@ -712,6 +830,11 @@ function ClaraEditor() {
         </ToolGroup>
       </Toolbar>
 
+      {sorter ? (
+        <div className="cl-body cl-sorter" onPointerDown={() => setArea("thumbs")}>
+          <Thumbs deck={deck} theme={theme} current={ci} scale={0.13} grid onPick={(i) => { setArea("thumbs"); go(i); }} onOpen={(i) => { go(i); setSorter(false); }} onMove={moveSlide} onContext={thumbContext} onAdd={() => addSlide()} />
+        </div>
+      ) : (
       <div className="cl-body">
         <div className="cl-side" onPointerDown={() => setArea("thumbs")}>
           <Thumbs deck={deck} theme={theme} current={ci} onPick={(i) => { setArea("thumbs"); go(i); }} onMove={moveSlide} onContext={thumbContext} onAdd={() => addSlide()} />
@@ -732,7 +855,7 @@ function ClaraEditor() {
             <div className="cl-canvas-wrap" style={{ minWidth: SW * scale + 48, minHeight: SH * scale + 48 }} onPointerDown={(e) => { if (e.target === e.currentTarget) { setSel([]); setEditing(null); setArea("canvas"); } }}>
               <Canvas
                 slide={slide} theme={theme} scale={scale} sel={sel} editing={editing} others={others} editorRef={editorRef}
-                onSelect={(ids) => { setSel(ids); setArea("canvas"); if (ids.length) setTab((t) => (t === "slide" ? "format" : t)); else setTab((t) => (t === "format" ? "slide" : t)); }}
+                onSelect={pickCanvas} grid={grid} snapGrid={snapGrid} painting={!!painter} footer={deck.footer ? { f: deck.footer, n: ci + 1 } : undefined}
                 onEdit={(f, h) => editEls(f, h)}
                 onStartEdit={(id) => { setSel([id]); setEditing(id); setTab("format"); }}
                 onEndEdit={() => setEditing(null)}
@@ -751,12 +874,14 @@ function ClaraEditor() {
         {inspOpen && <Inspector
           tab={tab} setTab={setTab} deck={deck} slide={slide} theme={theme} sel={selected}
           setTheme={(id) => commit({ ...deck, theme: id })}
+          editDeck={(f) => commit(f(deck))} group={group} ungroup={ungroup}
           editSlide={(f) => editSlide(f)}
           editEls={(f) => editSel(f)}
           editAll={(f) => commit({ ...deck, slides: deck.slides.map(f) })}
           arrange={arrange} align={align} remove={remove} duplicate={duplicate} replaceImage={() => replaceRef.current?.click()}
         />}
       </div>
+      )}
 
       <StatusBar right={<>
         <button type="button" className={`cl-status-btn${notesOpen ? " is-on" : ""}`} onClick={() => setNotesOpen((o) => !o)} title={tt("Notas del orador")}><PanelBottom size={14} /> {tt("Notas")}</button>
@@ -768,6 +893,7 @@ function ClaraEditor() {
         <span>{words === 1 ? tt("1 palabra") : tt("{0} palabras", words)}</span>
         {one && <span>{`${Math.round(one.x)}, ${Math.round(one.y)} · ${Math.round(one.w)} × ${Math.round(one.h)}`}</span>}
         {selected.length > 1 && <span>{tt("{0} elementos", selected.length)}</span>}
+        {painter && <span className="cl-status-paint">{tt("Haz clic en un elemento para pegar el formato (Esc para cancelar)")}</span>}
         {slideTitle(slide) && <span className="cl-status-title">{slideTitle(slide)}</span>}
       </StatusBar>
 
@@ -780,13 +906,15 @@ function ClaraEditor() {
           )))}
         </div>
       )}
+      {findOpen && <FindPanel deck={deck} onClose={() => setFindOpen(false)} onChange={(d) => commit(d)}
+        onGo={(h) => { setSorter(false); setCur(h.si); setEditing(null); setSel(h.el ? [h.el] : []); if (h.notes) setNotesOpen(true); if (h.el) setTab("format"); }} />}
       {collabOpen && <CollabDialog kind="diapositivas" shared={deck.collab} session={openRoom} onShare={shareDeck} onStop={stopSharing} onClose={() => setCollabOpen(false)} />}
       {printing && createPortal(
         <div className={`cl-print is-${printing}`}>
           <style>{printing === "slides" ? "@page { size: 13.333in 7.5in; margin: 0; }" : "@page { size: A4 portrait; margin: 14mm; }"}</style>
           {deck.slides.filter((s) => !s.hidden).map((s, i) => (
             <div key={s.id} className="cl-print-page">
-              <SlideStage slide={s} theme={theme} scale={printing === "slides" ? 1280 / SW : 680 / SW} />
+              <SlideStage slide={s} theme={theme} scale={printing === "slides" ? 1280 / SW : 680 / SW} footer={deck.footer ? { f: deck.footer, n: deck.slides.indexOf(s) + 1 } : undefined} />
               {printing === "notes" && <div className="cl-print-notes"><b>{tt("Diapositiva {0}", i + 1)}</b>{s.notes ? <p>{s.notes}</p> : <p className="cl-muted">{tt("Sin notas")}</p>}</div>}
             </div>
           ))}

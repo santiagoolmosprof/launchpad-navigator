@@ -1,7 +1,9 @@
 /** Dibujo de una diapositiva en un lienzo (miniaturas de los recientes y exportar a PNG). */
-import { SH, SW, color, fontName, plain, type Deck, type El, type Slide, type Theme, THEMES } from "./model";
+import { SH, SW, color, fontName, plain, type Deck, type El, type Slide, type Theme, themeOf } from "./model";
 import { shapePath } from "./geom";
 import { seriesColor } from "./chart";
+import { footerDate, footerOn, imgFilter, type FooterInfo } from "../components/SlideView";
+import { layoutBg } from "./model";
 
 const imgCache = new Map<string, Promise<HTMLImageElement | null>>();
 function loadImg(src: string): Promise<HTMLImageElement | null> {
@@ -14,37 +16,83 @@ function loadImg(src: string): Promise<HTMLImageElement | null> {
   return p;
 }
 
-function wrap(ctx: CanvasRenderingContext2D, line: string, max: number): string[] {
-  const words = line.split(/\s+/);
-  const out: string[] = [];
-  let cur = "";
-  for (const w of words) {
-    const t = cur ? `${cur} ${w}` : w;
-    if (ctx.measureText(t).width > max && cur) { out.push(cur); cur = w; } else cur = t;
-  }
-  out.push(cur);
-  return out;
+type Run = { text: string; b: boolean; i: boolean; u: boolean; s: boolean; c?: string };
+type Block = { runs: Run[]; bullet?: string; align?: string };
+
+/** Párrafos y tramos con formato a partir del HTML de un texto. */
+function blocksOf(html: string): Block[] {
+  if (typeof DOMParser === "undefined") return plain(html).split("\n").map((t) => ({ runs: [{ text: t, b: false, i: false, u: false, s: false }] }));
+  const doc = new DOMParser().parseFromString(`<body>${html}</body>`, "text/html");
+  const out: Block[] = [];
+  let cur: Block | null = null;
+  const open = (b: Block) => { cur = b; out.push(b); };
+  const walk = (n: Node, f: Omit<Run, "text">, list?: { ordered: boolean; n: number }) => {
+    if (n.nodeType === 3) { if (!cur) open({ runs: [] }); cur!.runs.push({ ...f, text: (n.textContent ?? "").replace(/\s+/g, " ") }); return; }
+    if (n.nodeType !== 1) return;
+    const el = n as HTMLElement, tag = el.tagName;
+    if (tag === "BR") { open({ runs: [], bullet: cur?.bullet ? " " : undefined }); return; }
+    const g = { ...f };
+    if (tag === "B" || tag === "STRONG" || /bold|[6-9]00/.test(el.style?.fontWeight ?? "")) g.b = true;
+    if (tag === "I" || tag === "EM" || el.style?.fontStyle === "italic") g.i = true;
+    if (tag === "U" || tag === "A" || /underline/.test(el.style?.textDecoration ?? "")) g.u = true;
+    if (tag === "S" || tag === "STRIKE" || /line-through/.test(el.style?.textDecoration ?? "")) g.s = true;
+    const c = el.style?.color || el.getAttribute("color"); if (c) g.c = c;
+    if (tag === "UL" || tag === "OL") { const l = { ordered: tag === "OL", n: 0 }; el.childNodes.forEach((k) => walk(k, g, l)); cur = null; return; }
+    if (tag === "P" || tag === "DIV" || tag === "LI") {
+      const bullet = tag === "LI" && list ? (list.ordered ? `${++list.n}.` : "•") : undefined;
+      open({ runs: [], bullet, align: el.style?.textAlign || undefined });
+      el.childNodes.forEach((k) => walk(k, g, list));
+      cur = null;
+      return;
+    }
+    el.childNodes.forEach((k) => walk(k, g, list));
+  };
+  doc.body.childNodes.forEach((k) => walk(k, { b: false, i: false, u: false, s: false }));
+  return out.length ? out : [{ runs: [] }];
 }
 
 function drawText(ctx: CanvasRenderingContext2D, el: El, html: string, t: Theme, st: { font?: string; size?: number; color?: string; align?: string; valign?: string; bold?: boolean; italic?: boolean; lineH?: number; upper?: boolean }, pad: number) {
   const size = st.size ?? 40;
   const fam = fontName(st.font, t);
-  ctx.font = `${st.italic ? "italic " : ""}${st.bold ? (st.font === "@head" ? t.headWeight : 700) : 400} ${size}px '${fam}', system-ui, sans-serif`;
-  ctx.fillStyle = color(st.color, t);
+  const base = color(st.color, t);
+  const font = (r: Run) => `${r.i || st.italic ? "italic " : ""}${r.b || st.bold ? (st.font === "@head" && !r.b ? t.headWeight : 700) : 400} ${size}px '${fam}', system-ui, sans-serif`;
   ctx.textBaseline = "alphabetic";
-  const isList = /<li/i.test(html);
-  const paras = plain(html.replace(/<li[^>]*>/gi, "<li>• ")).split("\n");
   const w = el.w - pad * 2;
-  const lines = paras.flatMap((p) => wrap(ctx, st.upper ? p.toUpperCase() : p, isList ? w - size * 0.4 : w));
+  type Piece = Run & { w: number };
+  const lines: { pieces: Piece[]; width: number; bullet?: string; indent: number; align: string }[] = [];
+  for (const b of blocksOf(html)) {
+    const indent = b.bullet ? size * 1.1 : 0;
+    let line: Piece[] = [], lw = 0, first = true;
+    const push = () => { lines.push({ pieces: line, width: lw, bullet: first ? b.bullet : undefined, indent, align: b.align ?? st.align ?? "left" }); line = []; lw = 0; first = false; };
+    for (const r of b.runs) {
+      ctx.font = font(r);
+      const txt = st.upper ? r.text.toUpperCase() : r.text;
+      for (const tok of txt.split(/(\s+)/)) {
+        if (!tok) continue;
+        const tw = ctx.measureText(tok).width;
+        if (lw + tw > w - indent && line.length && tok.trim()) push();
+        if (!line.length && !tok.trim()) continue;
+        line.push({ ...r, text: tok, w: tw }); lw += tw;
+      }
+    }
+    push();
+  }
   const lh = size * (st.lineH ?? 1.3);
   const total = lines.length * lh;
   let y = st.valign === "middle" ? (el.h - total) / 2 : st.valign === "bottom" ? el.h - pad - total : pad;
   for (const l of lines) {
     y += lh;
     if (y - lh > el.h + lh) break;
-    const tw = ctx.measureText(l).width;
-    const x = st.align === "center" ? (el.w - tw) / 2 : st.align === "right" ? el.w - pad - tw : pad;
-    ctx.fillText(l, x, y - (lh - size) / 2 - size * 0.18);
+    const by = y - (lh - size) / 2 - size * 0.18;
+    let x = l.align === "center" ? (el.w - l.width - l.indent) / 2 + l.indent : l.align === "right" ? el.w - pad - l.width : pad + l.indent;
+    if (l.bullet && l.bullet.trim()) { ctx.font = font({ text: "", b: false, i: false, u: false, s: false }); ctx.fillStyle = base; ctx.fillText(l.bullet, x - l.indent, by); }
+    for (const p of l.pieces) {
+      ctx.font = font(p);
+      ctx.fillStyle = p.c ?? base;
+      ctx.fillText(p.text, x, by);
+      if (p.u || p.s) { ctx.fillRect(x, p.u ? by + size * 0.1 : by - size * 0.3, p.w, Math.max(1.5, size / 16)); }
+      x += p.w;
+    }
   }
 }
 
@@ -54,6 +102,7 @@ async function drawEl(ctx: CanvasRenderingContext2D, el: El, t: Theme) {
   if (el.rot) ctx.rotate((el.rot * Math.PI) / 180);
   ctx.translate(-el.w / 2, -el.h / 2);
   ctx.globalAlpha = el.opacity ?? 1;
+  if (el.shadow) { ctx.shadowColor = "rgba(0,0,0,0.28)"; ctx.shadowBlur = 22; ctx.shadowOffsetY = 14; }
   switch (el.kind) {
     case "shape": {
       const p = new Path2D(shapePath(el.shape, el.w, el.h, el.flip));
@@ -69,10 +118,19 @@ async function drawEl(ctx: CanvasRenderingContext2D, el: El, t: Theme) {
     case "image": {
       const img = await loadImg(el.src);
       if (!img) break;
-      const s = (el.fit === "contain" ? Math.min : Math.max)(el.w / img.width, el.h / img.height);
-      const dw = img.width * s, dh = img.height * s;
-      ctx.save(); ctx.beginPath(); ctx.rect(0, 0, el.w, el.h); ctx.clip();
-      ctx.drawImage(img, (el.w - dw) / 2, (el.h - dh) / 2, dw, dh);
+      const f = imgFilter(el);
+      if (f) ctx.filter = f;
+      ctx.save(); ctx.beginPath();
+      if (el.radius) ctx.roundRect(0, 0, el.w, el.h, el.radius); else ctx.rect(0, 0, el.w, el.h);
+      ctx.clip();
+      if (el.crop) {
+        const c = el.crop;
+        ctx.drawImage(img, img.width * c.l, img.height * c.t, img.width * (1 - c.l - c.r), img.height * (1 - c.t - c.b), 0, 0, el.w, el.h);
+      } else {
+        const s = (el.fit === "contain" ? Math.min : Math.max)(el.w / img.width, el.h / img.height);
+        const dw = img.width * s, dh = img.height * s;
+        ctx.drawImage(img, (el.w - dw) / 2, (el.h - dh) / 2, dw, dh);
+      }
       ctx.restore();
       break;
     }
@@ -124,7 +182,7 @@ async function drawEl(ctx: CanvasRenderingContext2D, el: El, t: Theme) {
 }
 
 /** Dibuja una diapositiva a `width` píxeles de ancho. */
-export async function renderSlide(slide: Slide, theme: Theme, width: number): Promise<HTMLCanvasElement> {
+export async function renderSlide(slide: Slide, theme: Theme, width: number, footer?: FooterInfo): Promise<HTMLCanvasElement> {
   const cv = document.createElement("canvas");
   const k = width / SW;
   cv.width = Math.round(width); cv.height = Math.round(SH * k);
@@ -133,16 +191,26 @@ export async function renderSlide(slide: Slide, theme: Theme, width: number): Pr
   ctx.fillStyle = color(slide.bg ?? "@bg", theme, theme.bg);
   ctx.fillRect(0, 0, SW, SH);
   for (const el of slide.els) await drawEl(ctx, el, theme);
+  if (footer && footerOn(footer, slide)) {
+    const dark = (slide.bg ?? layoutBg(slide.layout)) === "@alt";
+    ctx.font = `400 22px '${theme.body}', system-ui, sans-serif`;
+    ctx.fillStyle = dark ? theme.altInk : theme.muted;
+    ctx.globalAlpha = dark ? 0.75 : 1;
+    const y = SH - 34 - 5;
+    if (footer.f.date) { ctx.textAlign = "left"; ctx.fillText(footerDate(), 80, y); }
+    if (footer.f.text) { ctx.textAlign = "center"; ctx.fillText(footer.f.text, SW / 2, y); }
+    if (footer.f.number) { ctx.textAlign = "right"; ctx.fillText(String(footer.n), SW - 80, y); }
+  }
   return cv;
 }
 
 export async function deckThumb(deck: Deck): Promise<string | undefined> {
   if (typeof document === "undefined" || !deck.slides[0]) return undefined;
   try {
-    const th = THEMES[deck.theme] ?? THEMES.gremio;
+    const th = themeOf(deck);
     // Las fuentes web deben estar cargadas antes de pintar en el lienzo.
     await Promise.all([`${th.headWeight} 40px '${th.head}'`, `700 40px '${th.body}'`, `400 40px '${th.body}'`].map((f) => document.fonts?.load(f).catch(() => undefined)));
-    const cv = await renderSlide(deck.slides[0], th, 480);
+    const cv = await renderSlide(deck.slides[0], th, 480, deck.footer ? { f: deck.footer, n: 1 } : undefined);
     return cv.toDataURL("image/jpeg", 0.84);
   } catch { return undefined; }
 }

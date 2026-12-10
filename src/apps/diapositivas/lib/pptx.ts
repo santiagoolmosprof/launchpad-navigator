@@ -4,7 +4,8 @@
  */
 import JSZip from "jszip";
 import { tt } from "@/suite/i18n";
-import { SH, SW, THEMES, color, elId, fontName, slideId, type Deck, type El, type ShapeKind, type Slide, type TextStyle, type Theme } from "./model";
+import { SH, SW, THEMES, themeOf, color, elId, fontName, slideId, type AnimKind, type ChartEl, type Deck, type El, type Footer, type ThemeId, type ShapeKind, type Slide, type TextStyle, type Theme, type TransKind } from "./model";
+import { footerDate, footerOn } from "../components/SlideView";
 import { clean } from "./sanitize";
 
 const IN = 144; // unidades de diseño por pulgada (1920 / 13,333)
@@ -17,9 +18,10 @@ const hex = (c: string) => {
 };
 
 type Run = { text: string; options: Record<string, unknown> };
+type LinkFn = (href: string | null | undefined) => { url?: string; slide?: number } | undefined;
 
 /** Convierte el HTML de un texto en párrafos y fragmentos de pptxgenjs. */
-function runs(html: string, st: TextStyle, t: Theme, base: Record<string, unknown>): Run[] {
+function runs(html: string, st: TextStyle, t: Theme, base: Record<string, unknown>, link?: LinkFn): Run[] {
   const doc = new DOMParser().parseFromString(`<body>${clean(html)}</body>`, "text/html");
   const out: Run[] = [];
   const block = (el: Element, bullet: false | "ul" | "ol") => {
@@ -35,6 +37,7 @@ function runs(html: string, st: TextStyle, t: Theme, base: Record<string, unknow
       if (e.tagName === "U" || e.style.textDecoration === "underline") f.underline = { style: "sng" };
       if (/^(S|STRIKE)$/.test(e.tagName) || e.style.textDecoration === "line-through") f.strike = "sngStrike";
       if (e.style.color) f.color = hex(e.style.color);
+      if (e.tagName === "A" && link) { const h = link(e.getAttribute("href")); if (h) f.hyperlink = h; }
       e.childNodes.forEach((c) => walk(c, f));
     };
     el.childNodes.forEach((c) => walk(c, {}));
@@ -99,30 +102,35 @@ export async function exportPptx(deck: Deck): Promise<Blob> {
   pptx.layout = "LAYOUT_WIDE";
   pptx.title = deck.title;
   pptx.company = "Gremio";
-  const t = THEMES[deck.theme] ?? THEMES.gremio;
-  const TR: Record<string, string> = {};
-  void TR;
-  for (const s of deck.slides) {
+  const t = themeOf(deck);
+  const link: LinkFn = (h) => {
+    if (!h) return undefined;
+    if (h.startsWith("#slide:")) { const i = deck.slides.findIndex((s) => s.id === h.slice(7)); return i >= 0 ? { slide: i + 1 } : undefined; }
+    return /^(https?:|mailto:)/i.test(h) ? { url: h } : undefined;
+  };
+  const shadow = { type: "outer" as const, blur: 10, offset: 7, angle: 90, color: "000000", opacity: 0.28 };
+  deck.slides.forEach((s, si) => {
     const sl = pptx.addSlide();
     sl.background = { color: hex(color(s.bg ?? "@bg", t, t.bg)) };
     if (s.hidden) sl.hidden = true;
     if (s.notes) sl.addNotes(s.notes);
     for (const el of s.els) {
-      const pos = { x: el.x / IN, y: el.y / IN, w: Math.max(1, el.w) / IN, h: Math.max(1, el.h) / IN, rotate: el.rot ?? 0 };
+      const pos = { x: el.x / IN, y: el.y / IN, w: Math.max(1, el.w) / IN, h: Math.max(1, el.h) / IN, rotate: el.rot ?? 0, objectName: el.id,
+        ...(el.shadow ? { shadow } : {}), ...(link(el.link) ? { hyperlink: link(el.link) } : {}) };
       const transparency = el.opacity !== undefined ? Math.round((1 - el.opacity) * 100) : 0;
       if (el.kind === "text") {
         const base = textOpts(el.style, t);
-        const r = runs(el.html, el.style, t, {});
+        const r = runs(el.html, el.style, t, {}, link);
         sl.addText(r.length ? r as never : "", { ...pos, ...base, margin: (el.pad ?? 0) / IN * 72, fit: "none", ...(el.fill ? { fill: { color: hex(color(el.fill, t)) } } : {}), ...(el.style.upper ? {} : {}) });
       } else if (el.kind === "shape") {
         const fill = el.fill === "@none" ? { type: "none" as const } : { color: hex(color(el.fill, t)), transparency };
         const line = el.stroke && el.strokeW ? { color: hex(color(el.stroke, t)), width: el.strokeW * PT } : { type: "none" as const };
-        const textPart = el.html ? runs(el.html, { align: "center", ...el.style }, t, {}) : "";
+        const textPart = el.html ? runs(el.html, { align: "center", ...el.style }, t, {}, link) : "";
         const opts = { ...pos, fill, line, ...textOpts({ align: "center", valign: "middle", color: "@altInk", ...el.style }, t) };
         if (el.shape === "quarter" || el.shape === "half") sl.addText(textPart as never, { ...opts, shape: "custGeom", points: arcPoints(el.shape, el.w, el.h, el.flip) } as never);
         else sl.addText(textPart as never, { ...opts, shape: PRESET[el.shape] as never, ...(el.shape === "pill" ? { rectRadius: 1 } : el.shape === "round" ? { rectRadius: 0.14 } : {}) });
       } else if (el.kind === "image") {
-        sl.addImage({ data: el.src, ...pos, sizing: { type: el.fit === "contain" ? "contain" : "cover", w: pos.w, h: pos.h }, rounding: false, transparency, altText: el.alt });
+        sl.addImage({ data: el.src, ...pos, ...(el.crop ? {} : { sizing: { type: el.fit === "contain" ? "contain" : "cover", w: pos.w, h: pos.h } }), rounding: false, transparency, altText: el.alt });
       } else if (el.kind === "line") {
         sl.addShape(pptx.ShapeType.line, { ...pos, flipV: !!el.flip, line: { color: hex(color(el.stroke, t)), width: el.strokeW * PT, dashType: el.dash ? "dash" : "solid", endArrowType: el.arrow ? "triangle" : undefined } });
       } else if (el.kind === "table") {
@@ -142,10 +150,126 @@ export async function exportPptx(deck: Deck): Promise<Blob> {
         });
       }
     }
-    if (s.trans?.kind && s.trans.kind !== "none") (sl as unknown as { transition?: unknown }).transition = s.trans.kind;
+    // Pie de diapositiva como cuadros de texto
+    const fi = deck.footer ? { f: deck.footer, n: si + 1 } : undefined;
+    if (fi && footerOn(fi, s)) {
+      const y = (SH - 34 - 30) / IN, base = { y, h: 30 / IN, fontFace: t.body, fontSize: 11, color: hex(t.muted), margin: 0, valign: "bottom" as const };
+      if (fi.f.date) sl.addText(footerDate(), { ...base, x: 80 / IN, w: 480 / IN, objectName: "clara-footer-date" });
+      if (fi.f.text) sl.addText(fi.f.text, { ...base, x: 560 / IN, w: 800 / IN, align: "center", objectName: "clara-footer-text" });
+      if (fi.f.number) sl.addText(String(fi.n), { ...base, x: (SW - 280) / IN, w: 200 / IN, align: "right", objectName: "clara-footer-number" });
+    }
+  });
+  const buf = await pptx.write({ outputType: "arraybuffer" }) as ArrayBuffer;
+  return finishPptx(buf, deck);
+}
+
+/* ───────────── Retoques del XML: transiciones, animaciones, recortes y filtros ───────────── */
+
+const TRANS_XML: Record<Exclude<TransKind, "none">, string> = {
+  fade: "<p:fade/>", push: '<p:push dir="l"/>', wipe: '<p:wipe dir="r"/>', zoom: "<p:zoom/>", cover: '<p:cover dir="l"/>',
+};
+
+function transitionXml(s: Slide): string {
+  const kind = s.trans?.kind && s.trans.kind !== "none" ? s.trans.kind : null;
+  if (!kind && !s.auto) return "";
+  const dur = s.trans?.dur ?? 0.6;
+  const spd = dur <= 0.45 ? "fast" : dur <= 0.9 ? "med" : "slow";
+  const adv = s.auto ? ` advTm="${Math.round(s.auto * 1000)}"` : "";
+  return `<p:transition spd="${spd}"${adv}>${kind ? TRANS_XML[kind] : ""}</p:transition>`;
+}
+
+type Eff = { spid: number; kind: AnimKind; dir?: string };
+
+/** Árbol de animaciones de PowerPoint: cada paso es un clic con sus entradas. */
+function timingXml(steps: Eff[][]): string {
+  let id = 2;
+  const n = () => ++id;
+  const tgt = (spid: number) => `<p:tgtEl><p:spTgt spid="${spid}"/></p:tgtEl>`;
+  const set = (spid: number) => `<p:set><p:cBhvr><p:cTn id="${n()}" dur="1" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst></p:cTn>${tgt(spid)}<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="visible"/></p:to></p:set>`;
+  const fx = (spid: number, filter: string) => `<p:animEffect transition="in" filter="${filter}"><p:cBhvr><p:cTn id="${n()}" dur="500"/>${tgt(spid)}</p:cBhvr></p:animEffect>`;
+  const anim = (spid: number, attr: string, from: string, to: string) => `<p:anim calcmode="lin" valueType="num"><p:cBhvr additive="base"><p:cTn id="${n()}" dur="500" fill="hold"/>${tgt(spid)}<p:attrNameLst><p:attrName>${attr}</p:attrName></p:attrNameLst></p:cBhvr><p:tavLst><p:tav tm="0"><p:val><p:strVal val="${from}"/></p:val></p:tav><p:tav tm="100000"><p:val><p:strVal val="${to}"/></p:val></p:tav></p:tavLst></p:anim>`;
+  const effect = (e: Eff, first: boolean) => {
+    const sub = { left: 8, right: 2, up: 4, down: 1 }[e.dir ?? "left"] ?? 8;
+    let preset = 10, subtype = 0, body = "";
+    if (e.kind === "fade") body = fx(e.spid, "fade");
+    else if (e.kind === "rise") { preset = 42; body = fx(e.spid, "fade") + anim(e.spid, "ppt_y", "#ppt_y+0.1", "#ppt_y"); }
+    else if (e.kind === "zoom") { preset = 53; subtype = 16; body = anim(e.spid, "ppt_w", "0", "#ppt_w") + anim(e.spid, "ppt_h", "0", "#ppt_h") + fx(e.spid, "fade"); }
+    else if (e.kind === "fly") {
+      preset = 2; subtype = sub;
+      const d = e.dir ?? "left";
+      body = d === "left" ? anim(e.spid, "ppt_x", "0-#ppt_w/2", "#ppt_x") : d === "right" ? anim(e.spid, "ppt_x", "1+#ppt_w/2", "#ppt_x")
+        : d === "up" ? anim(e.spid, "ppt_y", "1+#ppt_h/2", "#ppt_y") : anim(e.spid, "ppt_y", "0-#ppt_h/2", "#ppt_y");
+    } else if (e.kind === "wipe") {
+      preset = 22; subtype = sub;
+      body = fx(e.spid, `wipe(${{ left: "left", right: "right", up: "down", down: "up" }[e.dir ?? "left"] ?? "left"})`);
+    }
+    const cid = n();
+    return `<p:par><p:cTn id="${cid}" presetID="${preset}" presetClass="entr" presetSubtype="${subtype}" fill="hold" nodeType="${first ? "clickEffect" : "withEffect"}"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>${set(e.spid)}${body}</p:childTnLst></p:cTn></p:par>`;
+  };
+  const clicks = steps.map((st) => {
+    const a = n(), b = n();
+    return `<p:par><p:cTn id="${a}" fill="hold"><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst><p:childTnLst><p:par><p:cTn id="${b}" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>${st.map((e, i) => effect(e, i === 0)).join("")}</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>`;
+  }).join("");
+  return `<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst><p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst>${clicks}</p:childTnLst></p:cTn><p:prevCondLst><p:cond evt="onPrev" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:prevCondLst><p:nextCondLst><p:cond evt="onNext" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:nextCondLst></p:seq></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>`;
+}
+
+const spidOf = (xml: string, name: string) => { const m = xml.match(new RegExp(`<p:cNvPr id="(\\d+)" name="${name}"`)); return m ? Number(m[1]) : null; };
+
+async function finishPptx(buf: ArrayBuffer, deck: Deck): Promise<Blob> {
+  const zip = await JSZip.loadAsync(buf);
+  for (let i = 0; i < deck.slides.length; i++) {
+    const s = deck.slides[i];
+    const path = `ppt/slides/slide${i + 1}.xml`;
+    const f = zip.file(path);
+    if (!f) continue;
+    let xml = await f.async("text");
+    // Imágenes: recorte y filtros
+    for (const el of s.els) {
+      if (el.kind !== "image" || !(el.crop || el.gray || el.bright || el.contrast)) continue;
+      const at = xml.indexOf(`name="${el.id}"`);
+      if (at < 0) continue;
+      const end = xml.indexOf("</p:pic>", at);
+      let pic = xml.slice(at, end);
+      const fx = `${el.gray ? "<a:grayscl/>" : ""}${el.bright || el.contrast ? `<a:lum bright="${Math.round((el.bright ?? 0) * 1000)}" contrast="${Math.round((el.contrast ?? 0) * 1000)}"/>` : ""}`;
+      if (fx) pic = pic.replace(/<a:blip([^>]*?)\/>/, `<a:blip$1>${fx}</a:blip>`).replace(/<a:blip([^>]*?[^/])>(?!<a:grayscl|<a:lum)/, `<a:blip$1>${fx}`);
+      if (el.crop) {
+        const c = el.crop, v = (x: number) => Math.round(x * 100000);
+        pic = pic.replace(/<a:srcRect[^>]*\/>/, "").replace(/<\/a:blip>|(<a:blip[^>]*\/>)/, (m) => `${m}<a:srcRect l="${v(c.l)}" t="${v(c.t)}" r="${v(c.r)}" b="${v(c.b)}"/>`);
+      }
+      xml = xml.slice(0, at) + pic + xml.slice(end);
+    }
+    // Transición, avance automático y animaciones
+    const steps = new Map<number, Eff[]>();
+    for (const el of s.els) {
+      if (!el.anim) continue;
+      const spid = spidOf(xml, el.id);
+      if (spid === null) continue;
+      if (!steps.has(el.anim.order)) steps.set(el.anim.order, []);
+      steps.get(el.anim.order)!.push({ spid, kind: el.anim.kind, dir: el.anim.dir });
+    }
+    const timing = steps.size ? timingXml([...steps.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v)) : "";
+    const extra = transitionXml(s) + timing;
+    if (extra) xml = xml.includes("</p:clrMapOvr>") ? xml.replace("</p:clrMapOvr>", `</p:clrMapOvr>${extra}`) : xml.replace("</p:sld>", `${extra}</p:sld>`);
+    zip.file(path, xml);
   }
-  const out = await pptx.write({ outputType: "blob" });
-  return out as Blob;
+  // Tema: colores y fuentes de Clara en el esquema de PowerPoint
+  const th = zip.file("ppt/theme/theme1.xml");
+  if (th) {
+    const t = themeOf(deck), h = (c: string) => c.replace("#", "").toUpperCase();
+    const esc = (v: string) => v.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+    const set = (xml: string, tag: string, c: string) => xml.replace(new RegExp(`<a:${tag}>[\\s\\S]*?</a:${tag}>`), `<a:${tag}><a:srgbClr val="${h(c)}"/></a:${tag}>`);
+    let x = await th.async("text");
+    x = x.replace(/(<a:theme[^>]*\sname=")[^"]*"/, `$1${esc(t.name)}"`);
+    x = set(x, "dk1", t.ink); x = set(x, "lt1", t.bg); x = set(x, "dk2", t.alt); x = set(x, "lt2", t.altInk);
+    t.a.forEach((c, i) => { x = set(x, `accent${i + 1}`, c); });
+    x = x.replace(/(<a:majorFont><a:latin typeface=")[^"]*"/, `$1${esc(t.head)}"`).replace(/(<a:minorFont><a:latin typeface=")[^"]*"/, `$1${esc(t.body)}"`);
+    zip.file("ppt/theme/theme1.xml", x);
+  }
+  if (deck.loop) {
+    const pp = zip.file("ppt/presProps.xml");
+    if (pp) zip.file("ppt/presProps.xml", (await pp.async("text")).replace(/<p:presentationPr([^>]*?)\/>/, '<p:presentationPr$1><p:showPr loop="1" showNarration="1"><p:present/><p:sldAll/><p:penClr><a:srgbClr val="FF0000"/></p:penClr></p:showPr></p:presentationPr>'));
+  }
+  return zip.generateAsync({ type: "blob", mimeType: "application/vnd.openxmlformats-officedocument.presentationml.presentation" });
 }
 
 /* ───────────── Importar ───────────── */
@@ -156,14 +280,61 @@ const q = (el: Element | Document, sel: string) => el.getElementsByTagName(sel)[
 const qa = (el: Element | Document, sel: string) => Array.from(el.getElementsByTagName(sel));
 const kids = (el: Element, tag: string) => Array.from(el.children).filter((c) => c.tagName === tag);
 
+const SCHEME: Record<string, string> = { accent1: "@a1", accent2: "@a2", accent3: "@a3", accent4: "@a4", tx1: "@ink", dk1: "@ink", bg1: "@bg", lt1: "@bg", tx2: "@alt", dk2: "@alt", bg2: "@bg", lt2: "@bg" };
+/** Color de un relleno o trazo: hexadecimal o, si usa el esquema del tema, el color del tema de Clara. */
 function srgb(el: Element | undefined): string | undefined {
-  const c = el && (q(el, "a:srgbClr") ?? q(el, "a:sysClr"));
+  if (!el) return undefined;
+  const sch = q(el, "a:schemeClr");
+  const c = q(el, "a:srgbClr") ?? q(el, "a:sysClr");
+  if (sch && (!c || el.firstElementChild === sch || el.tagName === "a:schemeClr")) return SCHEME[attr(sch, "val") ?? ""];
   const v = c && (attr(c, "val")?.length === 6 ? attr(c, "val") : attr(c, "lastClr"));
-  return v ? `#${v}` : undefined;
+  return v ? `#${v}` : sch ? SCHEME[attr(sch, "val") ?? ""] : undefined;
 }
+
+/** Tema del archivo (colores y fuentes) como tema propio de Clara. */
+async function themeFrom(zip: JSZip): Promise<Theme | undefined> {
+  const f = zip.file(/^ppt\/theme\/theme\d+\.xml$/).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))[0];
+  if (!f) return undefined;
+  const x = new DOMParser().parseFromString(await f.async("text"), "application/xml");
+  const scheme = q(x, "a:clrScheme");
+  if (!scheme) return undefined;
+  const col = (n: string, d: string) => { const e = q(scheme, `a:${n}`); const c = e && (q(e, "a:srgbClr") ?? q(e, "a:sysClr")); const v = c && (attr(c, "val")?.length === 6 ? attr(c, "val") : attr(c, "lastClr")); return v ? `#${v}` : d; };
+  const font = (n: string, d: string) => attr(q(q(x, n) ?? x.createElement("x"), "a:latin"), "typeface") || d;
+  const ink = col("dk1", "#111111"), bg = col("lt1", "#FFFFFF");
+  const mix = (a: string, b: string) => `#${[1, 3, 5].map((i) => Math.round((parseInt(a.slice(i, i + 2), 16) + parseInt(b.slice(i, i + 2), 16)) / 2).toString(16).padStart(2, "0")).join("")}`;
+  return {
+    id: "custom", name: attr(q(x, "a:theme"), "name") || tt("Tema del archivo"),
+    bg, ink, alt: col("dk2", ink), altInk: col("lt2", bg) === bg ? bg : col("lt1", bg), muted: mix(ink, bg),
+    a: [col("accent1", "#4472C4"), col("accent2", "#ED7D31"), col("accent3", "#A5A5A5"), col("accent4", "#FFC000")],
+    head: font("a:majorFont", "Inter"), body: font("a:minorFont", "Inter"), headWeight: 600,
+  };
+}
+
+/** Datos de un gráfico de PowerPoint. */
+async function chartFrom(zip: JSZip, path: string): Promise<Pick<ChartEl, "chart" | "labels" | "series" | "title" | "legend"> | null> {
+  const f = zip.file(path);
+  if (!f) return null;
+  const x = new DOMParser().parseFromString(await f.async("text"), "application/xml");
+  const plot = ["c:barChart", "c:bar3DChart", "c:lineChart", "c:line3DChart", "c:areaChart", "c:pieChart", "c:pie3DChart", "c:doughnutChart"].map((t) => q(x, t)).find(Boolean);
+  if (!plot) return null;
+  const kind: ChartEl["chart"] = /pie|doughnut/i.test(plot.tagName) ? "pie" : /line|area/i.test(plot.tagName) ? "line" : "bar";
+  const pts = (e: Element | undefined) => (e ? qa(e, "c:pt").sort((a, b) => Number(attr(a, "idx")) - Number(attr(b, "idx"))).map((p) => q(p, "c:v")?.textContent ?? "") : []);
+  const sers = qa(plot, "c:ser");
+  const labels = pts(q(sers[0] ?? plot, "c:cat"));
+  const series = sers.map((se, i) => ({ name: qa(q(se, "c:tx") ?? se.ownerDocument.createElement("x"), "c:v")[0]?.textContent ?? `${tt("Serie")} ${i + 1}`, values: pts(q(se, "c:val")).map((v) => Number(v) || 0) }));
+  if (!series.length) return null;
+  const n = Math.max(labels.length, ...series.map((s) => s.values.length));
+  const title = qa(q(x, "c:title") ?? x.createElement("x"), "a:t").map((t) => t.textContent).join("") || undefined;
+  return { chart: kind, labels: Array.from({ length: n }, (_, i) => labels[i] ?? String(i + 1)), series, title, legend: !!q(x, "c:legend") };
+}
+
+const ANIM_IN: Record<string, AnimKind> = { "10": "fade", "1": "fade", "42": "rise", "47": "rise", "2": "fly", "53": "zoom", "23": "zoom", "22": "wipe" };
+const DIR_IN: Record<string, "left" | "right" | "up" | "down"> = { "8": "left", "2": "right", "4": "up", "1": "down" };
+const TRANS_IN: Record<string, TransKind> = { "p:fade": "fade", "p:push": "push", "p:wipe": "wipe", "p:zoom": "zoom", "p:cover": "cover", "p:pull": "cover", "p:split": "wipe", "p:dissolve": "fade", "p:cut": "none" };
 const PRESET_IN: Record<string, ShapeKind> = { rect: "rect", roundRect: "round", ellipse: "ellipse", triangle: "triangle", diamond: "diamond", rightArrow: "arrow", star5: "star", pie: "quarter", chord: "half" };
 
-function textOf(body: Element): { html: string; style: TextStyle } {
+function textOf(body: Element, rels: Record<string, string> = {}, ext: Record<string, string> = {}): { html: string; style: TextStyle } {
+  let font: string | undefined;
   const paras: string[] = [];
   let size: number | undefined, col: string | undefined, align: TextStyle["align"];
   let inList = false;
@@ -183,7 +354,13 @@ function textOf(body: Element): { html: string; style: TextStyle } {
       if (sz && !size) size = Math.round(Number(sz) / 100 / PT);
       const c = rPr ? srgb(q(rPr, "a:solidFill")) : undefined;
       if (c && !col) col = c;
+      const face = attr(q(rPr ?? body.ownerDocument.createElement("x"), "a:latin"), "typeface");
+      if (face && !font) font = face === "+mj-lt" ? "@head" : face === "+mn-lt" ? "@body" : face;
       let s = t;
+      const hl = rPr && q(rPr, "a:hlinkClick");
+      const rid = attr(hl, "r:id");
+      const href = rid ? (ext[rid] ?? (rels[rid] ? `#path:${rels[rid]}` : undefined)) : undefined;
+      if (href) s = `<a href="${href.replace(/"/g, "&quot;")}">${s}</a>`;
       if (attr(rPr, "b") === "1") s = `<b>${s}</b>`;
       if (attr(rPr, "i") === "1") s = `<i>${s}</i>`;
       if (attr(rPr, "u") && attr(rPr, "u") !== "none") s = `<u>${s}</u>`;
@@ -194,7 +371,18 @@ function textOf(body: Element): { html: string; style: TextStyle } {
   }
   if (inList) paras.push("</ul>");
   const anchor = attr(q(body, "a:bodyPr"), "anchor");
-  return { html: paras.join(""), style: { font: "@body", size: size ?? 36, color: col ?? "@ink", align, valign: anchor === "ctr" ? "middle" : anchor === "b" ? "bottom" : "top" } };
+  return { html: paras.join(""), style: { font: font ?? "@body", size: size ?? 36, color: col ?? "@ink", align, valign: anchor === "ctr" ? "middle" : anchor === "b" ? "bottom" : "top" } };
+}
+
+/** Destinos externos (enlaces web) de las relaciones de una parte. */
+async function extRelsOf(zip: JSZip, path: string): Promise<Record<string, string>> {
+  const dir = path.replace(/[^/]+$/, "");
+  const f = zip.file(`${dir}_rels/${path.split("/").pop()}.rels`);
+  if (!f) return {};
+  const x = new DOMParser().parseFromString(await f.async("text"), "application/xml");
+  const out: Record<string, string> = {};
+  for (const r of qa(x, "Relationship")) if (attr(r, "TargetMode") === "External") out[attr(r, "Id") ?? ""] = attr(r, "Target") ?? "";
+  return out;
 }
 
 async function relsOf(zip: JSZip, path: string): Promise<Record<string, string>> {
@@ -212,6 +400,7 @@ async function relsOf(zip: JSZip, path: string): Promise<Record<string, string>>
 
 export async function importPptx(buf: ArrayBuffer, title: string): Promise<Omit<Deck, "id" | "createdAt" | "updatedAt">> {
   const zip = await JSZip.loadAsync(buf);
+  const footer: Footer = {};
   const pres = new DOMParser().parseFromString(await zip.file("ppt/presentation.xml")!.async("text"), "application/xml");
   const sz = q(pres, "p:sldSz");
   const cx = Number(attr(sz, "cx") ?? 12192000), cy = Number(attr(sz, "cy") ?? 6858000);
@@ -220,6 +409,7 @@ export async function importPptx(buf: ArrayBuffer, title: string): Promise<Omit<
   const presRels = await relsOf(zip, "ppt/presentation.xml");
   const order = qa(pres, "p:sldId").map((s) => presRels[attr(s, "r:id") ?? ""]).filter(Boolean);
   const slides: Slide[] = [];
+  const paths: string[] = [];
   const box = (xfrm: Element | undefined) => {
     const off = xfrm && q(xfrm, "a:off"), ext = xfrm && q(xfrm, "a:ext");
     const num = (e: Element | undefined, n: string) => Number(attr(e, n) ?? 0) / EMU * k;
@@ -230,11 +420,32 @@ export async function importPptx(buf: ArrayBuffer, title: string): Promise<Omit<
     if (!file) continue;
     const x = new DOMParser().parseFromString(await file.async("text"), "application/xml");
     const rels = await relsOf(zip, path);
+    const ext = await extRelsOf(zip, path);
     const els: El[] = [];
+    const spids = new Map<string, string>();
     const tree = q(x, "p:spTree");
-    const visit = async (node: Element) => {
+    /** Datos comunes: id de PowerPoint, enlace del elemento y sombra. */
+    const common = (n: Element, group?: string) => {
+      const nv = q(n, "p:cNvPr");
+      const hl = nv && kids(nv, "a:hlinkClick")[0];
+      const rid = attr(hl, "r:id");
+      const link = rid ? (ext[rid] ?? (rels[rid] ? `#path:${rels[rid]}` : undefined)) : undefined;
+      const shadow = !!q(n, "a:outerShdw");
+      return { nvId: attr(nv, "id"), extra: { ...(group ? { group } : {}), ...(link ? { link } : {}), ...(shadow ? { shadow: true } : {}) } };
+    };
+    const add = (el: El, nvId: string | null) => { els.push(el); if (nvId) spids.set(nvId, el.id); };
+    const visit = async (node: Element, group?: string) => {
       for (const n of Array.from(node.children)) {
-        if (n.tagName === "p:grpSp") { await visit(n); continue; }
+        if (n.tagName === "p:grpSp") { await visit(n, group ?? `g${elId()}`); continue; }
+        const { nvId, extra } = common(n, group);
+        const fname = attr(q(n, "p:cNvPr"), "name") ?? "";
+        if (fname.startsWith("clara-footer-")) {
+          const k = fname.slice(13);
+          if (k === "text") footer.text = (q(n, "p:txBody")?.textContent ?? "").trim() || undefined;
+          else if (k === "date") footer.date = true;
+          else footer.number = true;
+          continue;
+        }
         if (n.tagName === "p:sp") {
           const spPr = q(n, "p:spPr");
           const b = box(spPr && q(spPr, "a:xfrm"));
@@ -242,14 +453,14 @@ export async function importPptx(buf: ArrayBuffer, title: string): Promise<Omit<
           const geom = attr(spPr && q(spPr, "a:prstGeom"), "prst");
           const fill = spPr ? srgb(kids(spPr, "a:solidFill")[0]) : undefined;
           const body = q(n, "p:txBody");
-          const tx = body ? textOf(body) : null;
+          const tx = body ? textOf(body, rels, ext) : null;
           const ph = attr(q(n, "p:ph"), "type");
           const hasText = !!tx && tx.html.replace(/<[^>]+>/g, "").trim().length > 0;
           if (fill && geom && geom !== "rect" || fill && !hasText) {
-            els.push({ id: elId(), kind: "shape", shape: PRESET_IN[geom ?? "rect"] ?? "rect", ...b, fill, ...(hasText ? { html: tx!.html, style: { ...tx!.style, align: tx!.style.align ?? "center", valign: "middle" } } : {}) });
+            add({ id: elId(), kind: "shape", shape: PRESET_IN[geom ?? "rect"] ?? "rect", ...b, fill, ...extra, ...(hasText ? { html: tx!.html, style: { ...tx!.style, align: tx!.style.align ?? "center", valign: "middle" } } : {}) }, nvId);
           } else if (hasText) {
             const isTitle = ph === "title" || ph === "ctrTitle";
-            els.push({ id: elId(), kind: "text", ...b, html: tx!.html, style: { ...tx!.style, ...(isTitle ? { font: "@head", bold: true, size: tx!.style.size ?? 72 } : {}) }, ...(fill ? { fill } : {}), role: isTitle ? "title" : ph === "subTitle" ? "subtitle" : ph ? "body" : undefined });
+            add({ id: elId(), kind: "text", ...b, ...extra, html: tx!.html, style: { ...tx!.style, ...(isTitle ? { font: tx!.style.font === "@body" ? "@head" : tx!.style.font, bold: true, size: tx!.style.size ?? 72 } : {}) }, ...(fill ? { fill } : {}), role: isTitle ? "title" : ph === "subTitle" ? "subtitle" : ph ? "body" : undefined }, nvId);
           }
         } else if (n.tagName === "p:pic") {
           const b = box(q(n, "a:xfrm"));
@@ -259,17 +470,28 @@ export async function importPptx(buf: ArrayBuffer, title: string): Promise<Omit<
           if (img) {
             const ext = target!.split(".").pop()!.toLowerCase();
             const mime = ext === "jpg" || ext === "jpeg" ? "image/jpeg" : ext === "gif" ? "image/gif" : ext === "svg" ? "image/svg+xml" : "image/png";
-            els.push({ id: elId(), kind: "image", ...b, src: `data:${mime};base64,${await img.async("base64")}`, fit: "cover" });
+            const sr = q(n, "a:srcRect");
+            const fr = (k: string) => Math.max(0, Math.min(0.8, Number(attr(sr, k) ?? 0) / 100000));
+            const crop = sr && (fr("l") || fr("t") || fr("r") || fr("b")) ? { l: fr("l"), t: fr("t"), r: fr("r"), b: fr("b") } : undefined;
+            const lum = q(n, "a:lum");
+            add({ id: elId(), kind: "image", ...b, ...extra, src: `data:${mime};base64,${await img.async("base64")}`, fit: "cover", alt: attr(q(n, "p:cNvPr"), "descr") ?? undefined,
+              ...(crop ? { crop } : {}), ...(q(n, "a:grayscl") ? { gray: true } : {}),
+              ...(lum && attr(lum, "bright") ? { bright: Math.round(Number(attr(lum, "bright")) / 1000) } : {}), ...(lum && attr(lum, "contrast") ? { contrast: Math.round(Number(attr(lum, "contrast")) / 1000) } : {}) }, nvId);
           }
         } else if (n.tagName === "p:cxnSp") {
           const xf = q(n, "a:xfrm");
           const b = box(xf);
           const ln = q(n, "a:ln");
-          els.push({ id: elId(), kind: "line", ...b, stroke: srgb(ln) ?? "@ink", strokeW: Math.max(2, Math.round(Number(attr(ln, "w") ?? 12700) / 12700 / PT)), flip: attr(xf, "flipV") === "1" });
+          add({ id: elId(), kind: "line", ...b, ...extra, stroke: srgb(ln) ?? "@ink", strokeW: Math.max(2, Math.round(Number(attr(ln, "w") ?? 12700) / 12700 / PT)), flip: attr(xf, "flipV") === "1", ...(ln && q(ln, "a:tailEnd") && attr(q(ln, "a:tailEnd"), "type") !== "none" ? { arrow: true } : {}) }, nvId);
         } else if (n.tagName === "p:graphicFrame" && q(n, "a:tbl")) {
           const b = box(q(n, "p:xfrm"));
           const rows = qa(q(n, "a:tbl")!, "a:tr").map((tr) => qa(tr, "a:tc").map((tc) => qa(tc, "a:t").map((t) => t.textContent).join("")));
-          els.push({ id: elId(), kind: "table", ...b, rows, header: true });
+          add({ id: elId(), kind: "table", ...b, ...extra, rows, header: true }, nvId);
+        } else if (n.tagName === "p:graphicFrame" && q(n, "c:chart")) {
+          const b = box(q(n, "p:xfrm"));
+          const rid = attr(q(n, "c:chart"), "r:id");
+          const data = rid && rels[rid] ? await chartFrom(zip, rels[rid]) : null;
+          if (data) add({ id: elId(), kind: "chart", ...b, ...extra, ...data }, nvId);
         }
       }
     };
@@ -281,8 +503,41 @@ export async function importPptx(buf: ArrayBuffer, title: string): Promise<Omit<
       for (const sp of qa(nx, "p:sp")) if (attr(q(sp, "p:ph"), "type") === "body") notes = qa(sp, "a:p").map((p) => qa(p, "a:t").map((t) => t.textContent).join("")).join("\n").trim();
     }
     const bg = srgb(q(q(x, "p:bg") ?? x.createElement("x"), "a:solidFill"));
-    slides.push({ id: slideId(), layout: "blank", els, notes, ...(bg ? { bg } : {}) });
+    // Transición y avance automático
+    const tr = q(x, "p:transition");
+    const trKind = tr && Array.from(tr.children).map((c) => TRANS_IN[c.tagName] ?? (c.tagName.startsWith("p") ? "fade" : null)).find(Boolean);
+    const spd = attr(tr, "spd");
+    const adv = attr(tr, "advTm");
+    // Animaciones de entrada: cada efecto «al hacer clic» abre un paso nuevo
+    let order = 0;
+    const animated = new Map<string, NonNullable<El["anim"]>>();
+    for (const c of qa(x, "p:cTn")) {
+      if (attr(c, "presetClass") !== "entr") continue;
+      const node = attr(c, "nodeType");
+      if (node === "clickEffect" || !order) order++;
+      const spid = attr(q(c, "p:spTgt"), "spid");
+      const id = spid ? spids.get(spid) : undefined;
+      if (!id || animated.has(id)) continue;
+      const kind = ANIM_IN[attr(c, "presetID") ?? ""] ?? "fade";
+      animated.set(id, { kind, order, ...(kind === "fly" || kind === "wipe" ? { dir: DIR_IN[attr(c, "presetSubtype") ?? ""] ?? "left" } : {}) });
+    }
+    const withAnim = els.map((e) => (animated.has(e.id) ? { ...e, anim: animated.get(e.id) } : e));
+    slides.push({
+      id: slideId(), layout: "blank", els: withAnim, notes, ...(bg ? { bg } : {}),
+      ...(trKind && trKind !== "none" ? { trans: { kind: trKind, dur: spd === "fast" ? 0.4 : spd === "slow" ? 1 : 0.6 } } : {}),
+      ...(adv ? { auto: Math.max(1, Math.round(Number(adv) / 1000)) } : {}),
+      ...(attr(q(x, "p:sld"), "show") === "0" ? { hidden: true } : {}),
+    });
+    paths.push(path);
   }
   if (!slides.length) throw new Error(tt("El archivo no contiene diapositivas."));
-  return { title, theme: "minimo", slides };
+  // Enlaces a otras diapositivas: de la ruta interna al id de Clara
+  const fix = (h?: string) => (h?.startsWith("#path:") ? (paths.indexOf(h.slice(6)) >= 0 ? `#slide:${slides[paths.indexOf(h.slice(6))].id}` : undefined) : h);
+  for (const sl of slides) sl.els = sl.els.map((e) => ({ ...e, link: fix(e.link), ...("html" in e && e.html ? { html: e.html.replace(/href="(#path:[^"]+)"/g, (_m, h: string) => `href="${fix(h) ?? "#"}"`) } : {}) }) as El);
+  const custom = await themeFrom(zip);
+  // Un tema de Clara exportado vuelve como ese tema
+  const builtIn = custom && Object.values(THEMES).find((b) => b.name === custom.name && b.a.every((c, i) => c.toUpperCase() === custom.a[i]?.toUpperCase()));
+  const hasFooter = Object.values(footer).some(Boolean);
+  const loop = /<p:showPr[^>]*loop="1"/.test(await zip.file("ppt/presProps.xml")?.async("text") ?? "");
+  return { title, theme: builtIn ? (builtIn.id as ThemeId) : custom ? "custom" : "minimo", ...(custom && !builtIn ? { custom } : {}), ...(loop ? { loop } : {}), ...(hasFooter ? { footer } : {}), slides };
 }

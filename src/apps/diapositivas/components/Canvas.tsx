@@ -3,17 +3,17 @@
  * selección por recuadro y edición de texto en el sitio.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { SH, SW, plain, type El, type Slide, type Theme } from "../lib/model";
+import { GRID, SH, SW, expandGroups, plain, type El, type Slide, type Theme } from "../lib/model";
 import { tt } from "@/suite/i18n";
 import { hit, union, type Box } from "../lib/geom";
-import { ElBody, elStyle, slideBg, textCss } from "./SlideView";
+import { ElBody, FooterLayer, elStyle, slideBg, textCss, type FooterInfo } from "./SlideView";
 import { clean } from "../lib/sanitize";
 
 type Handle = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
 const HANDLES: Handle[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
 type Guide = { v?: number; h?: number };
 type Drag =
-  | { kind: "move"; start: [number, number]; orig: El[]; moved: boolean; dup?: boolean }
+  | { kind: "move"; start: [number, number]; orig: El[]; moved: boolean; dup?: boolean; child?: string }
   | { kind: "resize"; h: Handle; start: [number, number]; orig: El[]; box: Box }
   | { kind: "rotate"; orig: El; c: [number, number] }
   | { kind: "marquee"; start: [number, number]; cur: [number, number]; base: string[] }
@@ -32,6 +32,10 @@ export interface CanvasProps {
   onEndEdit: () => void;
   onContext: (e: React.MouseEvent, id: string | null) => void;
   editorRef: React.MutableRefObject<HTMLDivElement | null>;
+  grid?: boolean;
+  snapGrid?: boolean;
+  painting?: boolean;
+  footer?: FooterInfo;
 }
 
 const HINT: Record<string, string> = { title: tt("Haz clic para añadir un título"), subtitle: tt("Haz clic para añadir un subtítulo"), body: tt("Haz clic para añadir texto"), number: "00" };
@@ -45,7 +49,7 @@ function placeholder(el: El): El {
 
 const rotPt = (x: number, y: number, deg: number): [number, number] => { const a = (deg * Math.PI) / 180; return [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)]; };
 
-export function Canvas({ slide, theme, scale, sel, editing, others, onSelect, onEdit, onStartEdit, onEndEdit, onContext, editorRef }: CanvasProps) {
+export function Canvas({ slide, theme, scale, sel, editing, others, onSelect, onEdit, onStartEdit, onEndEdit, onContext, editorRef, grid, snapGrid, painting, footer }: CanvasProps) {
   const stageRef = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const dragRef = useRef<Drag | null>(null);
@@ -90,7 +94,7 @@ export function Canvas({ slide, theme, scale, sel, editing, others, onSelect, on
         set(nd);
         const r = { x: Math.min(d.start[0], x), y: Math.min(d.start[1], y), w: Math.abs(x - d.start[0]), h: Math.abs(y - d.start[1]) };
         const ids = slide.els.filter((el) => !el.locked && hit(r, el)).map((el) => el.id);
-        onSelect([...new Set([...d.base, ...ids])]);
+        onSelect(expandGroups([...new Set([...d.base, ...ids])], slide.els));
         return;
       }
       if (d.kind === "move") {
@@ -98,7 +102,9 @@ export function Canvas({ slide, theme, scale, sel, editing, others, onSelect, on
         if (!d.moved && Math.hypot(dx, dy) * scale < 3) return;
         if (ev.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
         const b = union(d.orig.map((o) => ({ x: o.x + dx, y: o.y + dy, w: o.w, h: o.h })));
-        const s = ev.altKey || ev.metaKey ? { dx: 0, dy: 0, g: [] } : snap(b, new Set(d.orig.map((o) => o.id)));
+        const s = ev.altKey || ev.metaKey ? { dx: 0, dy: 0, g: [] as Guide[] }
+          : snapGrid ? { dx: Math.round(b.x / GRID) * GRID - b.x, dy: Math.round(b.y / GRID) * GRID - b.y, g: [] as Guide[] }
+          : snap(b, new Set(d.orig.map((o) => o.id)));
         dx += s.dx; dy += s.dy;
         setGuides(s.g);
         const first = !d.moved;
@@ -161,7 +167,11 @@ export function Canvas({ slide, theme, scale, sel, editing, others, onSelect, on
         }
       }
     };
-    const up = () => { set(null); setGuides([]); };
+    const up = () => {
+      const d = dragRef.current;
+      if (d?.kind === "move" && !d.moved && d.child) onSelect([d.child]);
+      set(null); setGuides([]);
+    };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", up);
@@ -174,11 +184,14 @@ export function Canvas({ slide, theme, scale, sel, editing, others, onSelect, on
     if (editing) onEndEdit();
     if (el.locked) { onSelect([el.id]); startMarquee(e, true); return; }
     let ids = sel;
-    if (e.shiftKey || e.metaKey || e.ctrlKey) ids = sel.includes(el.id) ? sel.filter((i) => i !== el.id) : [...sel, el.id];
-    else if (!sel.includes(el.id)) ids = [el.id];
+    const members = expandGroups([el.id], slide.els);
+    // Con el grupo ya seleccionado, un clic sin arrastrar selecciona solo ese miembro
+    const child = el.group && members.length > 1 && members.every((m) => sel.includes(m)) && sel.length === members.length ? el.id : undefined;
+    if (e.shiftKey || e.metaKey || e.ctrlKey) ids = sel.includes(el.id) ? sel.filter((i) => !members.includes(i)) : [...new Set([...sel, ...members])];
+    else if (!sel.includes(el.id)) ids = members;
     onSelect(ids);
     const orig = slide.els.filter((x) => ids.includes(x.id) && !x.locked);
-    if (orig.length) begin(e, { kind: "move", start: pt(e), orig, moved: false });
+    if (orig.length) begin(e, { kind: "move", start: pt(e), orig, moved: false, child });
   };
   const startMarquee = (e: React.PointerEvent, keepSel = false) => {
     if (editing) onEndEdit();
@@ -193,7 +206,7 @@ export function Canvas({ slide, theme, scale, sel, editing, others, onSelect, on
   const inv = 1 / scale;
 
   return (
-    <div className="cl-stage-box cl-canvas" style={{ width: SW * scale, height: SH * scale }} onContextMenu={(e) => { e.preventDefault(); const t = (e.target as HTMLElement).closest("[data-el]"); onContext(e, t ? t.getAttribute("data-el") : null); }}>
+    <div className={`cl-stage-box cl-canvas${painting ? " is-painting" : ""}`} style={{ width: SW * scale, height: SH * scale }} onContextMenu={(e) => { e.preventDefault(); const t = (e.target as HTMLElement).closest("[data-el]"); onContext(e, t ? t.getAttribute("data-el") : null); }}>
       <div ref={stageRef} className="cl-stage" style={{ transform: `scale(${scale})`, background: slideBg(slide, theme) }} onPointerDown={(e) => { if (e.button === 0) startMarquee(e); }}>
         {slide.els.map((el) => (
           <div key={el.id} data-el={el.id} className={`cl-el is-${el.kind}${el.locked ? " is-locked" : ""}${editing === el.id ? " is-editing" : ""}`} style={elStyle(el)}
@@ -207,6 +220,9 @@ export function Canvas({ slide, theme, scale, sel, editing, others, onSelect, on
               : <ElBody el={placeholder(el)} theme={theme} />}
           </div>
         ))}
+
+        <FooterLayer fi={footer} slide={slide} theme={theme} />
+        {grid && <div className="cl-grid" style={{ backgroundSize: `${GRID}px ${GRID}px`, "--cl-gw": `${Math.max(1, inv)}px` } as React.CSSProperties} />}
 
         {/* Selección de otras personas */}
         {others?.flatMap((o) => slide.els.filter((el) => o.ids.includes(el.id)).map((el) => (

@@ -19,6 +19,27 @@
   .cl-canvas .cl-el.is-editing { cursor: text; z-index: 15; }
   .cl-svg { position: absolute; inset: 0; display: block; overflow: visible; }
   .cl-img { display: block; width: 100%; height: 100%; user-select: none; -webkit-user-drag: none; }
+  .cl-img-crop { position: relative; width: 100%; height: 100%; overflow: hidden; }
+  .cl-img-crop img { position: absolute; max-width: none; display: block; user-select: none; -webkit-user-drag: none; }
+  .cl-grid { position: absolute; inset: 0; pointer-events: none; background-image: linear-gradient(to right, rgb(120 120 140 / 0.22) var(--cl-gw), transparent var(--cl-gw)), linear-gradient(to bottom, rgb(120 120 140 / 0.22) var(--cl-gw), transparent var(--cl-gw)); }
+  .cl-canvas.is-painting, .cl-canvas.is-painting .cl-el { cursor: copy !important; }
+  .cl-ink { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+  .cl-ink path { fill: none; stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
+  .cl-laser { position: absolute; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%; background: radial-gradient(circle, #ff3b30 35%, rgb(255 59 48 / 0.35) 60%, transparent 72%); box-shadow: 0 0 22px 6px rgb(255 59 48 / 0.45); pointer-events: none; z-index: 5; }
+  .cl-ink-pad { position: absolute; inset: 0; z-index: 6; touch-action: none; }
+  .cl-ink-pad.is-pen { cursor: crosshair; }
+  .cl-ink-pad.is-laser { cursor: none; }
+  .cl-tools { display: inline-flex; align-items: center; gap: 2px; padding: 0 4px; }
+  .cl-tools button.is-on { background: rgb(255 255 255 / 0.22); }
+  .cl-ink-sw { width: 16px !important; height: 16px !important; min-width: 0 !important; padding: 0 !important; border-radius: 50% !important; border: 2px solid rgb(255 255 255 / 0.5) !important; }
+  .cl-ink-sw.is-on { border-color: #fff !important; transform: scale(1.15); }
+  .cl-done { display: flex; align-items: center; justify-content: center; color: rgb(255 255 255 / 0.7); font: 500 15px Inter, system-ui, sans-serif; }
+  .cl-footer { position: absolute; left: 80px; right: 80px; bottom: 34px; display: grid; grid-template-columns: 1fr 2fr 1fr; font-size: 22px; line-height: 1.2; pointer-events: none; }
+  .cl-footer span:nth-child(2) { text-align: center; }
+  .cl-footer span:nth-child(3) { text-align: right; font-variant-numeric: tabular-nums; }
+  .cl-rich a { color: inherit; text-decoration: underline; text-underline-offset: 0.12em; }
+  .cl-el.is-link { cursor: pointer; }
+  .cl-show .cl-rich a, .cl-presenter .cl-rich a { cursor: pointer; }
   .cl-text { position: absolute; inset: 0; display: flex; flex-direction: column; overflow: visible; box-sizing: border-box; word-wrap: break-word; overflow-wrap: break-word; }
   .cl-rich { outline: none; min-height: 1em; white-space: pre-wrap; }
   .cl-rich p { margin: 0; min-height: 1em; }
@@ -156,6 +177,21 @@
   .cl-color-btn:hover { border-color: var(--brand, var(--app-color)); }
   .cl-chip { display: block; width: 18px; height: 18px; border-radius: 4px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12); }
   .cl-chip.is-none { background: linear-gradient(135deg, transparent 45%, #C6413A 45%, #C6413A 55%, transparent 55%), var(--background) !important; }
+  .cl-sorter { overflow: auto; background: var(--muted, #f3f1ec); }
+  .cl-thumbs.is-grid { flex-direction: row; flex-wrap: wrap; align-content: flex-start; gap: 26px 22px; padding: 28px 32px; }
+  .cl-thumbs.is-grid .cl-thumb { flex-direction: column; gap: 6px; width: calc(1920px * 0.13 + 22px); }
+  .cl-thumbs.is-grid .cl-thumb-n { position: absolute; left: -2px; top: -2px; z-index: 2; width: auto; min-width: 20px; padding: 2px 6px; border-radius: 6px; text-align: center; background: var(--card); box-shadow: 0 1px 3px rgb(0 0 0 / 0.15); }
+  .cl-thumb-cap { font: 500 12px Inter, system-ui, sans-serif; color: var(--muted-foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .cl-thumbs.is-grid .cl-thumb-add { width: calc(1920px * 0.13); height: calc(1080px * 0.13); justify-content: center; }
+  .cl-link-pop { width: 280px; display: flex; flex-direction: column; gap: 10px; }
+  .cl-find-list { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; }
+  .cl-find-list button { display: flex; gap: 8px; width: 100%; padding: 6px 8px; text-align: left; font-size: 12px; border-bottom: 1px solid var(--border); }
+  .cl-find-list li:last-child button { border-bottom: 0; }
+  .cl-find-list button:hover, .cl-find-list button.is-on { background: var(--accent, rgb(0 0 0 / 0.05)); }
+  .cl-find-list b { flex-shrink: 0; min-width: 22px; color: var(--brand-ink, var(--foreground)); font-variant-numeric: tabular-nums; }
+  .cl-find-list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); }
+  .cl-status-paint { color: var(--brand-ink, var(--foreground)); font-weight: 600; }
+  .cl-crop { display: flex; flex-direction: column; gap: 6px; padding: 6px 0; }
   .cl-pop { position: absolute; top: calc(100% + 6px); left: 0; z-index: 60; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--popover, var(--card)); color: var(--foreground); box-shadow: 0 14px 36px rgb(0 0 0 / 0.18); }
   .cl-inspector .cl-pop { left: auto; right: 0; }
   .cl-pop-label { font-size: 11px; color: var(--muted-foreground); margin-bottom: 6px; }
@@ -297,7 +333,10 @@
 
 @media print {
   body > *:not(.cl-print) { display: none !important; }
-  .cl-print { display: block !important; }
+  html, body { width: auto !important; min-width: 0 !important; height: auto !important; overflow: visible !important; background: #fff !important; }
+  .cl-print { display: block !important; overflow: hidden; }
+  /* Sin contención estricta, las formas que salen de la diapositiva hacen que el navegador encoja todas las páginas */
+  .cl-print .cl-stage-box { contain: strict; }
   .cl-print-page { break-after: page; page-break-after: always; }
   .cl-print-page:last-child { break-after: auto; page-break-after: auto; }
   .cl-print.is-slides .cl-print-page { width: 13.333in; height: 7.5in; overflow: hidden; }

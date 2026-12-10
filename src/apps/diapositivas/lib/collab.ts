@@ -1,13 +1,20 @@
 import type { CollabSession } from "@/suite/collab/session";
-import type { Deck, Slide, ThemeId } from "./model";
+import type { Deck, El, Footer, Slide, Theme } from "./model";
 
 /**
  * Colaboración en Clara sobre el Y.Doc de la sala (la misma sesión que el resto de apps).
- * Cada diapositiva se guarda entera en el Y.Map «slides» (gana el último cambio de cada una) y
- * el orden, el título y el tema en «deck». La selección de cada persona va en la presencia.
+ * - «deck»: orden de las diapositivas, título, tema, tema propio, pie y repetición.
+ * - «slides»: cada diapositiva sin sus elementos (fondo, notas, transición…) más el orden de sus elementos.
+ * - «els»: cada elemento por separado, con la clave «diapositiva/elemento».
+ * Así, dos personas que tocan elementos distintos de la misma diapositiva no se pisan; solo gana el
+ * último cambio cuando editan el mismo elemento. Un elemento que alguien añade a la vez que otra
+ * persona reordena la diapositiva no se pierde: se coloca al final.
  */
 const LOCAL = "clara-local";
 const json = (v: unknown) => JSON.stringify(v ?? null);
+const META = ["order", "title", "theme", "custom", "footer", "loop"] as const;
+
+type Shell = Omit<Slide, "els"> & { els: string[] };
 
 export interface ClaraCollab { push(d: Deck): void; select(slideId: string, ids: string[]): void; destroy(): void }
 
@@ -15,26 +22,52 @@ export function startClaraCollab(session: CollabSession, host: boolean, deck: ()
   const { ydoc } = session;
   const meta = ydoc.getMap<string>("deck");
   const slides = ydoc.getMap<string>("slides");
-  const last = { meta: new Map<string, string>(), slides: new Map<string, string>() };
+  const els = ydoc.getMap<string>("els");
+  const last = { meta: new Map<string, string>(), slides: new Map<string, string>(), els: new Map<string, string>() };
   let ready = false;
 
+  const sync = (map: Map<string, string>, y: { set(k: string, v: string): void; delete(k: string): void }, k: string, v: string) => { if (map.get(k) !== v) { map.set(k, v); y.set(k, v); } };
   const push = (d: Deck) => {
     if (!ready) return;
     ydoc.transact(() => {
-      for (const [k, v] of [["order", json(d.slides.map((s) => s.id))], ["title", json(d.title)], ["theme", json(d.theme)]] as const) if (last.meta.get(k) !== v) { last.meta.set(k, v); meta.set(k, v); }
-      for (const s of d.slides) { const j = json(s); if (last.slides.get(s.id) !== j) { last.slides.set(s.id, j); slides.set(s.id, j); } }
+      const m: Record<(typeof META)[number], unknown> = { order: d.slides.map((s) => s.id), title: d.title, theme: d.theme, custom: d.custom, footer: d.footer, loop: d.loop };
+      for (const k of META) sync(last.meta, meta, k, json(m[k]));
+      const keep = new Set<string>();
+      for (const s of d.slides) {
+        const { els: list, ...rest } = s;
+        sync(last.slides, slides, s.id, json({ ...rest, els: list.map((e) => e.id) } satisfies Shell));
+        for (const e of list) { const k = `${s.id}/${e.id}`; keep.add(k); sync(last.els, els, k, json(e)); }
+      }
       for (const id of [...last.slides.keys()]) if (!d.slides.some((s) => s.id === id)) { last.slides.delete(id); slides.delete(id); }
+      for (const k of [...last.els.keys()]) if (!keep.has(k)) { last.els.delete(k); els.delete(k); }
     }, LOCAL);
   };
   const pull = () => {
     const d = deck();
     const order = JSON.parse(meta.get("order") ?? "null") as string[] | null;
     if (!d || !order) return;
+    const bySlide = new Map<string, Map<string, string>>();
+    last.els.clear();
+    els.forEach((v, k) => {
+      last.els.set(k, v);
+      const [sid, eid] = k.split("/");
+      if (!bySlide.has(sid)) bySlide.set(sid, new Map());
+      bySlide.get(sid)!.set(eid, v);
+    });
     const out: Slide[] = [];
-    for (const id of order) { const j = slides.get(id); if (j) { last.slides.set(id, j); out.push(JSON.parse(j) as Slide); } }
+    for (const id of order) {
+      const j = slides.get(id);
+      if (!j) continue;
+      last.slides.set(id, j);
+      const sh = JSON.parse(j) as Shell;
+      const pool = bySlide.get(id) ?? new Map<string, string>();
+      const ids = [...sh.els.filter((e) => pool.has(e)), ...[...pool.keys()].filter((e) => !sh.els.includes(e))];
+      out.push({ ...sh, els: ids.map((e) => JSON.parse(pool.get(e)!) as El) });
+    }
     if (!out.length) return;
-    for (const k of ["order", "title", "theme"]) { const v = meta.get(k); if (v !== undefined) last.meta.set(k, v); }
-    apply({ ...d, slides: out, title: (JSON.parse(meta.get("title") ?? "null") as string | null) ?? d.title, theme: (JSON.parse(meta.get("theme") ?? "null") as ThemeId | null) ?? d.theme });
+    const val = <T,>(k: string): T | undefined => { const v = meta.get(k); if (v === undefined) return undefined; last.meta.set(k, v); return (JSON.parse(v) as T | null) ?? undefined; };
+    last.meta.set("order", meta.get("order")!);
+    apply({ ...d, slides: out, title: val<string>("title") ?? d.title, theme: val<Deck["theme"]>("theme") ?? d.theme, custom: val<Theme>("custom"), footer: val<Footer>("footer"), loop: val<boolean>("loop") });
   };
   let queued = false;
   const onRemote = (_e: unknown, tr: { origin: unknown }) => {
@@ -44,6 +77,7 @@ export function startClaraCollab(session: CollabSession, host: boolean, deck: ()
   };
   meta.observe(onRemote);
   slides.observe(onRemote);
+  els.observe(onRemote);
   void session.ready.then(() => {
     ready = true;
     const d = deck();
@@ -56,7 +90,7 @@ export function startClaraCollab(session: CollabSession, host: boolean, deck: ()
       if (cur && cur.slide === slideId && json(cur.ids) === json(ids)) return;
       session.awareness.setLocalStateField("clara", { slide: slideId, ids });
     },
-    destroy() { meta.unobserve(onRemote); slides.unobserve(onRemote); },
+    destroy() { meta.unobserve(onRemote); slides.unobserve(onRemote); els.unobserve(onRemote); },
   };
 }
 
