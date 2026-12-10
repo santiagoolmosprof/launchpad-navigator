@@ -1,0 +1,404 @@
+/** Paneles de Clara: miniaturas de las diapositivas e inspector (diapositiva, formato y animación). */
+import { useEffect, useRef, useState } from "react";
+import {
+  AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter,
+  ArrowDown, ArrowUp, BringToFront, ChevronsDown, ChevronsUp, Copy, EyeOff, ImageUp, Lock, Minus, Plus, RotateCw, SendToBack, Trash2, Unlock,
+} from "lucide-react";
+import { tt } from "@/suite/i18n";
+import { FONTS, LAYOUTS, THEMES, THEME_COLORS, color, layoutEls, layoutBg, newSlide, type AnimKind, type ChartEl, type El, type LayoutId, type Slide, type TableEl, type TextStyle, type Theme, type ThemeId, type TransKind, type Deck } from "../lib/model";
+import { SlideStage } from "./SlideView";
+
+/* ───────────── Controles comunes ───────────── */
+
+export function ColorField({ value, theme, onChange, none, label }: { value?: string; theme: Theme; onChange: (c: string | undefined) => void; none?: boolean; label: string }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    window.addEventListener("pointerdown", close);
+    return () => window.removeEventListener("pointerdown", close);
+  }, [open]);
+  const shown = value === "@none" || !value ? "transparent" : color(value, theme);
+  return (
+    <div className="cl-color" ref={ref}>
+      <button type="button" className="cl-color-btn" aria-label={label} title={label} onClick={() => setOpen((o) => !o)}>
+        <span className={`cl-chip${shown === "transparent" ? " is-none" : ""}`} style={{ background: shown }} />
+      </button>
+      {open && (
+        <div className="cl-pop" role="dialog" aria-label={label}>
+          <div className="cl-pop-label">{tt("Colores del tema")}</div>
+          <div className="cl-swatches">
+            {THEME_COLORS.map((c) => <button key={c} type="button" className={value === c ? "is-on" : ""} style={{ background: color(c, theme) }} title={c} aria-label={c} onClick={() => { onChange(c); setOpen(false); }} />)}
+          </div>
+          <div className="cl-pop-row">
+            <label className="cl-pop-custom">{tt("Personalizado")}<input type="color" value={/^#[0-9a-f]{6}$/i.test(shown) ? shown : "#000000"} onChange={(e) => onChange(e.target.value)} /></label>
+            {none && <button type="button" className="cl-pop-none" onClick={() => { onChange("@none"); setOpen(false); }}>{tt("Sin color")}</button>}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Num({ label, value, onChange, step = 1, min, max, suffix }: { label: string; value: number; onChange: (n: number) => void; step?: number; min?: number; max?: number; suffix?: string }) {
+  const [v, setV] = useState(String(Math.round(value * 100) / 100));
+  useEffect(() => setV(String(Math.round(value * 100) / 100)), [value]);
+  const commit = () => { const n = Number(v.replace(",", ".")); if (Number.isFinite(n)) onChange(min !== undefined || max !== undefined ? Math.min(max ?? Infinity, Math.max(min ?? -Infinity, n)) : n); else setV(String(value)); };
+  return (
+    <label className="cl-num">
+      <span>{label}</span>
+      <input type="number" step={step} value={v} min={min} max={max} onChange={(e) => setV(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") { commit(); (e.target as HTMLInputElement).blur(); } }} />
+      {suffix && <em>{suffix}</em>}
+    </label>
+  );
+}
+
+const Section = ({ title, children }: { title: string; children: React.ReactNode }) => <section className="cl-sec"><h3>{title}</h3>{children}</section>;
+const IconBtn = ({ title, onClick, children, active, disabled }: { title: string; onClick: () => void; children: React.ReactNode; active?: boolean; disabled?: boolean }) =>
+  <button type="button" className={`cl-ibtn${active ? " is-on" : ""}`} title={title} aria-label={title} onClick={onClick} disabled={disabled}>{children}</button>;
+
+/* ───────────── Miniaturas ───────────── */
+
+export function Thumbs({ deck, theme, current, onPick, onMove, onContext, onAdd }: {
+  deck: Deck; theme: Theme; current: number; onPick: (i: number) => void; onMove: (from: number, to: number) => void; onContext: (e: React.MouseEvent, i: number) => void; onAdd: () => void;
+}) {
+  const [over, setOver] = useState<number | null>(null);
+  const drag = useRef<number | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { listRef.current?.querySelector(`[data-i="${current}"]`)?.scrollIntoView({ block: "nearest" }); }, [current]);
+  return (
+    <div className="cl-thumbs" ref={listRef} role="listbox" aria-label={tt("Diapositivas")}>
+      {deck.slides.map((s, i) => (
+        <div key={s.id} data-i={i} role="option" aria-selected={i === current} tabIndex={-1}
+          className={`cl-thumb${i === current ? " is-on" : ""}${over === i ? " is-over" : ""}${s.hidden ? " is-hidden" : ""}`}
+          draggable onDragStart={(e) => { drag.current = i; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(i)); }}
+          onDragOver={(e) => { e.preventDefault(); setOver(i); }} onDragLeave={() => setOver((o) => (o === i ? null : o))}
+          onDrop={(e) => { e.preventDefault(); setOver(null); if (drag.current !== null && drag.current !== i) onMove(drag.current, i); drag.current = null; }}
+          onClick={() => onPick(i)} onContextMenu={(e) => { e.preventDefault(); onPick(i); onContext(e, i); }}>
+          <span className="cl-thumb-n">{i + 1}</span>
+          <div className="cl-thumb-img"><SlideStage slide={s} theme={theme} scale={0.08} /></div>
+          {s.hidden && <EyeOff className="cl-thumb-hid" size={13} />}
+          {s.trans?.kind && s.trans.kind !== "none" && <span className="cl-thumb-tr" title={tt("Con transición")} />}
+        </div>
+      ))}
+      <button type="button" className="cl-thumb-add" onClick={onAdd}><Plus size={16} /> {tt("Nueva diapositiva")}</button>
+    </div>
+  );
+}
+
+/* ───────────── Inspector ───────────── */
+
+export type InspectorTab = "slide" | "format" | "anim";
+type Props = {
+  tab: InspectorTab; setTab: (t: InspectorTab) => void;
+  deck: Deck; slide: Slide; theme: Theme; sel: El[];
+  setTheme: (t: ThemeId) => void;
+  editSlide: (f: (s: Slide) => Slide) => void;
+  editEls: (f: (e: El) => El) => void;
+  editAll: (f: (s: Slide) => Slide) => void;
+  arrange: (op: "front" | "forward" | "backward" | "back") => void;
+  align: (op: "left" | "hcenter" | "right" | "top" | "vcenter" | "bottom" | "dh" | "dv") => void;
+  remove: () => void; duplicate: () => void; replaceImage: () => void;
+};
+
+const TRANS: { id: TransKind; label: string }[] = [
+  { id: "none", label: tt("Ninguna") }, { id: "fade", label: tt("Fundido") }, { id: "push", label: tt("Empujar") },
+  { id: "wipe", label: tt("Barrido") }, { id: "zoom", label: tt("Zoom") }, { id: "cover", label: tt("Cubrir") },
+];
+const ANIMS: { id: AnimKind | "none"; label: string }[] = [
+  { id: "none", label: tt("Ninguna") }, { id: "fade", label: tt("Aparecer") }, { id: "rise", label: tt("Subir") },
+  { id: "fly", label: tt("Entrar volando") }, { id: "zoom", label: tt("Crecer") }, { id: "wipe", label: tt("Barrido") },
+];
+const DIRS = [{ id: "left", label: tt("Desde la izquierda") }, { id: "right", label: tt("Desde la derecha") }, { id: "up", label: tt("Desde abajo") }, { id: "down", label: tt("Desde arriba") }] as const;
+const KIND_LABEL: Record<El["kind"], string> = { text: tt("Texto"), shape: tt("Forma"), image: tt("Imagen"), line: tt("Línea"), table: tt("Tabla"), chart: tt("Gráfico") };
+
+/** Aplica un diseño conservando los textos con el mismo papel y los elementos añadidos a mano. */
+export function applyLayout(s: Slide, id: LayoutId): Slide {
+  const fresh = layoutEls(id);
+  const pool = { title: s.els.filter((e) => e.role === "title"), subtitle: s.els.filter((e) => e.role === "subtitle" || e.role === "number"), body: s.els.filter((e) => e.role === "body") };
+  const els = fresh.map((e) => {
+    const key = e.role === "number" ? "subtitle" : e.role;
+    const list = key && key in pool ? pool[key as keyof typeof pool] : null;
+    const src = list?.shift();
+    return src && "html" in src && "html" in e ? { ...e, html: src.html } as El : e;
+  });
+  const kept = s.els.filter((e) => !e.role);
+  const leftovers = [...pool.title, ...pool.subtitle, ...pool.body];
+  return { ...s, layout: id, bg: layoutBg(id), els: [...els, ...leftovers, ...kept] };
+}
+
+export function Inspector(p: Props) {
+  const { tab, setTab, sel } = p;
+  return (
+    <aside className="cl-inspector" aria-label={tt("Propiedades")}>
+      <div className="cl-tabs" role="tablist">
+        {([["slide", tt("Diapositiva")], ["format", tt("Formato")], ["anim", tt("Animación")]] as const).map(([id, label]) => (
+          <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? "is-on" : ""} onClick={() => setTab(id)} disabled={id === "format" && !sel.length}>{label}</button>
+        ))}
+      </div>
+      <div className="cl-insp-body">
+        {tab === "slide" && <SlidePanel {...p} />}
+        {tab === "format" && sel.length > 0 && <FormatPanel {...p} />}
+        {tab === "format" && !sel.length && <p className="cl-hint">{tt("Selecciona un elemento para cambiar su formato.")}</p>}
+        {tab === "anim" && <AnimPanel {...p} />}
+      </div>
+    </aside>
+  );
+}
+
+function SlidePanel({ deck, slide, theme, setTheme, editSlide, editAll }: Props) {
+  return <>
+    <Section title={tt("Tema de la presentación")}>
+      <div className="cl-themes">
+        {(Object.keys(THEMES) as ThemeId[]).map((id) => {
+          const t = THEMES[id];
+          return (
+            <button key={id} type="button" className={`cl-theme${deck.theme === id ? " is-on" : ""}`} onClick={() => setTheme(id)} aria-pressed={deck.theme === id}>
+              <span className="cl-theme-sw" style={{ background: t.bg }}>
+                <span style={{ fontFamily: FONTS.find((f) => f.id === t.head)?.css, color: t.ink, fontWeight: t.headWeight }}>Aa</span>
+                <i style={{ background: t.a[0] }} /><i style={{ background: t.a[1] }} /><i style={{ background: t.a[2] }} />
+              </span>
+              <span className="cl-theme-name">{t.name}</span>
+            </button>
+          );
+        })}
+      </div>
+    </Section>
+    <Section title={tt("Diseño")}>
+      <div className="cl-layouts">
+        {LAYOUTS.map((l) => (
+          <button key={l.id} type="button" className={`cl-layout${slide.layout === l.id ? " is-on" : ""}`} title={l.name} onClick={() => editSlide((s) => applyLayout(s, l.id))}>
+            <SlideStage slide={{ ...newSlide(l.id, { title: l.id === "number" ? "87 %" : l.name, sub: " ", body: "<p> </p>" }), id: `lay-${l.id}` }} theme={theme} scale={0.052} />
+            <span>{l.name}</span>
+          </button>
+        ))}
+      </div>
+    </Section>
+    <Section title={tt("Fondo")}>
+      <div className="cl-row">
+        <ColorField label={tt("Color de fondo")} value={slide.bg ?? "@bg"} theme={theme} onChange={(c) => editSlide((s) => ({ ...s, bg: c === "@bg" ? undefined : c }))} />
+        <button type="button" className="cl-link" onClick={() => editAll((s) => ({ ...s, bg: slide.bg }))}>{tt("Aplicar a todas")}</button>
+      </div>
+    </Section>
+    <Section title={tt("Transición")}>
+      <div className="cl-chips">
+        {TRANS.map((t) => <button key={t.id} type="button" className={(slide.trans?.kind ?? "none") === t.id ? "is-on" : ""} onClick={() => editSlide((s) => ({ ...s, trans: t.id === "none" ? undefined : { kind: t.id, dur: s.trans?.dur ?? 0.6 } }))}>{t.label}</button>)}
+      </div>
+      {slide.trans && slide.trans.kind !== "none" && <div className="cl-row"><Num label={tt("Duración")} value={slide.trans.dur ?? 0.6} step={0.1} min={0.2} max={3} suffix="s" onChange={(n) => editSlide((s) => ({ ...s, trans: { ...s.trans!, dur: n } }))} /></div>}
+      <button type="button" className="cl-link" onClick={() => editAll((s) => ({ ...s, trans: slide.trans }))}>{tt("Aplicar a todas")}</button>
+    </Section>
+    <Section title={tt("Opciones")}>
+      <label className="cl-check"><input type="checkbox" checked={!!slide.hidden} onChange={(e) => editSlide((s) => ({ ...s, hidden: e.target.checked || undefined }))} /> {tt("Ocultar al presentar")}</label>
+    </Section>
+  </>;
+}
+
+function TextSection({ st, theme, set }: { st: TextStyle; theme: Theme; set: (f: (s: TextStyle) => TextStyle) => void }) {
+  return (
+    <Section title={tt("Texto")}>
+      <div className="cl-row">
+        <select className="st-select" aria-label={tt("Tipo de letra")} value={st.font ?? "@body"} onChange={(e) => set((s) => ({ ...s, font: e.target.value }))}>
+          <option value="@head">{tt("Títulos del tema ({0})", theme.head)}</option>
+          <option value="@body">{tt("Cuerpo del tema ({0})", theme.body)}</option>
+          {FONTS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+        </select>
+      </div>
+      <div className="cl-row">
+        <Num label={tt("Tamaño")} value={st.size ?? 40} min={8} max={600} onChange={(n) => set((s) => ({ ...s, size: n }))} />
+        <ColorField label={tt("Color del texto")} value={st.color ?? "@ink"} theme={theme} onChange={(c) => set((s) => ({ ...s, color: c }))} />
+      </div>
+      <div className="cl-row">
+        <Num label={tt("Interlineado")} value={st.lineH ?? 1.3} step={0.05} min={0.7} max={3} onChange={(n) => set((s) => ({ ...s, lineH: n }))} />
+        <Num label={tt("Espaciado")} value={st.spacing ?? 0} step={0.01} min={-0.1} max={0.5} onChange={(n) => set((s) => ({ ...s, spacing: n || undefined }))} />
+      </div>
+      <div className="cl-row cl-seg" role="group" aria-label={tt("Alineación vertical")}>
+        {([["top", tt("Arriba")], ["middle", tt("En medio")], ["bottom", tt("Abajo")]] as const).map(([v, l]) => <button key={v} type="button" className={(st.valign ?? "top") === v ? "is-on" : ""} onClick={() => set((s) => ({ ...s, valign: v }))}>{l}</button>)}
+      </div>
+      <label className="cl-check"><input type="checkbox" checked={!!st.upper} onChange={(e) => set((s) => ({ ...s, upper: e.target.checked || undefined }))} /> {tt("Mayúsculas")}</label>
+    </Section>
+  );
+}
+
+function TableEditor({ el, set }: { el: TableEl; set: (f: (e: TableEl) => TableEl) => void }) {
+  const cols = Math.max(1, ...el.rows.map((r) => r.length));
+  const setCell = (i: number, j: number, v: string) => set((e) => ({ ...e, rows: e.rows.map((r, a) => (a === i ? Array.from({ length: cols }, (_, b) => (b === j ? v : r[b] ?? "")) : r)) }));
+  const paste = (i: number, j: number, ev: React.ClipboardEvent) => {
+    const txt = ev.clipboardData.getData("text/plain");
+    if (!txt.includes("\t") && !txt.includes("\n")) return;
+    ev.preventDefault();
+    const grid = txt.replace(/\r/g, "").replace(/\n$/, "").split("\n").map((l) => l.split("\t"));
+    set((e) => {
+      const rows = e.rows.map((r) => [...r]);
+      grid.forEach((line, a) => line.forEach((v, b) => { while (rows.length <= i + a) rows.push(Array(cols).fill("")); rows[i + a][j + b] = v; }));
+      const w = Math.max(...rows.map((r) => r.length));
+      return { ...e, rows: rows.map((r) => Array.from({ length: w }, (_, b) => r[b] ?? "")) };
+    });
+  };
+  return (
+    <Section title={tt("Datos de la tabla")}>
+      <div className="cl-grid-edit" style={{ gridTemplateColumns: `repeat(${cols}, minmax(70px, 1fr))` }}>
+        {el.rows.map((r, i) => Array.from({ length: cols }, (_, j) => <input key={`${i}-${j}`} className={i === 0 && el.header !== false ? "is-head" : ""} value={r[j] ?? ""} onChange={(e) => setCell(i, j, e.target.value)} onPaste={(e) => paste(i, j, e)} aria-label={tt("Fila {0}, columna {1}", i + 1, j + 1)} />))}
+      </div>
+      <div className="cl-row">
+        <button type="button" className="cl-small" onClick={() => set((e) => ({ ...e, rows: [...e.rows, Array(cols).fill("")], h: e.h + e.h / Math.max(1, e.rows.length) }))}><Plus size={12} /> {tt("Fila")}</button>
+        <button type="button" className="cl-small" disabled={el.rows.length < 2} onClick={() => set((e) => ({ ...e, rows: e.rows.slice(0, -1), h: e.h - e.h / e.rows.length }))}><Minus size={12} /> {tt("Fila")}</button>
+        <button type="button" className="cl-small" onClick={() => set((e) => ({ ...e, rows: e.rows.map((r) => [...r, ""]) }))}><Plus size={12} /> {tt("Columna")}</button>
+        <button type="button" className="cl-small" disabled={cols < 2} onClick={() => set((e) => ({ ...e, rows: e.rows.map((r) => r.slice(0, cols - 1)) }))}><Minus size={12} /> {tt("Columna")}</button>
+      </div>
+      <label className="cl-check"><input type="checkbox" checked={el.header !== false} onChange={(e) => set((x) => ({ ...x, header: e.target.checked }))} /> {tt("Primera fila como encabezado")}</label>
+      <p className="cl-hint">{tt("Puedes pegar aquí un rango copiado de Cajal o de Excel.")}</p>
+    </Section>
+  );
+}
+
+function ChartEditor({ el, set }: { el: ChartEl; set: (f: (e: ChartEl) => ChartEl) => void }) {
+  const n = el.labels.length;
+  const paste = (ev: React.ClipboardEvent) => {
+    const txt = ev.clipboardData.getData("text/plain");
+    if (!txt.includes("\t")) return;
+    ev.preventDefault();
+    const grid = txt.replace(/\r/g, "").replace(/\n$/, "").split("\n").map((l) => l.split("\t"));
+    const head = grid[0];
+    const num = (s: string) => Number(String(s).replace(/\./g, "").replace(",", ".").replace(/[^\d.-]/g, "")) || 0;
+    set((e) => ({ ...e, labels: grid.slice(1).map((r) => r[0]), series: head.slice(1).map((name, j) => ({ name, values: grid.slice(1).map((r) => num(r[j + 1] ?? "")) })) }));
+  };
+  return (
+    <Section title={tt("Datos del gráfico")}>
+      <div className="cl-row cl-seg" role="group" aria-label={tt("Tipo de gráfico")}>
+        {([["bar", tt("Columnas")], ["line", tt("Líneas")], ["pie", tt("Anillo")]] as const).map(([v, l]) => <button key={v} type="button" className={el.chart === v ? "is-on" : ""} onClick={() => set((e) => ({ ...e, chart: v }))}>{l}</button>)}
+      </div>
+      <label className="cl-field"><span>{tt("Título")}</span><input className="st-input" value={el.title ?? ""} onChange={(e) => set((x) => ({ ...x, title: e.target.value || undefined }))} /></label>
+      <div className="cl-grid-edit" style={{ gridTemplateColumns: `minmax(80px, 1.2fr) repeat(${el.series.length}, minmax(60px, 1fr))` }} onPaste={paste}>
+        <span className="cl-grid-corner" />
+        {el.series.map((s, j) => <input key={`h${j}`} className="is-head" value={s.name} aria-label={tt("Serie {0}", j + 1)} onChange={(e) => set((x) => ({ ...x, series: x.series.map((y, b) => (b === j ? { ...y, name: e.target.value } : y)) }))} />)}
+        {el.labels.map((l, i) => [
+          <input key={`l${i}`} value={l} aria-label={tt("Categoría {0}", i + 1)} onChange={(e) => set((x) => ({ ...x, labels: x.labels.map((y, a) => (a === i ? e.target.value : y)) }))} />,
+          ...el.series.map((s, j) => <input key={`v${i}-${j}`} type="number" value={s.values[i] ?? 0} aria-label={`${l} · ${s.name}`} onChange={(e) => set((x) => ({ ...x, series: x.series.map((y, b) => (b === j ? { ...y, values: Array.from({ length: n }, (_, a) => (a === i ? Number(e.target.value) : y.values[a] ?? 0)) } : y)) }))} />),
+        ])}
+      </div>
+      <div className="cl-row">
+        <button type="button" className="cl-small" onClick={() => set((e) => ({ ...e, labels: [...e.labels, tt("Nueva")], series: e.series.map((s) => ({ ...s, values: [...s.values, 0] })) }))}><Plus size={12} /> {tt("Categoría")}</button>
+        <button type="button" className="cl-small" disabled={n < 2} onClick={() => set((e) => ({ ...e, labels: e.labels.slice(0, -1), series: e.series.map((s) => ({ ...s, values: s.values.slice(0, -1) })) }))}><Minus size={12} /> {tt("Categoría")}</button>
+        <button type="button" className="cl-small" disabled={el.chart === "pie"} onClick={() => set((e) => ({ ...e, series: [...e.series, { name: tt("Serie {0}", e.series.length + 1), values: e.labels.map(() => 0) }] }))}><Plus size={12} /> {tt("Serie")}</button>
+        <button type="button" className="cl-small" disabled={el.series.length < 2} onClick={() => set((e) => ({ ...e, series: e.series.slice(0, -1) }))}><Minus size={12} /> {tt("Serie")}</button>
+      </div>
+      <label className="cl-check"><input type="checkbox" checked={el.legend !== false} onChange={(e) => set((x) => ({ ...x, legend: e.target.checked }))} /> {tt("Leyenda")}</label>
+      <p className="cl-hint">{tt("Pega un rango de Cajal o de Excel con las categorías en la primera columna y las series en la primera fila.")}</p>
+    </Section>
+  );
+}
+
+function FormatPanel({ sel, theme, editEls, arrange, align, remove, duplicate, replaceImage }: Props) {
+  const one = sel.length === 1 ? sel[0] : null;
+  const same = sel.every((e) => e.kind === sel[0].kind) ? sel[0].kind : null;
+  const first = sel[0];
+  const setT = (f: (s: TextStyle) => TextStyle) => editEls((e) => (e.kind === "text" || e.kind === "shape" ? { ...e, style: f(e.style ?? {}) } as El : e));
+  return <>
+    <div className="cl-kind">{one ? KIND_LABEL[one.kind] : tt("{0} elementos", sel.length)}</div>
+    <Section title={tt("Organizar")}>
+      <div className="cl-row cl-icons">
+        <IconBtn title={tt("Alinear a la izquierda")} onClick={() => align("left")}><AlignStartVertical size={15} /></IconBtn>
+        <IconBtn title={tt("Centrar en horizontal")} onClick={() => align("hcenter")}><AlignCenterVertical size={15} /></IconBtn>
+        <IconBtn title={tt("Alinear a la derecha")} onClick={() => align("right")}><AlignEndVertical size={15} /></IconBtn>
+        <IconBtn title={tt("Alinear arriba")} onClick={() => align("top")}><AlignStartHorizontal size={15} /></IconBtn>
+        <IconBtn title={tt("Centrar en vertical")} onClick={() => align("vcenter")}><AlignCenterHorizontal size={15} /></IconBtn>
+        <IconBtn title={tt("Alinear abajo")} onClick={() => align("bottom")}><AlignEndHorizontal size={15} /></IconBtn>
+        <IconBtn title={tt("Distribuir en horizontal")} disabled={sel.length < 3} onClick={() => align("dh")}><AlignHorizontalDistributeCenter size={15} /></IconBtn>
+        <IconBtn title={tt("Distribuir en vertical")} disabled={sel.length < 3} onClick={() => align("dv")}><AlignVerticalDistributeCenter size={15} /></IconBtn>
+      </div>
+      <p className="cl-hint">{sel.length === 1 ? tt("Con un solo elemento se alinea con la diapositiva.") : tt("Se alinean entre sí.")}</p>
+      <div className="cl-row cl-icons">
+        <IconBtn title={tt("Traer al frente")} onClick={() => arrange("front")}><BringToFront size={15} /></IconBtn>
+        <IconBtn title={tt("Traer adelante")} onClick={() => arrange("forward")}><ChevronsUp size={15} /></IconBtn>
+        <IconBtn title={tt("Enviar atrás")} onClick={() => arrange("backward")}><ChevronsDown size={15} /></IconBtn>
+        <IconBtn title={tt("Enviar al fondo")} onClick={() => arrange("back")}><SendToBack size={15} /></IconBtn>
+        <IconBtn title={first.locked ? tt("Desbloquear") : tt("Bloquear")} active={!!first.locked} onClick={() => editEls((e) => ({ ...e, locked: !first.locked || undefined }))}>{first.locked ? <Lock size={15} /> : <Unlock size={15} />}</IconBtn>
+        <IconBtn title={tt("Duplicar")} onClick={duplicate}><Copy size={15} /></IconBtn>
+        <IconBtn title={tt("Eliminar")} onClick={remove}><Trash2 size={15} /></IconBtn>
+      </div>
+    </Section>
+    {one && (
+      <Section title={tt("Posición y tamaño")}>
+        <div className="cl-row"><Num label="X" value={one.x} onChange={(n) => editEls((e) => ({ ...e, x: n }))} /><Num label="Y" value={one.y} onChange={(n) => editEls((e) => ({ ...e, y: n }))} /></div>
+        <div className="cl-row"><Num label={tt("An.")} value={one.w} min={1} onChange={(n) => editEls((e) => ({ ...e, w: n }))} /><Num label={tt("Al.")} value={one.h} min={1} onChange={(n) => editEls((e) => ({ ...e, h: n }))} /></div>
+        <div className="cl-row"><Num label={tt("Giro")} value={one.rot ?? 0} min={-360} max={360} suffix="°" onChange={(n) => editEls((e) => ({ ...e, rot: n || undefined }))} /></div>
+      </Section>
+    )}
+    <Section title={tt("Apariencia")}>
+      {(same === "shape" || same === "text") && (
+        <div className="cl-row"><span className="cl-lbl">{tt("Relleno")}</span>
+          <ColorField label={tt("Relleno")} none value={first.kind === "shape" ? first.fill : first.kind === "text" ? first.fill ?? "@none" : undefined} theme={theme} onChange={(c) => editEls((e) => (e.kind === "shape" ? { ...e, fill: c ?? "@none" } : e.kind === "text" ? { ...e, fill: c === "@none" ? undefined : c } : e))} />
+        </div>
+      )}
+      {same === "shape" && first.kind === "shape" && <>
+        <div className="cl-row"><span className="cl-lbl">{tt("Borde")}</span>
+          <ColorField label={tt("Color del borde")} none value={first.stroke ?? "@none"} theme={theme} onChange={(c) => editEls((e) => (e.kind === "shape" ? { ...e, stroke: c === "@none" ? undefined : c, strokeW: e.strokeW || 4 } : e))} />
+          <Num label={tt("Grosor")} value={first.strokeW ?? 0} min={0} max={60} onChange={(n) => editEls((e) => (e.kind === "shape" ? { ...e, strokeW: n } : e))} />
+        </div>
+        {(first.shape === "quarter" || first.shape === "half") && <button type="button" className="cl-small" onClick={() => editEls((e) => (e.kind === "shape" ? { ...e, flip: (((e.flip ?? 0) + 1) % 4) as 0 | 1 | 2 | 3 } : e))}><RotateCw size={12} /> {tt("Girar orientación")}</button>}
+      </>}
+      {same === "line" && first.kind === "line" && <>
+        <div className="cl-row"><span className="cl-lbl">{tt("Color")}</span><ColorField label={tt("Color de la línea")} value={first.stroke} theme={theme} onChange={(c) => editEls((e) => (e.kind === "line" ? { ...e, stroke: c ?? "@ink" } : e))} />
+          <Num label={tt("Grosor")} value={first.strokeW} min={1} max={60} onChange={(n) => editEls((e) => (e.kind === "line" ? { ...e, strokeW: n } : e))} /></div>
+        <label className="cl-check"><input type="checkbox" checked={!!first.arrow} onChange={(ev) => editEls((e) => (e.kind === "line" ? { ...e, arrow: ev.target.checked || undefined } : e))} /> {tt("Punta de flecha")}</label>
+        <label className="cl-check"><input type="checkbox" checked={!!first.dash} onChange={(ev) => editEls((e) => (e.kind === "line" ? { ...e, dash: ev.target.checked || undefined } : e))} /> {tt("Discontinua")}</label>
+      </>}
+      {same === "image" && first.kind === "image" && <>
+        <div className="cl-row cl-seg" role="group" aria-label={tt("Ajuste de la imagen")}>
+          <button type="button" className={(first.fit ?? "cover") === "cover" ? "is-on" : ""} onClick={() => editEls((e) => (e.kind === "image" ? { ...e, fit: "cover" } : e))}>{tt("Rellenar")}</button>
+          <button type="button" className={first.fit === "contain" ? "is-on" : ""} onClick={() => editEls((e) => (e.kind === "image" ? { ...e, fit: "contain" } : e))}>{tt("Encajar")}</button>
+        </div>
+        <div className="cl-row"><Num label={tt("Esquinas")} value={first.radius ?? 0} min={0} max={540} onChange={(n) => editEls((e) => (e.kind === "image" ? { ...e, radius: n || undefined } : e))} /></div>
+        {one && <button type="button" className="cl-small" onClick={replaceImage}><ImageUp size={12} /> {tt("Cambiar imagen…")}</button>}
+        <label className="cl-field"><span>{tt("Texto alternativo")}</span><input className="st-input" value={first.alt ?? ""} onChange={(ev) => editEls((e) => (e.kind === "image" ? { ...e, alt: ev.target.value || undefined } : e))} /></label>
+      </>}
+      {same === "table" && first.kind === "table" && <>
+        <div className="cl-row"><span className="cl-lbl">{tt("Encabezado")}</span><ColorField label={tt("Color del encabezado")} value={first.accent ?? "@a1"} theme={theme} onChange={(c) => editEls((e) => (e.kind === "table" ? { ...e, accent: c } : e))} />
+          <Num label={tt("Tamaño")} value={first.size ?? 28} min={10} max={80} onChange={(n) => editEls((e) => (e.kind === "table" ? { ...e, size: n } : e))} /></div>
+      </>}
+      <div className="cl-row"><span className="cl-lbl">{tt("Opacidad")}</span><input type="range" min={0} max={100} value={Math.round((first.opacity ?? 1) * 100)} onChange={(ev) => editEls((e) => ({ ...e, opacity: Number(ev.target.value) >= 100 ? undefined : Number(ev.target.value) / 100 }))} aria-label={tt("Opacidad")} /><em className="cl-pct">{Math.round((first.opacity ?? 1) * 100)} %</em></div>
+    </Section>
+    {(same === "text" || (same === "shape" && first.kind === "shape" && first.html)) && <TextSection st={(first as { style?: TextStyle }).style ?? {}} theme={theme} set={setT} />}
+    {one?.kind === "table" && <TableEditor el={one} set={(f) => editEls((e) => (e.kind === "table" ? f(e) : e))} />}
+    {one?.kind === "chart" && <ChartEditor el={one} set={(f) => editEls((e) => (e.kind === "chart" ? f(e) : e))} />}
+  </>;
+}
+
+function AnimPanel({ slide, sel, editEls, editSlide }: Props) {
+  const one = sel.length >= 1 ? sel[0] : null;
+  const animated = slide.els.filter((e) => e.anim).sort((a, b) => a.anim!.order - b.anim!.order);
+  const renumber = (s: Slide, ids: string[]): Slide => ({ ...s, els: s.els.map((e) => (e.anim ? { ...e, anim: { ...e.anim, order: ids.indexOf(e.id) + 1 } } : e)) });
+  const label = (e: El) => ("html" in e && e.html ? e.html.replace(/<[^>]+>/g, " ").trim().slice(0, 34) : "") || KIND_LABEL[e.kind];
+  return <>
+    <Section title={tt("Entrada del elemento")}>
+      {!one ? <p className="cl-hint">{tt("Selecciona un elemento para que aparezca con un clic al presentar.")}</p> : <>
+        <div className="cl-chips">
+          {ANIMS.map((a) => <button key={a.id} type="button" className={(one.anim?.kind ?? "none") === a.id ? "is-on" : ""} onClick={() => {
+            if (a.id === "none") { editSlide((s) => renumber({ ...s, els: s.els.map((e) => (sel.some((x) => x.id === e.id) ? { ...e, anim: undefined } : e)) }, animated.filter((e) => !sel.some((x) => x.id === e.id)).map((e) => e.id))); return; }
+            let next = Math.max(0, ...slide.els.map((e) => e.anim?.order ?? 0));
+            editEls((e) => ({ ...e, anim: { kind: a.id as AnimKind, order: e.anim?.order ?? ++next, dir: a.id === "fly" || a.id === "wipe" ? e.anim?.dir ?? "left" : undefined } }));
+          }}>{a.label}</button>)}
+        </div>
+        {(one.anim?.kind === "fly" || one.anim?.kind === "wipe") && (
+          <select className="st-select" aria-label={tt("Dirección")} value={one.anim.dir ?? "left"} onChange={(ev) => editEls((e) => (e.anim ? { ...e, anim: { ...e.anim, dir: ev.target.value as "left" } } : e))}>
+            {DIRS.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
+          </select>
+        )}
+      </>}
+    </Section>
+    <Section title={tt("Orden de los clics")}>
+      {!animated.length ? <p className="cl-hint">{tt("Esta diapositiva no tiene animaciones.")}</p> : (
+        <ol className="cl-anim-list">
+          {animated.map((e, i) => (
+            <li key={e.id} className={sel.some((x) => x.id === e.id) ? "is-on" : ""}>
+              <span className="cl-anim-n">{i + 1}</span><span className="cl-anim-t">{label(e)}</span>
+              <IconBtn title={tt("Antes")} disabled={i === 0} onClick={() => { const ids = animated.map((x) => x.id); [ids[i - 1], ids[i]] = [ids[i], ids[i - 1]]; editSlide((s) => renumber(s, ids)); }}><ArrowUp size={13} /></IconBtn>
+              <IconBtn title={tt("Después")} disabled={i === animated.length - 1} onClick={() => { const ids = animated.map((x) => x.id); [ids[i + 1], ids[i]] = [ids[i], ids[i + 1]]; editSlide((s) => renumber(s, ids)); }}><ArrowDown size={13} /></IconBtn>
+            </li>
+          ))}
+        </ol>
+      )}
+    </Section>
+  </>;
+}

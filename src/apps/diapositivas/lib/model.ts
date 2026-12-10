@@ -1,0 +1,237 @@
+import { tt } from "@/suite/i18n";
+/**
+ * Clara — modelo de una presentación.
+ *
+ * Las diapositivas miden siempre 1920 × 1080 (16:9) en unidades de diseño; el lienzo las escala.
+ * Los colores y las fuentes pueden ser fijos («#C27A6E», «Inter») o referencias al tema
+ * («@a1», «@ink», «@head»…), así que cambiar de tema recolorea toda la presentación.
+ */
+export const SW = 1920;
+export const SH = 1080;
+
+export type ShapeKind = "rect" | "round" | "ellipse" | "triangle" | "quarter" | "half" | "diamond" | "arrow" | "star" | "pill";
+export type AnimKind = "fade" | "rise" | "fly" | "zoom" | "wipe";
+export type TransKind = "none" | "fade" | "push" | "wipe" | "zoom" | "cover";
+export type ChartKind = "bar" | "line" | "pie";
+
+export interface TextStyle {
+  font?: string;
+  size?: number;
+  color?: string;
+  align?: "left" | "center" | "right";
+  valign?: "top" | "middle" | "bottom";
+  bold?: boolean;
+  italic?: boolean;
+  lineH?: number;
+  spacing?: number;
+  upper?: boolean;
+}
+
+interface Base {
+  id: string;
+  x: number; y: number; w: number; h: number;
+  rot?: number;
+  opacity?: number;
+  locked?: boolean;
+  /** Entrada animada durante la presentación (en orden de clic). */
+  anim?: { kind: AnimKind; order: number; dir?: "left" | "right" | "up" | "down" };
+  /** Papel del elemento en el diseño (título, cuerpo…): lo usan los diseños y el esquema. */
+  role?: "title" | "subtitle" | "body" | "deco" | "number";
+}
+
+export interface TextEl extends Base { kind: "text"; html: string; style: TextStyle; fill?: string; pad?: number }
+export interface ShapeEl extends Base { kind: "shape"; shape: ShapeKind; fill: string; stroke?: string; strokeW?: number; flip?: 0 | 1 | 2 | 3; html?: string; style?: TextStyle }
+export interface ImageEl extends Base { kind: "image"; src: string; fit?: "cover" | "contain"; radius?: number; alt?: string }
+export interface LineEl extends Base { kind: "line"; stroke: string; strokeW: number; flip?: boolean; arrow?: boolean; dash?: boolean }
+export interface TableEl extends Base { kind: "table"; rows: string[][]; header?: boolean; accent?: string; size?: number }
+export interface ChartEl extends Base { kind: "chart"; chart: ChartKind; labels: string[]; series: { name: string; values: number[] }[]; title?: string; legend?: boolean }
+
+export type El = TextEl | ShapeEl | ImageEl | LineEl | TableEl | ChartEl;
+export type ElKind = El["kind"];
+
+export interface Slide {
+  id: string;
+  layout: LayoutId;
+  bg?: string;
+  els: El[];
+  notes: string;
+  trans?: { kind: TransKind; dur?: number };
+  hidden?: boolean;
+}
+
+export interface Deck {
+  id: string;
+  title: string;
+  theme: ThemeId;
+  slides: Slide[];
+  createdAt: string;
+  updatedAt: string;
+  collab?: { room: string; server?: string; host: boolean };
+}
+
+/* ───────────── Temas ───────────── */
+
+export type ThemeId = "gremio" | "clara" | "bauhaus" | "noche" | "papel" | "minimo";
+export interface Theme {
+  id: ThemeId;
+  name: string;
+  bg: string;
+  /** Fondo alternativo (portadas, secciones). */
+  alt: string;
+  ink: string;
+  muted: string;
+  /** Texto sobre el fondo alternativo. */
+  altInk: string;
+  a: [string, string, string, string];
+  head: string;
+  body: string;
+  headWeight: number;
+}
+
+export const FONTS: { id: string; label: string; css: string }[] = [
+  { id: "Jost", label: "Jost", css: "'Jost', 'Futura', system-ui, sans-serif" },
+  { id: "Inter", label: "Inter", css: "'Inter', system-ui, sans-serif" },
+  { id: "Fraunces", label: "Fraunces", css: "'Fraunces', 'Georgia', serif" },
+  { id: "Source Serif 4", label: "Source Serif", css: "'Source Serif 4', Georgia, serif" },
+  { id: "Inter Tight", label: "Inter Tight", css: "'Inter Tight', 'Inter', system-ui, sans-serif" },
+  { id: "IBM Plex Mono", label: "Plex Mono", css: "'IBM Plex Mono', monospace" },
+  { id: "Courier Prime", label: "Courier", css: "'Courier Prime', 'Courier New', monospace" },
+];
+
+export const THEMES: Record<ThemeId, Theme> = {
+  gremio: { id: "gremio", name: "Gremio", bg: "#F5F2EB", alt: "#352F2B", ink: "#352F2B", muted: "#7A7168", altInk: "#F5F2EB", a: ["#C27A6E", "#456B9C", "#6E8A52", "#C96C3C"], head: "Jost", body: "Inter", headWeight: 600 },
+  clara: { id: "clara", name: "Clara", bg: "#FBF6F3", alt: "#A05A50", ink: "#3D2C29", muted: "#8A6E68", altInk: "#FBF6F3", a: ["#C27A6E", "#A05A50", "#DFB1A7", "#D0968B"], head: "Jost", body: "Inter", headWeight: 600 },
+  bauhaus: { id: "bauhaus", name: "Bauhaus", bg: "#F1EADB", alt: "#1E1E1C", ink: "#1E1E1C", muted: "#6B655B", altInk: "#F1EADB", a: ["#C6413A", "#2F5DA8", "#E2A300", "#1E1E1C"], head: "Jost", body: "Jost", headWeight: 700 },
+  noche: { id: "noche", name: tt("Noche"), bg: "#1D1C1A", alt: "#2A2826", ink: "#F2EEE6", muted: "#A39D93", altInk: "#F2EEE6", a: ["#E0907F", "#7FA6D6", "#A7C27D", "#E6A15C"], head: "Jost", body: "Inter", headWeight: 600 },
+  papel: { id: "papel", name: tt("Papel"), bg: "#FBF8F1", alt: "#EDE6D6", ink: "#2B2723", muted: "#80786C", altInk: "#2B2723", a: ["#9C4A3A", "#3E5C76", "#7C8B5A", "#B0873E"], head: "Fraunces", body: "Source Serif 4", headWeight: 500 },
+  minimo: { id: "minimo", name: tt("Mínimo"), bg: "#FFFFFF", alt: "#111111", ink: "#111111", muted: "#6E6E6E", altInk: "#FFFFFF", a: ["#C27A6E", "#111111", "#9A9A9A", "#E8E4DE"], head: "Inter Tight", body: "Inter", headWeight: 700 },
+};
+
+/** Resuelve un color del tema («@a1», «@ink», «@bg»…) o lo deja tal cual. */
+export function color(c: string | undefined, t: Theme, fallback = t.ink): string {
+  if (!c) return fallback;
+  if (c[0] !== "@") return c;
+  switch (c) {
+    case "@bg": return t.bg;
+    case "@alt": return t.alt;
+    case "@ink": return t.ink;
+    case "@muted": return t.muted;
+    case "@altInk": return t.altInk;
+    case "@a1": return t.a[0];
+    case "@a2": return t.a[1];
+    case "@a3": return t.a[2];
+    case "@a4": return t.a[3];
+    case "@none": return "transparent";
+    default: return fallback;
+  }
+}
+export const fontName = (f: string | undefined, t: Theme) => (f === "@head" || !f ? (f === "@head" ? t.head : t.body) : f === "@body" ? t.body : f);
+export const fontCss = (f: string | undefined, t: Theme) => { const n = fontName(f, t); return FONTS.find((x) => x.id === n)?.css ?? `'${n}', system-ui, sans-serif`; };
+export const THEME_COLORS = ["@ink", "@muted", "@bg", "@alt", "@a1", "@a2", "@a3", "@a4"] as const;
+
+/* ───────────── Diseños ───────────── */
+
+export type LayoutId = "title" | "content" | "section" | "two" | "image" | "quote" | "number" | "titleOnly" | "blank";
+export const LAYOUTS: { id: LayoutId; name: string }[] = [
+  { id: "title", name: tt("Portada") },
+  { id: "content", name: tt("Título y contenido") },
+  { id: "section", name: tt("Sección") },
+  { id: "two", name: tt("Dos columnas") },
+  { id: "image", name: tt("Imagen y texto") },
+  { id: "quote", name: tt("Cita") },
+  { id: "number", name: tt("Cifra destacada") },
+  { id: "titleOnly", name: tt("Solo título") },
+  { id: "blank", name: tt("En blanco") },
+];
+
+let seq = 0;
+export const elId = () => `e${Date.now().toString(36)}${(seq++).toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+export const slideId = () => `s${Date.now().toString(36)}${(seq++).toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+
+const H = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+export const para = (...lines: string[]) => lines.map((l) => `<p>${H(l)}</p>`).join("");
+export const bullets = (...lines: string[]) => `<ul>${lines.map((l) => `<li>${H(l)}</li>`).join("")}</ul>`;
+
+export const text = (x: number, y: number, w: number, h: number, html: string, style: TextStyle, extra: Partial<TextEl> = {}): TextEl =>
+  ({ id: elId(), kind: "text", x, y, w, h, html, style, ...extra });
+export const shape = (shape: ShapeKind, x: number, y: number, w: number, h: number, fill: string, extra: Partial<ShapeEl> = {}): ShapeEl =>
+  ({ id: elId(), kind: "shape", shape, x, y, w, h, fill, role: "deco", ...extra });
+
+const titleSt = (size: number, extra: TextStyle = {}): TextStyle => ({ font: "@head", size, color: "@ink", bold: true, lineH: 1.05, ...extra });
+const bodySt = (size = 40, extra: TextStyle = {}): TextStyle => ({ font: "@body", size, color: "@ink", lineH: 1.35, ...extra });
+
+/** Elementos de un diseño nuevo (con textos de ejemplo vacíos para rellenar). */
+export function layoutEls(id: LayoutId, txt: { title?: string; body?: string; sub?: string } = {}): El[] {
+  const T = txt.title ?? "";
+  switch (id) {
+    case "title": return [
+      shape("quarter", 1320, 480, 600, 600, "@a1", { flip: 1 }),
+      shape("ellipse", 1500, 140, 240, 240, "@a2"),
+      text(140, 330, 1160, 300, para(T), titleSt(120, { valign: "bottom" }), { role: "title" }),
+      text(140, 660, 1000, 120, para(txt.sub ?? ""), bodySt(44, { color: "@muted" }), { role: "subtitle" }),
+    ];
+    case "content": return [
+      shape("rect", 140, 120, 90, 14, "@a1"),
+      text(140, 160, 1640, 170, para(T), titleSt(76), { role: "title" }),
+      text(140, 370, 1640, 600, txt.body ?? bullets(""), bodySt(42), { role: "body" }),
+    ];
+    case "section": return [
+      shape("half", 1420, 140, 500, 800, "@a1", { flip: 3 }),
+      shape("ellipse", 1260, 800, 160, 160, "@a3"),
+      text(140, 380, 1100, 260, para(T), titleSt(110, { color: "@altInk", valign: "middle" }), { role: "title" }),
+      text(140, 660, 900, 100, para(txt.sub ?? ""), bodySt(40, { color: "@altInk" }), { role: "subtitle" }),
+    ];
+    case "two": return [
+      shape("rect", 140, 120, 90, 14, "@a1"),
+      text(140, 160, 1640, 170, para(T), titleSt(76), { role: "title" }),
+      text(140, 380, 780, 580, txt.body ?? bullets(""), bodySt(38), { role: "body" }),
+      text(1000, 380, 780, 580, bullets(""), bodySt(38), { role: "body" }),
+    ];
+    case "image": return [
+      shape("rect", 0, 0, 900, 1080, "@a2"),
+      shape("quarter", 450, 630, 450, 450, "@a1", { flip: 1 }),
+      shape("ellipse", 200, 220, 300, 300, "@bg"),
+      text(1020, 260, 760, 300, para(T), titleSt(76, { valign: "bottom" }), { role: "title" }),
+      text(1020, 600, 760, 360, txt.body ?? para(""), bodySt(38), { role: "body" }),
+    ];
+    case "quote": return [
+      text(140, 120, 300, 300, para("“"), { font: "@head", size: 400, color: "@a1", bold: true, lineH: 1 }, { role: "deco" }),
+      text(240, 330, 1440, 380, para(T), { font: "@head", size: 72, color: "@ink", lineH: 1.2 }, { role: "title" }),
+      text(240, 760, 1440, 80, para(txt.sub ?? ""), bodySt(36, { color: "@muted" }), { role: "subtitle" }),
+    ];
+    case "number": return [
+      shape("ellipse", 1180, 190, 700, 700, "@a1"),
+      shape("quarter", 1180, 540, 350, 350, "@a2", { flip: 3 }),
+      text(140, 230, 1000, 400, para(T || "87 %"), { font: "@head", size: 300, color: "@ink", bold: true, lineH: 1, valign: "bottom" }, { role: "number" }),
+      text(140, 680, 900, 200, para(txt.sub ?? ""), bodySt(44, { color: "@muted" }), { role: "subtitle" }),
+    ];
+    case "titleOnly": return [
+      shape("rect", 140, 120, 90, 14, "@a1"),
+      text(140, 160, 1640, 170, para(T), titleSt(76), { role: "title" }),
+    ];
+    default: return [];
+  }
+}
+
+export const layoutBg = (id: LayoutId): string | undefined => (id === "section" ? "@alt" : undefined);
+
+export function newSlide(layout: LayoutId = "content", txt?: { title?: string; body?: string; sub?: string }): Slide {
+  return { id: slideId(), layout, els: layoutEls(layout, txt), notes: "", bg: layoutBg(layout) };
+}
+
+/** Texto plano de un fragmento HTML (para buscar, miniaturas y el esquema). */
+export function plain(html: string | undefined): string {
+  if (!html) return "";
+  return html.replace(/<\/(p|li|div|h\d)>/gi, "\n").replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/\n{2,}/g, "\n").trim();
+}
+
+/** Título de una diapositiva (su primer elemento con papel «título», o el primer texto). */
+export function slideTitle(s: Slide): string {
+  const el = s.els.find((e) => e.role === "title" && "html" in e && plain(e.html)) ?? s.els.find((e) => e.kind === "text" && plain(e.html) && e.role !== "deco");
+  return el && "html" in el ? plain(el.html).split("\n")[0] : "";
+}
+
+/** Copia profunda con identificadores nuevos. */
+export const cloneEl = <T extends El>(e: T): T => ({ ...structuredClone(e), id: elId() });
+export const cloneSlide = (s: Slide): Slide => ({ ...structuredClone(s), id: slideId(), els: s.els.map(cloneEl) });

@@ -52,7 +52,7 @@ export const defaultServer = () => (typeof localStorage === "undefined" ? "" : l
 export const setDefaultServer = (url: string) => localStorage.setItem(SERVER_KEY, url.trim());
 
 /** Enlace para invitar: abre la app con la sala (y el servidor, si lo hay). */
-export function inviteLink(kind: "folio" | "guion" | "hojas", room: string, server: string) {
+export function inviteLink(kind: "folio" | "guion" | "hojas" | "diapositivas", room: string, server: string) {
   const url = new URL(`/${kind}`, window.location.origin);
   url.searchParams.set("room", room);
   if (server) url.searchParams.set("server", server);

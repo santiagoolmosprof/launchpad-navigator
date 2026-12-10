@@ -11,6 +11,7 @@ const VectorApp = lazy(() => import("@/apps/vector/VectorApp"));
 const FolioApp = lazy(() => import("@/apps/folio/FolioApp"));
 const GuionApp = lazy(() => import("@/apps/guion/GuionApp"));
 const CajalApp = lazy(() => import("@/apps/hojas/CajalApp"));
+const ClaraApp = lazy(() => import("@/apps/diapositivas/ClaraApp"));
 
 function Loading() {
   return <div className="grid h-full place-items-center text-sm text-muted-foreground">{tt("Cargando…")}</div>;
@@ -27,6 +28,7 @@ export default function App() {
             <Route path="/folio" element={<FolioApp />} />
             <Route path="/guion/*" element={<GuionApp />} />
             <Route path="/hojas" element={<CajalApp />} />
+            <Route path="/diapositivas" element={<ClaraApp />} />
 
             <Route path="*" element={<NotFound />} />
           </Routes>

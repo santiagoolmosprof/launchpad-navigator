@@ -71,6 +71,7 @@
   .gr-file-preview { display: block; height: 176px; overflow: hidden; background: #fff; }
   .gr-file-preview img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 0; transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1); }
   .gr-file-preview[data-kind="hojas"] img { object-position: 0 0; }
+  .gr-file-preview[data-kind="diapositivas"] img { object-fit: cover; object-position: 50% 50%; }
   .gr-file-preview[data-kind="vector"] img { object-position: 50% 20%; }
   .gr-file:hover .gr-file-preview img { transform: scale(1.03); }
   .gr-page { display: block; width: 100%; height: 100%; padding: 22px 22px; overflow: hidden; background: #fff; color: #2B2522; }

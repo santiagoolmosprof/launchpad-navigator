@@ -11,7 +11,7 @@ export interface Shared { room: string; server?: string; host?: boolean }
 
 /** Compartir un documento para editarlo a la vez (Folio y Guion). */
 export function CollabDialog({ kind, shared, session, onShare, onStop, onClose }: {
-  kind: "folio" | "guion" | "hojas";
+  kind: "folio" | "guion" | "hojas" | "diapositivas";
   shared: Shared | undefined;
   session: CollabSession | null;
   onShare: (server: string) => void;

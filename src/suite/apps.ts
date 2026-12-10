@@ -80,6 +80,8 @@ export const SUITE_APPS: SuiteApp[] = [
     kind: tt("Presentaciones"),
     description: tt("Presentaciones con diseños y transiciones."),
     icon: Presentation,
+    path: "/diapositivas",
+    files: tt("Mis presentaciones"),
     color: PALETTES.diapositivas.main,
   },
   {
