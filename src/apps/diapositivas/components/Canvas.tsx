@@ -3,10 +3,10 @@
  * selección por recuadro y edición de texto en el sitio.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { GRID, SH, SW, expandGroups, plain, type El, type Slide, type Theme } from "../lib/model";
+import { DEFAULT_FRAME, GRID, expandGroups, plain, type El, type Frame, type Slide, type Theme } from "../lib/model";
 import { tt } from "@/suite/i18n";
 import { hit, union, type Box } from "../lib/geom";
-import { ElBody, FooterLayer, elStyle, slideBg, textCss, type FooterInfo } from "./SlideView";
+import { ElBody, FooterLayer, MasterLayer, elStyle, slideBg, textCss, type FooterInfo } from "./SlideView";
 import { clean } from "../lib/sanitize";
 
 type Handle = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
@@ -36,6 +36,7 @@ export interface CanvasProps {
   snapGrid?: boolean;
   painting?: boolean;
   footer?: FooterInfo;
+  frame?: Frame;
 }
 
 const HINT: Record<string, string> = { title: tt("Haz clic para añadir un título"), subtitle: tt("Haz clic para añadir un subtítulo"), body: tt("Haz clic para añadir texto"), number: "00" };
@@ -49,7 +50,7 @@ function placeholder(el: El): El {
 
 const rotPt = (x: number, y: number, deg: number): [number, number] => { const a = (deg * Math.PI) / 180; return [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)]; };
 
-export function Canvas({ slide, theme, scale, sel, editing, others, onSelect, onEdit, onStartEdit, onEndEdit, onContext, editorRef, grid, snapGrid, painting, footer }: CanvasProps) {
+export function Canvas({ slide, theme, scale, sel, editing, others, onSelect, onEdit, onStartEdit, onEndEdit, onContext, editorRef, grid, snapGrid, painting, footer, frame = DEFAULT_FRAME }: CanvasProps) {
   const stageRef = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const dragRef = useRef<Drag | null>(null);
@@ -72,7 +73,7 @@ export function Canvas({ slide, theme, scale, sel, editing, others, onSelect, on
   /** Ajuste magnético de una caja que se mueve: devuelve el desplazamiento corregido y las guías. */
   const snap = (b: Box, ignore: Set<string>): { dx: number; dy: number; g: Guide[] } => {
     const th = 7 / scale;
-    const xs = [0, SW / 2, SW], ys = [0, SH / 2, SH];
+    const xs = [0, frame.w / 2, frame.w], ys = [0, frame.h / 2, frame.h];
     for (const o of slide.els) if (!ignore.has(o.id)) { xs.push(o.x, o.x + o.w / 2, o.x + o.w); ys.push(o.y, o.y + o.h / 2, o.y + o.h); }
     let best: { d: number; v: number } | null = null, bestY: { d: number; v: number } | null = null;
     for (const cand of [b.x, b.x + b.w / 2, b.x + b.w]) for (const x of xs) { const d = x - cand; if (Math.abs(d) < th && (!best || Math.abs(d) < Math.abs(best.d))) best = { d, v: x }; }
@@ -206,8 +207,9 @@ export function Canvas({ slide, theme, scale, sel, editing, others, onSelect, on
   const inv = 1 / scale;
 
   return (
-    <div className={`cl-stage-box cl-canvas${painting ? " is-painting" : ""}`} style={{ width: SW * scale, height: SH * scale }} onContextMenu={(e) => { e.preventDefault(); const t = (e.target as HTMLElement).closest("[data-el]"); onContext(e, t ? t.getAttribute("data-el") : null); }}>
-      <div ref={stageRef} className="cl-stage" style={{ transform: `scale(${scale})`, background: slideBg(slide, theme) }} onPointerDown={(e) => { if (e.button === 0) startMarquee(e); }}>
+    <div className={`cl-stage-box cl-canvas${painting ? " is-painting" : ""}`} style={{ width: frame.w * scale, height: frame.h * scale }} onContextMenu={(e) => { e.preventDefault(); const t = (e.target as HTMLElement).closest("[data-el]"); onContext(e, t ? t.getAttribute("data-el") : null); }}>
+      <div ref={stageRef} className="cl-stage" style={{ width: frame.w, height: frame.h, transform: `scale(${scale})`, background: slideBg(slide, theme, frame) }} onPointerDown={(e) => { if (e.button === 0) startMarquee(e); }}>
+        <MasterLayer slide={slide} theme={theme} frame={frame} />
         {slide.els.map((el) => (
           <div key={el.id} data-el={el.id} className={`cl-el is-${el.kind}${el.locked ? " is-locked" : ""}${editing === el.id ? " is-editing" : ""}`} style={elStyle(el)}
             onPointerDown={(e) => downEl(e, el)}

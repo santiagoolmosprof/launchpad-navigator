@@ -124,3 +124,59 @@ describe("Clara: buscar, grupos y temas", () => {
     expect(themeOf({ theme: "custom" }).id).toBeTruthy();
   });
 });
+
+describe("Clara: tamaños, patrón y fuentes", () => {
+  it("adapta los elementos a un tamaño nuevo y conserva las proporciones de lo redondo", async () => {
+    const { resizeEls } = await import("@/apps/diapositivas/lib/model");
+    const els = [
+      { id: "a", kind: "shape", shape: "ellipse", x: 0, y: 0, w: 200, h: 200, fill: "@a1" },
+      { id: "b", kind: "shape", shape: "rect", x: 960, y: 540, w: 960, h: 540, fill: "@a1" },
+    ] as never;
+    const out = resizeEls(els, [1920, 1080], [1080, 1920]) as { x: number; y: number; w: number; h: number }[];
+    expect(out[0].w).toBe(out[0].h);
+    expect(out[1].x).toBeCloseTo(540, 0);
+    expect(out[1].y).toBeCloseTo(960, 0);
+    expect(out[1].x + out[1].w).toBeLessThanOrEqual(1081);
+  });
+  it("cambia el tamaño de toda la presentación, patrón incluido", async () => {
+    const { resizeDeck, frameOf } = await import("@/apps/diapositivas/lib/model");
+    const d = newDeck("T", [newSlide("title")]);
+    d.master = { els: [{ id: "m", kind: "shape", shape: "rect", x: 1800, y: 0, w: 120, h: 1080, fill: "@a1" }] as never };
+    const r = resizeDeck(d, "4:3");
+    expect(frameOf(r).w).toBe(1440);
+    expect(r.size).toBe("4:3");
+    expect((r.master!.els[0] as { x: number }).x + (r.master!.els[0] as { w: number }).w).toBeLessThanOrEqual(1441);
+    expect(resizeDeck(r, "16:9").size).toBeUndefined();
+  });
+  it("dibuja el patrón detrás salvo en las diapositivas que lo ocultan", async () => {
+    const { underOf, bgOf, frameOf } = await import("@/apps/diapositivas/lib/model");
+    const d = newDeck("T", [newSlide("title"), { ...newSlide("blank"), noMaster: true }]);
+    d.master = { els: [{ id: "m", kind: "shape", shape: "rect", x: 0, y: 0, w: 10, h: 10, fill: "@a1" }] as never, bg: "#123456" };
+    const f = frameOf(d);
+    expect(underOf(d.slides[0], f)).toHaveLength(1);
+    expect(underOf(d.slides[1], f)).toHaveLength(0);
+    expect(bgOf(d.slides[0], f)).toBe("#123456");
+    expect(bgOf({ ...d.slides[0], bg: "#ffffff" }, f)).toBe("#ffffff");
+  });
+  it("guarda tamaño, patrón y fuentes en el archivo", () => {
+    const d = newDeck("T", [newSlide("title")]);
+    d.size = "9:16";
+    d.master = { els: [], bg: "#000000" };
+    d.fonts = [{ name: "Mía", src: "data:font/woff2;base64,AAAA", weight: 400, style: "normal" }];
+    const back = fromAtelier(JSON.parse(JSON.stringify(toAtelier(d))));
+    expect(back.size).toBe("9:16");
+    expect(back.master?.bg).toBe("#000000");
+    expect(back.fonts?.[0].name).toBe("Mía");
+  });
+  it("lee el nombre y el estilo de un archivo de fuente", async () => {
+    const { readFileSync, existsSync } = await import("node:fs");
+    const { fontInfo } = await import("@/apps/diapositivas/lib/fonts");
+    const p = "/usr/share/fonts/truetype/crosextra/Carlito-BoldItalic.ttf";
+    if (!existsSync(p)) return;
+    const b = readFileSync(p);
+    const info = fontInfo(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
+    expect(info.family).toBe("Carlito");
+    expect(info.weight).toBe(700);
+    expect(info.italic).toBe(true);
+  });
+});

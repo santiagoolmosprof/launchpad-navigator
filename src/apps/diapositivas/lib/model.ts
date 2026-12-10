@@ -2,7 +2,8 @@ import { tt } from "@/suite/i18n";
 /**
  * Clara — modelo de una presentación.
  *
- * Las diapositivas miden siempre 1920 × 1080 (16:9) en unidades de diseño; el lienzo las escala.
+ * Las diapositivas miden 1920 × 1080 (16:9) en unidades de diseño salvo que la presentación tenga
+ * otro tamaño (`Deck.size`); el lienzo las escala.
  * Los colores y las fuentes pueden ser fijos («#C27A6E», «Inter») o referencias al tema
  * («@a1», «@ink», «@head»…), así que cambiar de tema recolorea toda la presentación.
  */
@@ -51,9 +52,11 @@ export type Crop = { l: number; t: number; r: number; b: number };
 export interface ImageEl extends Base { kind: "image"; src: string; fit?: "cover" | "contain"; radius?: number; alt?: string; crop?: Crop; gray?: boolean; bright?: number; contrast?: number }
 export interface LineEl extends Base { kind: "line"; stroke: string; strokeW: number; flip?: boolean; arrow?: boolean; dash?: boolean }
 export interface TableEl extends Base { kind: "table"; rows: string[][]; header?: boolean; accent?: string; size?: number }
+/** Vídeo o audio. `src` es un data URL o una dirección web; `poster`, el fotograma que se ve en reposo. */
+export interface MediaEl extends Base { kind: "media"; media: "video" | "audio"; src: string; mime?: string; poster?: string; name?: string; autoplay?: boolean; loop?: boolean; muted?: boolean }
 export interface ChartEl extends Base { kind: "chart"; chart: ChartKind; labels: string[]; series: { name: string; values: number[] }[]; title?: string; legend?: boolean }
 
-export type El = TextEl | ShapeEl | ImageEl | LineEl | TableEl | ChartEl;
+export type El = TextEl | ShapeEl | ImageEl | LineEl | TableEl | ChartEl | MediaEl;
 export type ElKind = El["kind"];
 
 export interface Slide {
@@ -66,6 +69,56 @@ export interface Slide {
   hidden?: boolean;
   /** Avance automático en segundos al presentar. */
   auto?: number;
+  /** No mostrar los elementos del patrón en esta diapositiva. */
+  noMaster?: boolean;
+}
+
+/** Patrón de diapositivas: elementos y fondo que aparecen detrás de todas las diapositivas. */
+export interface Master { els: El[]; bg?: string }
+
+/** Fuente propia incrustada en la presentación. */
+export interface DeckFont { name: string; src: string; weight?: number; style?: "normal" | "italic" }
+
+export type SizeId = "16:9" | "4:3" | "16:10" | "a4" | "1:1" | "4:5" | "9:16";
+export const SIZES: { id: SizeId; name: string; w: number; h: number }[] = [
+  { id: "16:9", name: tt("Panorámica 16:9"), w: 1920, h: 1080 },
+  { id: "16:10", name: tt("Panorámica 16:10"), w: 1728, h: 1080 },
+  { id: "4:3", name: tt("Estándar 4:3"), w: 1440, h: 1080 },
+  { id: "a4", name: tt("A4 horizontal"), w: 1527, h: 1080 },
+  { id: "1:1", name: tt("Cuadrada 1:1"), w: 1080, h: 1080 },
+  { id: "4:5", name: tt("Vertical 4:5"), w: 1080, h: 1350 },
+  { id: "9:16", name: tt("Vertical 9:16"), w: 1080, h: 1920 },
+];
+/** Medidas, patrón y fuentes con las que se dibuja una diapositiva. */
+export interface Frame { w: number; h: number; master?: Master }
+export const DEFAULT_FRAME: Frame = { w: SW, h: SH };
+export function frameOf(d: { size?: SizeId; master?: Master } | null | undefined): Frame {
+  const z = SIZES.find((x) => x.id === d?.size) ?? SIZES[0];
+  return { w: z.w, h: z.h, ...(d?.master && (d.master.els.length || d.master.bg) ? { master: d.master } : {}) };
+}
+/** Elementos del patrón que van detrás de una diapositiva. */
+export const underOf = (s: Slide, f: Frame): El[] => (f.master && !s.noMaster ? f.master.els : []);
+/** Fondo de una diapositiva teniendo en cuenta el patrón. */
+export const bgOf = (s: Slide, f: Frame): string => s.bg ?? f.master?.bg ?? "@bg";
+
+/**
+ * Lleva elementos de un tamaño de diapositiva a otro. Las posiciones se estiran con la diapositiva;
+ * las formas redondas y los textos conservan sus proporciones (se escalan con el lado menor).
+ */
+export function resizeEls(els: El[], from: [number, number], to: [number, number]): El[] {
+  const sx = to[0] / from[0], sy = to[1] / from[1], k = Math.min(sx, sy);
+  if (sx === 1 && sy === 1) return els;
+  const keep = (e: El) => e.kind === "image" || e.kind === "media" || e.kind === "chart" || (e.kind === "shape" && e.shape !== "rect" && e.shape !== "round" && e.shape !== "pill");
+  return els.map((e) => {
+    const cx = (e.x + e.w / 2) * sx, cy = (e.y + e.h / 2) * sy;
+    const w = keep(e) ? e.w * k : e.w * sx, h = keep(e) ? e.h * k : e.h * sy;
+    const out = { ...e, x: Math.round(cx - w / 2), y: Math.round(cy - h / 2), w: Math.round(w), h: Math.round(h) } as El;
+    if (out.kind === "text") out.style = { ...out.style, size: Math.round((out.style.size ?? 40) * k) };
+    if (out.kind === "shape" && out.style?.size) out.style = { ...out.style, size: Math.round(out.style.size * k) };
+    if (out.kind === "table") out.size = Math.round((out.size ?? 28) * k);
+    if (out.kind === "line") out.strokeW = Math.max(1, Math.round(out.strokeW * k));
+    return out;
+  });
 }
 
 export interface Footer { number?: boolean; date?: boolean; text?: string; skipTitle?: boolean }
@@ -80,6 +133,9 @@ export interface Deck {
   /** Repetir la presentación al terminar (útil con avance automático). */
   loop?: boolean;
   slides: Slide[];
+  size?: SizeId;
+  master?: Master;
+  fonts?: DeckFont[];
   createdAt: string;
   updatedAt: string;
   collab?: { room: string; server?: string; host: boolean };
@@ -145,6 +201,8 @@ export function color(c: string | undefined, t: Theme, fallback = t.ink): string
   }
 }
 export const fontName = (f: string | undefined, t: Theme) => (f === "@head" || !f ? (f === "@head" ? t.head : t.body) : f === "@body" ? t.body : f);
+/** Nombres de las fuentes propias registradas en el documento (las añade `registerFonts`). */
+export const customFonts = new Set<string>();
 export const fontCss = (f: string | undefined, t: Theme) => { const n = fontName(f, t); return FONTS.find((x) => x.id === n)?.css ?? `'${n}', system-ui, sans-serif`; };
 export const THEME_COLORS = ["@ink", "@muted", "@bg", "@alt", "@a1", "@a2", "@a3", "@a4"] as const;
 
@@ -234,8 +292,19 @@ export function layoutEls(id: LayoutId, txt: { title?: string; body?: string; su
 
 export const layoutBg = (id: LayoutId): string | undefined => (id === "section" ? "@alt" : undefined);
 
-export function newSlide(layout: LayoutId = "content", txt?: { title?: string; body?: string; sub?: string }): Slide {
-  return { id: slideId(), layout, els: layoutEls(layout, txt), notes: "", bg: layoutBg(layout) };
+export function newSlide(layout: LayoutId = "content", txt?: { title?: string; body?: string; sub?: string }, frame: Frame = DEFAULT_FRAME): Slide {
+  return { id: slideId(), layout, els: resizeEls(layoutEls(layout, txt), [SW, SH], [frame.w, frame.h]), notes: "", bg: layoutBg(layout) };
+}
+
+/** Cambia el tamaño de las diapositivas adaptando los elementos de todas ellas y del patrón. */
+export function resizeDeck<D extends Pick<Deck, "slides" | "size" | "master">>(d: D, size: SizeId): D {
+  const from = frameOf(d), z = SIZES.find((x) => x.id === size) ?? SIZES[0];
+  const to: [number, number] = [z.w, z.h], f: [number, number] = [from.w, from.h];
+  return {
+    ...d, size: size === "16:9" ? undefined : size,
+    slides: d.slides.map((s) => ({ ...s, els: resizeEls(s.els, f, to) })),
+    ...(d.master ? { master: { ...d.master, els: resizeEls(d.master.els, f, to) } } : {}),
+  };
 }
 
 /** Texto plano de un fragmento HTML (para buscar, miniaturas y el esquema). */

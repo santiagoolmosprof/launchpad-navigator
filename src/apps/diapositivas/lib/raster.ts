@@ -1,5 +1,6 @@
 /** Dibujo de una diapositiva en un lienzo (miniaturas de los recientes y exportar a PNG). */
-import { SH, SW, color, fontName, plain, type Deck, type El, type Slide, type Theme, themeOf } from "./model";
+import { DEFAULT_FRAME, bgOf, color, fontName, frameOf, plain, underOf, type Deck, type El, type Frame, type Slide, type Theme, themeOf } from "./model";
+import { registerFonts } from "./fonts";
 import { shapePath } from "./geom";
 import { seriesColor } from "./chart";
 import { footerDate, footerOn, imgFilter, type FooterInfo } from "../components/SlideView";
@@ -152,6 +153,23 @@ async function drawEl(ctx: CanvasRenderingContext2D, el: El, t: Theme) {
       });
       break;
     }
+    case "media": {
+      if (el.media === "video") {
+        const img = el.poster ? await loadImg(el.poster) : null;
+        ctx.fillStyle = "#111"; ctx.fillRect(0, 0, el.w, el.h);
+        if (img) { const k = Math.max(el.w / img.width, el.h / img.height); ctx.drawImage(img, (el.w - img.width * k) / 2, (el.h - img.height * k) / 2, img.width * k, img.height * k); }
+        const r = Math.max(20, Math.min(80, Math.min(el.w, el.h) * 0.11));
+        ctx.shadowColor = "transparent";
+        ctx.fillStyle = "rgba(0,0,0,0.55)"; ctx.beginPath(); ctx.arc(el.w / 2, el.h / 2, r, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.moveTo(el.w / 2 - r * 0.3, el.h / 2 - r * 0.45); ctx.lineTo(el.w / 2 + r * 0.5, el.h / 2); ctx.lineTo(el.w / 2 - r * 0.3, el.h / 2 + r * 0.45); ctx.closePath(); ctx.fill();
+      } else {
+        const r = Math.min(el.w, el.h) / 2;
+        ctx.fillStyle = t.a[0]; ctx.beginPath(); ctx.arc(el.w / 2, el.h / 2, r, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = t.bg; ctx.font = `${Math.round(r)}px system-ui, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText("♪", el.w / 2, el.h / 2 + r * 0.05);
+      }
+      break;
+    }
     case "chart": {
       const vals = el.series.flatMap((s) => s.values);
       const max = Math.max(1, ...vals);
@@ -182,15 +200,16 @@ async function drawEl(ctx: CanvasRenderingContext2D, el: El, t: Theme) {
 }
 
 /** Dibuja una diapositiva a `width` píxeles de ancho. */
-export async function renderSlide(slide: Slide, theme: Theme, width: number, footer?: FooterInfo): Promise<HTMLCanvasElement> {
+export async function renderSlide(slide: Slide, theme: Theme, width: number, footer?: FooterInfo, frame: Frame = DEFAULT_FRAME): Promise<HTMLCanvasElement> {
+  const SW = frame.w, SH = frame.h;
   const cv = document.createElement("canvas");
   const k = width / SW;
   cv.width = Math.round(width); cv.height = Math.round(SH * k);
   const ctx = cv.getContext("2d")!;
   ctx.scale(k, k);
-  ctx.fillStyle = color(slide.bg ?? "@bg", theme, theme.bg);
+  ctx.fillStyle = color(bgOf(slide, frame), theme, theme.bg);
   ctx.fillRect(0, 0, SW, SH);
-  for (const el of slide.els) await drawEl(ctx, el, theme);
+  for (const el of [...underOf(slide, frame), ...slide.els]) await drawEl(ctx, el, theme);
   if (footer && footerOn(footer, slide)) {
     const dark = (slide.bg ?? layoutBg(slide.layout)) === "@alt";
     ctx.font = `400 22px '${theme.body}', system-ui, sans-serif`;
@@ -208,9 +227,11 @@ export async function deckThumb(deck: Deck): Promise<string | undefined> {
   if (typeof document === "undefined" || !deck.slides[0]) return undefined;
   try {
     const th = themeOf(deck);
+    const frame = frameOf(deck);
+    await registerFonts(deck.fonts);
     // Las fuentes web deben estar cargadas antes de pintar en el lienzo.
     await Promise.all([`${th.headWeight} 40px '${th.head}'`, `700 40px '${th.body}'`, `400 40px '${th.body}'`].map((f) => document.fonts?.load(f).catch(() => undefined)));
-    const cv = await renderSlide(deck.slides[0], th, 480, deck.footer ? { f: deck.footer, n: 1 } : undefined);
+    const cv = await renderSlide(deck.slides[0], th, frame.w >= frame.h ? 480 : 300, deck.footer ? { f: deck.footer, n: 1 } : undefined, frame);
     return cv.toDataURL("image/jpeg", 0.84);
   } catch { return undefined; }
 }

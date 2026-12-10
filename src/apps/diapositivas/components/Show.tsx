@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Eraser, Monitor, MousePointer2, Pause, PenLine, Play, RotateCcw, X } from "lucide-react";
 import { tt } from "@/suite/i18n";
-import { SH, SW, themeOf, type Deck, type Slide } from "../lib/model";
+import { DEFAULT_FRAME, frameOf, themeOf, type Deck, type Frame, type Slide } from "../lib/model";
 import { SlideStage, buildSteps } from "./SlideView";
 
 const CHANNEL = "clara-show";
@@ -17,25 +17,27 @@ type Msg = { type: "pos"; pos: Pos; deck?: Deck } | { type: "hello" } | { type: 
 type Tool = "none" | "laser" | "pen";
 const INK = ["#E5484D", "#F5C518", "#2F6BC4", "#111111"];
 
-function useFit(ref: React.RefObject<HTMLElement | null>, pad = 0) {
+function useFit(ref: React.RefObject<HTMLElement | null>, pad = 0, frame: Frame = DEFAULT_FRAME) {
   const [s, setS] = useState(0.5);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => { const r = el.getBoundingClientRect(); setS(Math.max(0.05, Math.min((r.width - pad) / SW, (r.height - pad) / SH))); });
+    const ro = new ResizeObserver(() => { const r = el.getBoundingClientRect(); setS(Math.max(0.05, Math.min((r.width - pad) / frame.w, (r.height - pad) / frame.h))); });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [ref, pad]);
+  }, [ref, pad, frame.w, frame.h]);
   return s;
 }
 
 /** Diapositiva actual con su transición de entrada. */
-function Stage({ slides, deck, pos, scale, black, ink, laser, tool, inkColor, onInk, onLaser, onLink, done }: {
+function Stage({ slides, deck, pos, scale, black, ink, laser, tool, inkColor, onInk, onLaser, onLink, done, playMedia }: {
   slides: Slide[]; deck: Deck; pos: Pos; scale: number; black?: "black" | "white" | null;
   ink?: Stroke[]; laser?: [number, number] | null; tool?: Tool; inkColor?: string;
-  onInk?: (s: Stroke[]) => void; onLaser?: (p: [number, number] | null) => void; onLink?: (l: string) => void; done?: boolean;
+  onInk?: (s: Stroke[]) => void; onLaser?: (p: [number, number] | null) => void; onLink?: (l: string) => void; done?: boolean; playMedia?: boolean;
 }) {
   const theme = themeOf(deck);
+  const frame = frameOf(deck);
+  const SW = frame.w, SH = frame.h;
   const prev = useRef<{ i: number; slide: Slide | null }>({ i: pos.i, slide: null });
   const [outgoing, setOutgoing] = useState<{ slide: Slide; key: number; dir: 1 | -1 } | null>(null);
   const slide = slides[pos.i];
@@ -89,8 +91,8 @@ function Stage({ slides, deck, pos, scale, black, ink, laser, tool, inkColor, on
   );
   return (
     <div className="cl-show-stage" style={{ width: SW * scale, height: SH * scale, "--cl-dur": `${slide.trans?.dur ?? 0.6}s`, "--cl-dir": outgoing?.dir ?? 1 } as React.CSSProperties}>
-      {outgoing && <SlideStage key={`o${outgoing.key}`} slide={outgoing.slide} theme={theme} scale={scale} className={`cl-tr-out is-${tr?.kind}`} footer={footer(outgoing.slide)} />}
-      <SlideStage key={`s${slide.id}`} slide={slide} theme={theme} scale={scale} step={pos.step} className={tr ? `cl-tr-in is-${tr.kind}` : undefined} footer={footer(slide)} onLink={onLink}>{overlay}</SlideStage>
+      {outgoing && <SlideStage key={`o${outgoing.key}`} slide={outgoing.slide} theme={theme} scale={scale} className={`cl-tr-out is-${tr?.kind}`} footer={footer(outgoing.slide)} frame={frame} />}
+      <SlideStage key={`s${slide.id}`} slide={slide} theme={theme} scale={scale} step={pos.step} className={tr ? `cl-tr-in is-${tr.kind}` : undefined} footer={footer(slide)} onLink={onLink} frame={frame} live={playMedia}>{overlay}</SlideStage>
       {black && <div className={`cl-blank is-${black}`} />}
       {done && <div className="cl-blank is-black cl-done">{tt("Fin de la presentación. Haz clic para salir.")}</div>}
     </div>
@@ -129,7 +131,8 @@ export function Show({ deck, start, presenter, onExit }: { deck: Deck; start: nu
   const [cursor, setCursor] = useState(true);
   const rootRef = useRef<HTMLDivElement>(null);
   const mainRef = useRef<HTMLDivElement>(null);
-  const scale = useFit(mainRef, mode ? 24 : 0);
+  const [audience, setAudience] = useState(false);
+  const scale = useFit(mainRef, mode ? 24 : 0, frameOf(deck));
   const chan = useRef<BroadcastChannel | null>(null);
   const theme = themeOf(deck);
   const doneRef = useRef(false);
@@ -228,6 +231,8 @@ export function Show({ deck, start, presenter, onExit }: { deck: Deck; start: nu
     const url = `${location.pathname}?audience=1`;
     const w = window.open(url, "clara-publico", "popup,width=1280,height=720");
     if (!w) return;
+    // El vídeo y el audio suenan en la ventana del público, no en la del orador
+    setAudience(true);
     setTimeout(() => chan.current?.postMessage({ type: "pos", pos, deck } satisfies Msg), 800);
   };
 
@@ -239,7 +244,7 @@ export function Show({ deck, start, presenter, onExit }: { deck: Deck; start: nu
     return (
       <div ref={rootRef} className={`cl-show${cursor && tool !== "laser" ? "" : " no-cursor"}`} onMouseMove={() => setCursor(true)} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}
         onClick={(e) => { if (e.clientX < window.innerWidth * 0.18) prev(); else next(); }}>
-        <div ref={mainRef} className="cl-show-main"><Stage slides={slides} deck={deck} pos={pos} scale={scale} black={black} done={done} tool={tool} inkColor={inkColor} ink={ink[slides[pos.i]?.id ?? ""]} laser={laser} onLaser={setLaser} onLink={onLink} onInk={(st) => { const id = slides[pos.i]?.id; if (id) setInk((m) => ({ ...m, [id]: st })); }} /></div>
+        <div ref={mainRef} className="cl-show-main"><Stage slides={slides} deck={deck} pos={pos} scale={scale} black={black} done={done} tool={tool} inkColor={inkColor} ink={ink[slides[pos.i]?.id ?? ""]} laser={laser} onLaser={setLaser} onLink={onLink} playMedia={!audience} onInk={(st) => { const id = slides[pos.i]?.id; if (id) setInk((m) => ({ ...m, [id]: st })); }} /></div>
         <div className={`cl-show-hud${cursor ? " is-on" : ""}`} onClick={(e) => e.stopPropagation()}>
           <button type="button" onClick={prev} aria-label={tt("Anterior")}><ChevronLeft size={18} /></button>
           <span>{pos.i + 1} / {slides.length}</span>
@@ -271,11 +276,11 @@ export function Show({ deck, start, presenter, onExit }: { deck: Deck; start: nu
       </header>
       <div className="cl-pr-body">
         <div className="cl-pr-main" ref={mainRef} onClick={next}>
-          <Stage slides={slides} deck={deck} pos={pos} scale={scale} black={black} done={done} tool={tool} inkColor={inkColor} ink={ink[slides[pos.i]?.id ?? ""]} laser={laser} onLaser={setLaser} onLink={onLink} onInk={(st) => { const id = slides[pos.i]?.id; if (id) setInk((m) => ({ ...m, [id]: st })); }} />
+          <Stage slides={slides} deck={deck} pos={pos} scale={scale} black={black} done={done} tool={tool} inkColor={inkColor} ink={ink[slides[pos.i]?.id ?? ""]} laser={laser} onLaser={setLaser} onLink={onLink} playMedia={!audience} onInk={(st) => { const id = slides[pos.i]?.id; if (id) setInk((m) => ({ ...m, [id]: st })); }} />
         </div>
         <aside className="cl-pr-side">
           <div className="cl-pr-label">{upcoming === cur ? tt("Siguiente animación") : tt("Siguiente")}</div>
-          {upcoming ? <SlideStage slide={upcoming} theme={theme} scale={0.17} step={upcoming === cur ? pos.step + 1 : 0} className="cl-pr-next" /> : <div className="cl-pr-end">{tt("Fin de la presentación")}</div>}
+          {upcoming ? <SlideStage slide={upcoming} theme={theme} scale={0.17 * 1920 / Math.max(frameOf(deck).w, frameOf(deck).h * 16 / 9)} frame={frameOf(deck)} step={upcoming === cur ? pos.step + 1 : 0} className="cl-pr-next" /> : <div className="cl-pr-end">{tt("Fin de la presentación")}</div>}
           <div className="cl-pr-label">{tt("Notas")}</div>
           <div className="cl-pr-notes">{cur?.notes || <span className="cl-muted">{tt("Esta diapositiva no tiene notas.")}</span>}</div>
         </aside>
@@ -309,7 +314,7 @@ export function Audience() {
   const [laser, setLaser] = useState<[number, number] | null>(null);
   const [done, setDone] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  const scale = useFit(ref);
+  const scale = useFit(ref, 0, frameOf(state?.deck));
   useEffect(() => {
     const c = new BroadcastChannel(CHANNEL);
     c.onmessage = (e: MessageEvent<Msg>) => {
@@ -328,7 +333,7 @@ export function Audience() {
   return (
     <div className="cl-show" ref={ref} onDoubleClick={() => void ref.current?.requestFullscreen?.().catch(() => {})}>
       <div className="cl-show-main">
-        {state ? <Stage slides={slides} deck={state.deck} pos={state.pos} scale={scale} black={black ? "black" : null} ink={ink[slides[state.pos.i]?.id ?? ""]} laser={laser} done={done} /> : <p className="cl-show-wait">{tt("Esperando a la vista del orador…")}</p>}
+        {state ? <Stage slides={slides} deck={state.deck} pos={state.pos} scale={scale} black={black ? "black" : null} ink={ink[slides[state.pos.i]?.id ?? ""]} laser={laser} done={done} playMedia /> : <p className="cl-show-wait">{tt("Esperando a la vista del orador…")}</p>}
       </div>
     </div>
   );

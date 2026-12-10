@@ -4,7 +4,7 @@
  */
 import JSZip from "jszip";
 import { tt } from "@/suite/i18n";
-import { SH, SW, THEMES, themeOf, color, elId, fontName, slideId, type AnimKind, type ChartEl, type Deck, type El, type Footer, type ThemeId, type ShapeKind, type Slide, type TextStyle, type Theme, type TransKind } from "./model";
+import { SIZES, THEMES, bgOf, frameOf, underOf, themeOf, color, elId, fontName, slideId, type AnimKind, type ChartEl, type Deck, type El, type Footer, type ThemeId, type ShapeKind, type Slide, type TextStyle, type Theme, type TransKind } from "./model";
 import { footerDate, footerOn } from "../components/SlideView";
 import { clean } from "./sanitize";
 
@@ -96,10 +96,16 @@ function arcPoints(kind: "quarter" | "half", w: number, h: number, flip = 0) {
   }
 }
 
+const MEDIA_EXT: Record<string, string> = { "video/mp4": "mp4", "video/webm": "webm", "video/quicktime": "mov", "video/x-m4v": "m4v", "audio/mpeg": "mp3", "audio/mp3": "mp3", "audio/mp4": "m4a", "audio/x-m4a": "m4a", "audio/aac": "aac", "audio/wav": "wav", "audio/x-wav": "wav", "audio/wave": "wav", "audio/ogg": "ogg", "audio/webm": "weba" };
+const MEDIA_MIME: Record<string, string> = Object.fromEntries([...Object.entries(MEDIA_EXT).reverse().map(([m, e]) => [e, m]), ["mpeg", "video/mpeg"], ["mpg", "video/mpeg"], ["avi", "video/x-msvideo"], ["wmv", "video/x-ms-wmv"], ["wma", "audio/x-ms-wma"]]);
+
 export async function exportPptx(deck: Deck): Promise<Blob> {
   const { default: PptxGenJS } = await import("pptxgenjs");
   const pptx = new PptxGenJS();
-  pptx.layout = "LAYOUT_WIDE";
+  const frame = frameOf(deck);
+  const SW = frame.w, SH = frame.h;
+  if (deck.size && deck.size !== "16:9") { pptx.defineLayout({ name: "CLARA", width: SW / IN, height: SH / IN }); pptx.layout = "CLARA"; }
+  else pptx.layout = "LAYOUT_WIDE";
   pptx.title = deck.title;
   pptx.company = "Gremio";
   const t = themeOf(deck);
@@ -111,11 +117,13 @@ export async function exportPptx(deck: Deck): Promise<Blob> {
   const shadow = { type: "outer" as const, blur: 10, offset: 7, angle: 90, color: "000000", opacity: 0.28 };
   deck.slides.forEach((s, si) => {
     const sl = pptx.addSlide();
-    sl.background = { color: hex(color(s.bg ?? "@bg", t, t.bg)) };
+    sl.background = { color: hex(color(bgOf(s, frame), t, t.bg)) };
     if (s.hidden) sl.hidden = true;
     if (s.notes) sl.addNotes(s.notes);
-    for (const el of s.els) {
-      const pos = { x: el.x / IN, y: el.y / IN, w: Math.max(1, el.w) / IN, h: Math.max(1, el.h) / IN, rotate: el.rot ?? 0, objectName: el.id,
+    // Los elementos del patrón van primero, con un nombre que permite reconocerlos al importar
+    const all: [El, string][] = [...underOf(s, frame).map((e): [El, string] => [e, `clara-master-${e.id}`]), ...s.els.map((e): [El, string] => [e, e.id])];
+    for (const [el, objectName] of all) {
+      const pos = { x: el.x / IN, y: el.y / IN, w: Math.max(1, el.w) / IN, h: Math.max(1, el.h) / IN, rotate: el.rot ?? 0, objectName,
         ...(el.shadow ? { shadow } : {}), ...(link(el.link) ? { hyperlink: link(el.link) } : {}) };
       const transparency = el.opacity !== undefined ? Math.round((1 - el.opacity) * 100) : 0;
       if (el.kind === "text") {
@@ -138,6 +146,11 @@ export async function exportPptx(deck: Deck): Promise<Blob> {
         const fs = (el.size ?? 28) * PT;
         const rows = el.rows.map((r, i) => r.map((c) => ({ text: c, options: i === 0 && el.header !== false ? { bold: true, color: "FFFFFF", fill: { color: acc } } : { color: hex(t.ink) } })));
         sl.addTable(rows, { ...pos, fontFace: t.body, fontSize: fs, border: { type: "solid", pt: 0.75, color: hex(t.muted) }, rowH: pos.h / Math.max(1, el.rows.length), margin: 0.08 });
+      } else if (el.kind === "media") {
+        const mime = (el.mime ?? (/^data:([^;,]+)/.exec(el.src)?.[1] ?? "")).toLowerCase();
+        if (el.src.startsWith("data:")) {
+          sl.addMedia({ ...pos, type: el.media, data: el.src.slice(5), extn: MEDIA_EXT[mime] ?? (el.media === "video" ? "mp4" : "mp3"), ...(el.poster ? { cover: el.poster } : {}) });
+        } else if (el.poster) sl.addImage({ data: el.poster, ...pos, hyperlink: { url: el.src } });
       } else if (el.kind === "chart") {
         const type = el.chart === "bar" ? pptx.ChartType.bar : el.chart === "line" ? pptx.ChartType.line : pptx.ChartType.doughnut;
         const data = el.series.map((se) => ({ name: se.name, labels: el.labels, values: se.values }));
@@ -223,6 +236,10 @@ async function finishPptx(buf: ArrayBuffer, deck: Deck): Promise<Blob> {
     const f = zip.file(path);
     if (!f) continue;
     let xml = await f.async("text");
+    // El audio sale marcado como vídeo: se corrige según el tipo de la relación
+    const relPath = `ppt/slides/_rels/slide${i + 1}.xml.rels`;
+    const relXml = await zip.file(relPath)?.async("text");
+    if (relXml) xml = xml.replace(/<a:videoFile r:link="(rId\d+)"\/>/g, (m, rid: string) => (new RegExp(`Id="${rid}" Type="[^"]*/audio"`).test(relXml) ? `<a:audioFile r:link="${rid}"/>` : m));
     // Imágenes: recorte y filtros
     for (const el of s.els) {
       if (el.kind !== "image" || !(el.crop || el.gray || el.bright || el.contrast)) continue;
@@ -404,8 +421,15 @@ export async function importPptx(buf: ArrayBuffer, title: string): Promise<Omit<
   const pres = new DOMParser().parseFromString(await zip.file("ppt/presentation.xml")!.async("text"), "application/xml");
   const sz = q(pres, "p:sldSz");
   const cx = Number(attr(sz, "cx") ?? 12192000), cy = Number(attr(sz, "cy") ?? 6858000);
+  // Tamaño: el formato de Clara más parecido; si ninguno encaja, 16:9 con bandas
+  const ratio = cx / cy;
+  const near = SIZES.map((z) => ({ z, d: Math.abs(z.w / z.h / ratio - 1) })).sort((a, b) => a.d - b.d)[0];
+  const size = near.d < 0.02 ? near.z : SIZES[0];
+  const SW = size.w, SH = size.h;
   const k = Math.min(SW / (cx / EMU), SH / (cy / EMU));
   const ox = (SW - (cx / EMU) * k) / 2, oy = (SH - (cy / EMU) * k) / 2;
+  const masterEls = new Map<string, El>();
+  const noMaster: boolean[] = [];
   const presRels = await relsOf(zip, "ppt/presentation.xml");
   const order = qa(pres, "p:sldId").map((s) => presRels[attr(s, "r:id") ?? ""]).filter(Boolean);
   const slides: Slide[] = [];
@@ -422,6 +446,7 @@ export async function importPptx(buf: ArrayBuffer, title: string): Promise<Omit<
     const rels = await relsOf(zip, path);
     const ext = await extRelsOf(zip, path);
     const els: El[] = [];
+    let sawMaster = false;
     const spids = new Map<string, string>();
     const tree = q(x, "p:spTree");
     /** Datos comunes: id de PowerPoint, enlace del elemento y sombra. */
@@ -433,12 +458,18 @@ export async function importPptx(buf: ArrayBuffer, title: string): Promise<Omit<
       const shadow = !!q(n, "a:outerShdw");
       return { nvId: attr(nv, "id"), extra: { ...(group ? { group } : {}), ...(link ? { link } : {}), ...(shadow ? { shadow: true } : {}) } };
     };
-    const add = (el: El, nvId: string | null) => { els.push(el); if (nvId) spids.set(nvId, el.id); };
+    let masterId: string | null = null;
+    const add = (el: El, nvId: string | null) => {
+      // Elementos del patrón de Clara: vuelven al patrón, no a la diapositiva
+      if (masterId) { sawMaster = true; if (!masterEls.has(masterId)) masterEls.set(masterId, { ...el, id: masterId }); return; }
+      els.push(el); if (nvId) spids.set(nvId, el.id);
+    };
     const visit = async (node: Element, group?: string) => {
       for (const n of Array.from(node.children)) {
         if (n.tagName === "p:grpSp") { await visit(n, group ?? `g${elId()}`); continue; }
         const { nvId, extra } = common(n, group);
         const fname = attr(q(n, "p:cNvPr"), "name") ?? "";
+        masterId = fname.startsWith("clara-master-") ? fname.slice(13) : null;
         if (fname.startsWith("clara-footer-")) {
           const k = fname.slice(13);
           if (k === "text") footer.text = (q(n, "p:txBody")?.textContent ?? "").trim() || undefined;
@@ -462,6 +493,23 @@ export async function importPptx(buf: ArrayBuffer, title: string): Promise<Omit<
             const isTitle = ph === "title" || ph === "ctrTitle";
             add({ id: elId(), kind: "text", ...b, ...extra, html: tx!.html, style: { ...tx!.style, ...(isTitle ? { font: tx!.style.font === "@body" ? "@head" : tx!.style.font, bold: true, size: tx!.style.size ?? 72 } : {}) }, ...(fill ? { fill } : {}), role: isTitle ? "title" : ph === "subTitle" ? "subtitle" : ph ? "body" : undefined }, nvId);
           }
+        } else if (n.tagName === "p:pic" && (q(n, "a:videoFile") || q(n, "a:audioFile"))) {
+          // Vídeo o audio incrustado: el archivo va en p14:media y la portada en a:blip
+          const b = box(q(n, "a:xfrm"));
+          const mext = (() => { const r0 = attr(q(n, "p14:media"), "r:embed") ?? attr(q(n, "a:videoFile") ?? q(n, "a:audioFile"), "r:link"); return r0 && rels[r0] ? rels[r0].split(".").pop()!.toLowerCase() : ""; })();
+          const isVideo = !!q(n, "a:videoFile") && !(MEDIA_MIME[mext] ?? "").startsWith("audio/");
+          const mrid = attr(q(n, "p14:media"), "r:embed") ?? attr(q(n, isVideo ? "a:videoFile" : "a:audioFile"), "r:link");
+          const target = mrid ? rels[mrid] : undefined;
+          const file = target ? zip.file(target) : null;
+          if (!file) continue;
+          const ext = target!.split(".").pop()!.toLowerCase();
+          const mime = MEDIA_MIME[ext] ?? (isVideo ? "video/mp4" : "audio/mpeg");
+          const prid = attr(q(n, "a:blip"), "r:embed");
+          const pf = prid && rels[prid] ? zip.file(rels[prid]) : null;
+          const pext = prid ? rels[prid].split(".").pop()!.toLowerCase() : "";
+          const poster = pf && isVideo ? `data:${pext === "jpg" || pext === "jpeg" ? "image/jpeg" : "image/png"};base64,${await pf.async("base64")}` : undefined;
+          const descr = attr(q(n, "p:cNvPr"), "descr") ?? attr(q(n, "p:cNvPr"), "name") ?? undefined;
+          add({ id: elId(), kind: "media", media: isVideo ? "video" : "audio", ...b, ...extra, src: `data:${mime};base64,${await file.async("base64")}`, mime, ...(poster ? { poster } : {}), ...(descr ? { name: descr } : {}) }, nvId);
         } else if (n.tagName === "p:pic") {
           const b = box(q(n, "a:xfrm"));
           const rid = attr(q(n, "a:blip"), "r:embed");
@@ -529,6 +577,7 @@ export async function importPptx(buf: ArrayBuffer, title: string): Promise<Omit<
       ...(attr(q(x, "p:sld"), "show") === "0" ? { hidden: true } : {}),
     });
     paths.push(path);
+    noMaster.push(!sawMaster);
   }
   if (!slides.length) throw new Error(tt("El archivo no contiene diapositivas."));
   // Enlaces a otras diapositivas: de la ruta interna al id de Clara
@@ -538,6 +587,19 @@ export async function importPptx(buf: ArrayBuffer, title: string): Promise<Omit<
   // Un tema de Clara exportado vuelve como ese tema
   const builtIn = custom && Object.values(THEMES).find((b) => b.name === custom.name && b.a.every((c, i) => c.toUpperCase() === custom.a[i]?.toUpperCase()));
   const hasFooter = Object.values(footer).some(Boolean);
+  // Patrón: los elementos de Clara, o el fondo del patrón de PowerPoint
+  let master: Deck["master"];
+  if (masterEls.size) {
+    master = { els: [...masterEls.values()] };
+    slides.forEach((sl, i) => { if (noMaster[i]) sl.noMaster = true; });
+  } else {
+    const mf = zip.file("ppt/slideMasters/slideMaster1.xml");
+    if (mf) {
+      const mx = new DOMParser().parseFromString(await mf.async("text"), "application/xml");
+      const mbg = srgb(q(q(mx, "p:bg") ?? mx.createElement("x"), "a:solidFill"));
+      if (mbg) master = { els: [], bg: mbg };
+    }
+  }
   const loop = /<p:showPr[^>]*loop="1"/.test(await zip.file("ppt/presProps.xml")?.async("text") ?? "");
-  return { title, theme: builtIn ? (builtIn.id as ThemeId) : custom ? "custom" : "minimo", ...(custom && !builtIn ? { custom } : {}), ...(loop ? { loop } : {}), ...(hasFooter ? { footer } : {}), slides };
+  return { title, theme: builtIn ? (builtIn.id as ThemeId) : custom ? "custom" : "minimo", ...(custom && !builtIn ? { custom } : {}), ...(loop ? { loop } : {}), ...(hasFooter ? { footer } : {}), ...(size.id !== "16:9" ? { size: size.id } : {}), ...(master ? { master } : {}), slides };
 }

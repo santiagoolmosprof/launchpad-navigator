@@ -2,11 +2,16 @@
 import { useEffect, useRef, useState } from "react";
 import {
   AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter,
-  ArrowDown, ArrowUp, BringToFront, ChevronsDown, ChevronsUp, Copy, EyeOff, Group, ImageUp, Lock, Minus, Plus, RotateCw, SendToBack, Trash2, Ungroup, Unlock,
+  ArrowDown, ArrowUp, BringToFront, ChevronsDown, ChevronsUp, Copy, EyeOff, Group, ImageUp, LayoutTemplate, Lock, Minus, Plus, RotateCw, SendToBack, Trash2, Type, Ungroup, Unlock, Upload, X,
 } from "lucide-react";
+import { toast } from "sonner";
 import { tt } from "@/suite/i18n";
-import { FONTS, LAYOUTS, THEMES, THEME_COLORS, color, layoutEls, layoutBg, newSlide, type AnimKind, type ChartEl, type El, type LayoutId, type Slide, type TableEl, type TextStyle, type Theme, type ThemeId, type TransKind, type Deck } from "../lib/model";
+import { DEFAULT_FRAME, FONTS, LAYOUTS, SH, SIZES, SW, THEMES, THEME_COLORS, color, frameOf, layoutEls, layoutBg, newSlide, resizeDeck, resizeEls, type AnimKind, type ChartEl, type El, type Frame, type LayoutId, type SizeId, type Slide, type TableEl, type TextStyle, type Theme, type ThemeId, type TransKind, type Deck } from "../lib/model";
 import { SlideStage } from "./SlideView";
+import { fontChoices, googleFont, readFontFile, registerFonts } from "../lib/fonts";
+
+/** Escala para que una diapositiva de cualquier tamaño quepa en la caja de una de 16:9. */
+export const fitScale = (scale: number, f: Frame) => scale * Math.min(SW / f.w, SH / f.h);
 import { slideTitle, type Crop } from "../lib/model";
 
 /* ───────────── Controles comunes ───────────── */
@@ -79,7 +84,7 @@ export function Thumbs({ deck, theme, current, onPick, onMove, onContext, onAdd,
           onDrop={(e) => { e.preventDefault(); setOver(null); if (drag.current !== null && drag.current !== i) onMove(drag.current, i); drag.current = null; }}
           onClick={() => onPick(i)} onDoubleClick={onOpen ? () => onOpen(i) : undefined} onContextMenu={(e) => { e.preventDefault(); onPick(i); onContext(e, i); }}>
           <span className="cl-thumb-n">{i + 1}</span>
-          <div className="cl-thumb-img"><SlideStage slide={s} theme={theme} scale={scale} footer={deck.footer ? { f: deck.footer, n: i + 1 } : undefined} /></div>
+          <div className="cl-thumb-img"><SlideStage slide={s} theme={theme} scale={fitScale(scale, frameOf(deck))} frame={frameOf(deck)} footer={deck.footer ? { f: deck.footer, n: i + 1 } : undefined} /></div>
           {s.hidden && <EyeOff className="cl-thumb-hid" size={13} />}
           {s.trans?.kind && s.trans.kind !== "none" && <span className="cl-thumb-tr" title={tt("Con transición")} />}
           {grid && <span className="cl-thumb-cap">{slideTitle(s) || tt("Diapositiva {0}", i + 1)}{s.auto ? ` · ${s.auto} s` : ""}</span>}
@@ -105,6 +110,9 @@ type Props = {
   arrange: (op: "front" | "forward" | "backward" | "back") => void;
   align: (op: "left" | "hcenter" | "right" | "top" | "vcenter" | "bottom" | "dh" | "dv") => void;
   remove: () => void; duplicate: () => void; replaceImage: () => void;
+  /** Editando el patrón de diapositivas en lugar de una diapositiva. */
+  master?: boolean;
+  setMaster: (on: boolean) => void;
 };
 
 const TRANS: { id: TransKind; label: string }[] = [
@@ -116,11 +124,11 @@ const ANIMS: { id: AnimKind | "none"; label: string }[] = [
   { id: "fly", label: tt("Entrar volando") }, { id: "zoom", label: tt("Crecer") }, { id: "wipe", label: tt("Barrido") },
 ];
 const DIRS = [{ id: "left", label: tt("Desde la izquierda") }, { id: "right", label: tt("Desde la derecha") }, { id: "up", label: tt("Desde abajo") }, { id: "down", label: tt("Desde arriba") }] as const;
-const KIND_LABEL: Record<El["kind"], string> = { text: tt("Texto"), shape: tt("Forma"), image: tt("Imagen"), line: tt("Línea"), table: tt("Tabla"), chart: tt("Gráfico") };
+const KIND_LABEL: Record<El["kind"], string> = { text: tt("Texto"), shape: tt("Forma"), image: tt("Imagen"), line: tt("Línea"), table: tt("Tabla"), chart: tt("Gráfico"), media: tt("Vídeo o audio") };
 
 /** Aplica un diseño conservando los textos con el mismo papel y los elementos añadidos a mano. */
-export function applyLayout(s: Slide, id: LayoutId): Slide {
-  const fresh = layoutEls(id);
+export function applyLayout(s: Slide, id: LayoutId, frame: Frame = DEFAULT_FRAME): Slide {
+  const fresh = resizeEls(layoutEls(id), [SW, SH], [frame.w, frame.h]);
   const pool = { title: s.els.filter((e) => e.role === "title"), subtitle: s.els.filter((e) => e.role === "subtitle" || e.role === "number"), body: s.els.filter((e) => e.role === "body") };
   const els = fresh.map((e) => {
     const key = e.role === "number" ? "subtitle" : e.role;
@@ -152,7 +160,73 @@ export function Inspector(p: Props) {
   );
 }
 
-function SlidePanel({ deck, slide, theme, setTheme, editSlide, editAll, editDeck }: Props) {
+function SlidePanel(p: Props) {
+  const { deck, slide, theme, editSlide, editDeck, master, setMaster } = p;
+  if (master) return <>
+    <div className="cl-master-note">
+      <LayoutTemplate size={16} />
+      <p>{tt("Lo que pongas en el patrón aparece detrás de todas las diapositivas. Cada diapositiva puede ocultarlo.")}</p>
+      <button type="button" className="st-action is-primary" onClick={() => setMaster(false)}>{tt("Cerrar el patrón")}</button>
+    </div>
+    <Section title={tt("Fondo")}>
+      <div className="cl-row">
+        <ColorField label={tt("Color de fondo")} value={slide.bg ?? "@bg"} theme={theme} onChange={(c) => editSlide((s) => ({ ...s, bg: c === "@bg" ? undefined : c }))} />
+      </div>
+    </Section>
+    <SizeSection deck={deck} editDeck={editDeck} />
+    <FontsSection deck={deck} editDeck={editDeck} />
+  </>;
+  return <SlideOptions {...p} />;
+}
+
+function SizeSection({ deck, editDeck }: Pick<Props, "deck" | "editDeck">) {
+  return (
+    <Section title={tt("Tamaño de las diapositivas")}>
+      <select className="st-select" aria-label={tt("Tamaño de las diapositivas")} value={deck.size ?? "16:9"} onChange={(e) => editDeck((d) => resizeDeck(d, e.target.value as SizeId))}>
+        {SIZES.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
+      </select>
+      <p className="cl-hint">{tt("Los elementos se adaptan al nuevo tamaño.")}</p>
+    </Section>
+  );
+}
+
+function FontsSection({ deck, editDeck }: Pick<Props, "deck" | "editDeck">) {
+  const ref = useRef<HTMLInputElement>(null);
+  const [gf, setGf] = useState("");
+  const [busy, setBusy] = useState(false);
+  const add = async (list: NonNullable<Deck["fonts"]>) => {
+    await registerFonts(list);
+    editDeck((d) => ({ ...d, fonts: [...(d.fonts ?? []).filter((f) => !list.some((n) => n.name === f.name && (n.weight ?? 400) === (f.weight ?? 400) && n.style === f.style)), ...list] }));
+    toast.success(tt("Fuente «{0}» añadida", list[0].name));
+  };
+  const names = [...new Set((deck.fonts ?? []).map((f) => f.name))];
+  return (
+    <Section title={tt("Fuentes propias")}>
+      {names.length > 0 && <ul className="cl-fonts">
+        {names.map((n) => (
+          <li key={n}><span style={{ fontFamily: `'${n}'` }}>{n}</span><em>{((c) => (c === 1 ? tt("1 estilo") : tt("{0} estilos", c)))((deck.fonts ?? []).filter((f) => f.name === n).length)}</em>
+            <button type="button" className="cl-ibtn" title={tt("Quitar fuente")} aria-label={tt("Quitar fuente")} onClick={() => editDeck((d) => ({ ...d, fonts: (d.fonts ?? []).filter((f) => f.name !== n) }))}><X size={13} /></button></li>
+        ))}
+      </ul>}
+      <input ref={ref} type="file" hidden multiple accept=".ttf,.otf,.woff,.woff2" onChange={(e) => {
+        const files = [...(e.target.files ?? [])]; e.target.value = "";
+        void Promise.all(files.map(readFontFile)).then(add, () => toast.error(tt("No se pudo leer la fuente. Usa archivos TTF, OTF, WOFF o WOFF2.")));
+      }} />
+      <button type="button" className="cl-small" onClick={() => ref.current?.click()}><Upload size={12} /> {tt("Subir fuente…")}</button>
+      <div className="cl-row">
+        <input className="st-input" placeholder={tt("Nombre en Google Fonts")} aria-label={tt("Nombre en Google Fonts")} value={gf} onChange={(e) => setGf(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter") (e.currentTarget.nextElementSibling as HTMLButtonElement | null)?.click(); }} />
+        <button type="button" className="st-action" disabled={!gf.trim() || busy} onClick={() => {
+          setBusy(true);
+          void googleFont(gf).then((l) => { setGf(""); return add(l); }, () => toast.error(tt("No se encontró «{0}» en Google Fonts o no hay conexión.", gf))).finally(() => setBusy(false));
+        }}><Type size={13} /> {busy ? tt("Descargando…") : tt("Añadir")}</button>
+      </div>
+      <p className="cl-hint">{tt("Las fuentes se guardan dentro de la presentación y funcionan sin conexión.")}</p>
+    </Section>
+  );
+}
+
+function SlideOptions({ deck, slide, theme, setTheme, editSlide, editAll, editDeck, setMaster }: Props) {
   const ids: (ThemeId | "custom")[] = [...(deck.custom ? ["custom" as const] : []), ...(Object.keys(THEMES) as ThemeId[])];
   const ft = deck.footer ?? {};
   const setF = (p: Partial<NonNullable<Deck["footer"]>>) => editDeck((d) => ({ ...d, footer: { ...d.footer, ...p } }));
@@ -176,7 +250,7 @@ function SlidePanel({ deck, slide, theme, setTheme, editSlide, editAll, editDeck
     <Section title={tt("Diseño")}>
       <div className="cl-layouts">
         {LAYOUTS.map((l) => (
-          <button key={l.id} type="button" className={`cl-layout${slide.layout === l.id ? " is-on" : ""}`} title={l.name} onClick={() => editSlide((s) => applyLayout(s, l.id))}>
+          <button key={l.id} type="button" className={`cl-layout${slide.layout === l.id ? " is-on" : ""}`} title={l.name} onClick={() => editSlide((s) => applyLayout(s, l.id, frameOf(deck)))}>
             <SlideStage slide={{ ...newSlide(l.id, { title: l.id === "number" ? "87 %" : l.name, sub: " ", body: "<p> </p>" }), id: `lay-${l.id}` }} theme={theme} scale={0.052} />
             <span>{l.name}</span>
           </button>
@@ -209,17 +283,24 @@ function SlidePanel({ deck, slide, theme, setTheme, editSlide, editAll, editDeck
         <button type="button" className="cl-link" onClick={() => editAll((s) => ({ ...s, auto: slide.auto }))}>{tt("Aplicar a todas")}</button></div>}
       <label className="cl-check"><input type="checkbox" checked={!!deck.loop} onChange={(e) => editDeck((d) => ({ ...d, loop: e.target.checked || undefined }))} /> {tt("Repetir al terminar")}</label>
     </Section>
+    <Section title={tt("Patrón de diapositivas")}>
+      <button type="button" className="cl-small" onClick={() => setMaster(true)}><LayoutTemplate size={12} /> {tt("Editar el patrón…")}</button>
+      {deck.master && (deck.master.els.length > 0 || deck.master.bg) && <label className="cl-check"><input type="checkbox" checked={!!slide.noMaster} onChange={(e) => editSlide((s) => ({ ...s, noMaster: e.target.checked || undefined }))} /> {tt("Ocultar el patrón en esta diapositiva")}</label>}
+    </Section>
+    <SizeSection deck={deck} editDeck={editDeck} />
+    <FontsSection deck={deck} editDeck={editDeck} />
   </>;
 }
 
-function TextSection({ st, theme, set }: { st: TextStyle; theme: Theme; set: (f: (s: TextStyle) => TextStyle) => void }) {
+function TextSection({ st, theme, set, deck }: { st: TextStyle; theme: Theme; set: (f: (s: TextStyle) => TextStyle) => void; deck: Deck }) {
   return (
     <Section title={tt("Texto")}>
       <div className="cl-row">
         <select className="st-select" aria-label={tt("Tipo de letra")} value={st.font ?? "@body"} onChange={(e) => set((s) => ({ ...s, font: e.target.value }))}>
           <option value="@head">{tt("Títulos del tema ({0})", theme.head)}</option>
           <option value="@body">{tt("Cuerpo del tema ({0})", theme.body)}</option>
-          {FONTS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+          {fontChoices(deck).map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+          {st.font && st.font[0] !== "@" && !fontChoices(deck).some((f) => f.id === st.font) && <option value={st.font}>{st.font}</option>}
         </select>
       </div>
       <div className="cl-row">
@@ -387,6 +468,13 @@ function FormatPanel({ deck, sel, theme, editEls, arrange, align, remove, duplic
         <div className="cl-row"><span className="cl-lbl">{tt("Contraste")}</span><input type="range" min={-60} max={60} value={first.contrast ?? 0} onChange={(ev) => editEls((e) => (e.kind === "image" ? { ...e, contrast: Number(ev.target.value) || undefined } : e))} aria-label={tt("Contraste")} /><em className="cl-pct">{first.contrast ?? 0}</em></div>
         <label className="cl-field"><span>{tt("Texto alternativo")}</span><input className="st-input" value={first.alt ?? ""} onChange={(ev) => editEls((e) => (e.kind === "image" ? { ...e, alt: ev.target.value || undefined } : e))} /></label>
       </>}
+      {same === "media" && first.kind === "media" && <>
+        {first.name && <p className="cl-hint">{first.name}</p>}
+        <label className="cl-check"><input type="checkbox" checked={!!first.autoplay} onChange={(ev) => editEls((e) => (e.kind === "media" ? { ...e, autoplay: ev.target.checked || undefined } : e))} /> {tt("Reproducir al llegar a la diapositiva")}</label>
+        <label className="cl-check"><input type="checkbox" checked={!!first.loop} onChange={(ev) => editEls((e) => (e.kind === "media" ? { ...e, loop: ev.target.checked || undefined } : e))} /> {tt("Repetir")}</label>
+        {first.media === "video" && <label className="cl-check"><input type="checkbox" checked={!!first.muted} onChange={(ev) => editEls((e) => (e.kind === "media" ? { ...e, muted: ev.target.checked || undefined } : e))} /> {tt("Sin sonido")}</label>}
+        <p className="cl-hint">{tt("Al presentar, haz clic en el elemento para reproducir o pausar.")}</p>
+      </>}
       {same === "table" && first.kind === "table" && <>
         <div className="cl-row"><span className="cl-lbl">{tt("Encabezado")}</span><ColorField label={tt("Color del encabezado")} value={first.accent ?? "@a1"} theme={theme} onChange={(c) => editEls((e) => (e.kind === "table" ? { ...e, accent: c } : e))} />
           <Num label={tt("Tamaño")} value={first.size ?? 28} min={10} max={80} onChange={(n) => editEls((e) => (e.kind === "table" ? { ...e, size: n } : e))} /></div>
@@ -394,7 +482,7 @@ function FormatPanel({ deck, sel, theme, editEls, arrange, align, remove, duplic
       {same !== "line" && <label className="cl-check"><input type="checkbox" checked={!!first.shadow} onChange={(ev) => editEls((e) => ({ ...e, shadow: ev.target.checked || undefined }))} /> {tt("Sombra")}</label>}
       <div className="cl-row"><span className="cl-lbl">{tt("Opacidad")}</span><input type="range" min={0} max={100} value={Math.round((first.opacity ?? 1) * 100)} onChange={(ev) => editEls((e) => ({ ...e, opacity: Number(ev.target.value) >= 100 ? undefined : Number(ev.target.value) / 100 }))} aria-label={tt("Opacidad")} /><em className="cl-pct">{Math.round((first.opacity ?? 1) * 100)} %</em></div>
     </Section>
-    {(same === "text" || (same === "shape" && first.kind === "shape" && first.html)) && <TextSection st={(first as { style?: TextStyle }).style ?? {}} theme={theme} set={setT} />}
+    {(same === "text" || (same === "shape" && first.kind === "shape" && first.html)) && <TextSection st={(first as { style?: TextStyle }).style ?? {}} theme={theme} set={setT} deck={deck} />}
     {one && <LinkSection deck={deck} link={one.link} set={(l) => editEls((e) => ({ ...e, link: l }))} />}
     {one?.kind === "table" && <TableEditor el={one} set={(f) => editEls((e) => (e.kind === "table" ? f(e) : e))} />}
     {one?.kind === "chart" && <ChartEditor el={one} set={(f) => editEls((e) => (e.kind === "chart" ? f(e) : e))} />}

@@ -19,6 +19,24 @@
   .cl-canvas .cl-el.is-editing { cursor: text; z-index: 15; }
   .cl-svg { position: absolute; inset: 0; display: block; overflow: visible; }
   .cl-img { display: block; width: 100%; height: 100%; user-select: none; -webkit-user-drag: none; }
+  .cl-media { position: relative; width: 100%; height: 100%; overflow: hidden; background: #111; display: grid; place-items: center; }
+  .cl-media.is-empty { background: repeating-linear-gradient(45deg, #2a2a2a 0 24px, #222 24px 48px); }
+  .cl-media video { width: 100%; height: 100%; object-fit: contain; display: block; background: #000; }
+  .cl-media.is-live { cursor: pointer; }
+  .cl-media-play { position: absolute; left: 50%; top: 50%; width: 22%; aspect-ratio: 1; max-width: 160px; min-width: 40px; transform: translate(-50%, -50%); border-radius: 50%; background: rgb(0 0 0 / 0.55); color: #fff; display: grid; place-items: center; pointer-events: none; }
+  .cl-media-play svg { width: 45%; height: 45%; margin-left: 6%; }
+  .cl-media.is-audio { border-radius: 50%; }
+  .cl-media.is-audio svg { width: 50%; height: 50%; }
+  .cl-el.is-master { pointer-events: none; }
+  .cl-canvas-wrap { position: relative; }
+  .cl-master-bar { position: absolute; top: 4px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 12px; border-radius: 999px; background: var(--brand, var(--app-color)); color: #fff; font-size: 12.5px; font-weight: 600; z-index: 5; white-space: nowrap; }
+  .cl-master-bar .st-action { height: 24px; padding: 0 10px; font-size: 12px; }
+  .cl-master-note { display: grid; gap: 8px; padding: 12px; margin: 4px 0 10px; border-radius: 8px; background: color-mix(in srgb, var(--brand, var(--app-color)) 10%, transparent); font-size: 12.5px; }
+  .cl-master-note p { margin: 0; color: var(--muted-foreground); }
+  .cl-fonts { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; }
+  .cl-fonts li { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+  .cl-fonts li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cl-fonts li em { font-style: normal; font-size: 11px; color: var(--muted-foreground); }
   .cl-img-crop { position: relative; width: 100%; height: 100%; overflow: hidden; }
   .cl-img-crop img { position: absolute; max-width: none; display: block; user-select: none; -webkit-user-drag: none; }
   .cl-grid { position: absolute; inset: 0; pointer-events: none; background-image: linear-gradient(to right, rgb(120 120 140 / 0.22) var(--cl-gw), transparent var(--cl-gw)), linear-gradient(to bottom, rgb(120 120 140 / 0.22) var(--cl-gw), transparent var(--cl-gw)); }
@@ -339,8 +357,7 @@
   .cl-print .cl-stage-box { contain: strict; }
   .cl-print-page { break-after: page; page-break-after: always; }
   .cl-print-page:last-child { break-after: auto; page-break-after: auto; }
-  .cl-print.is-slides .cl-print-page { width: 13.333in; height: 7.5in; overflow: hidden; }
-  .cl-print.is-slides .cl-stage-box { width: 13.333in !important; height: 7.5in !important; }
+  .cl-print.is-slides .cl-print-page { overflow: hidden; }
   .cl-print.is-notes .cl-print-page { display: flex; flex-direction: column; gap: 10mm; }
   .cl-print.is-notes .cl-stage-box { outline: 0.5pt solid #bbb; }
   .cl-print-notes { font: 11pt/1.5 Inter, system-ui, sans-serif; color: #222; white-space: pre-wrap; }

@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { toast, Toaster } from "sonner";
 import {
   AlignCenter, AlignLeft, AlignRight, BarChart3, Bold, ChevronDown, Download, Image as ImageIcon, Italic, List, ListOrdered, Minus, MonitorPlay, PanelBottom, Play, Plus, Redo2, Shapes, Strikethrough, Table2, Type, Underline, Undo2,
-  PanelRight, Link as LinkIcon, Paintbrush } from "lucide-react";
+  PanelRight, Link as LinkIcon, Paintbrush, Film, LayoutTemplate } from "lucide-react";
 import { ActionButton, AppFrame, AppHeader, StatusBar, ToolButton, ToolGroup, Toolbar, ZoomControl, type SaveState } from "@/suite/shell/AppShell";
 import { Library } from "@/suite/shell/Library";
 import { mod, type MenuDef } from "@/suite/shell/menu";
@@ -14,7 +14,7 @@ import { tt } from "@/suite/i18n";
 import { forgetRoom, newRoomId, rememberRoom, roomDoc, takeRoomParam } from "@/suite/collab/session";
 import { useCollabSession, useCollabStatus } from "@/suite/collab/useCollab";
 import { CollabBadge, CollabDialog } from "@/suite/collab/CollabDialog";
-import { FONTS, LAYOUTS, SH, SW, THEMES, themeOf, cloneEls, cloneSlide, color, elId, newSlide, plain, slideTitle, type ChartEl, type Deck, type El, type LayoutId, type Slide, type TableEl, type TextStyle, type ThemeId } from "./lib/model";
+import { LAYOUTS, SW, THEMES, frameOf, themeOf, cloneEls, cloneSlide, color, elId, newSlide, plain, slideTitle, type ChartEl, type Deck, type El, type LayoutId, type MediaEl, type Master, type Slide, type TableEl, type TextStyle, type ThemeId } from "./lib/model";
 import { SHAPES, union } from "./lib/geom";
 import { FindPanel } from "./components/FindPanel";
 import { expandGroups } from "./lib/model";
@@ -27,6 +27,7 @@ import { Canvas } from "./components/Canvas";
 import { ColorField, Inspector, Thumbs, type InspectorTab } from "./components/Panels";
 import { Audience, Show } from "./components/Show";
 import { SlideStage } from "./components/SlideView";
+import { fontChoices, missingFonts, registerFonts } from "./lib/fonts";
 import { shapePath } from "./lib/geom";
 import "./clara.css";
 
@@ -47,6 +48,26 @@ async function readImage(file: File): Promise<{ src: string; w: number; h: numbe
   cv.getContext("2d")!.drawImage(img, 0, 0, cv.width, cv.height);
   const png = file.type === "image/png" || file.type === "image/gif";
   return { src: cv.toDataURL(png ? "image/png" : "image/jpeg", 0.88), w: cv.width, h: cv.height };
+}
+
+/** Lee un vídeo o un audio: data URL, medidas y un fotograma para la portada. */
+const MAX_MEDIA = 80 * 1024 * 1024;
+async function readMedia(file: File): Promise<{ src: string; w: number; h: number; poster?: string }> {
+  if (file.size > MAX_MEDIA) throw new Error(tt("El archivo pesa más de 80 MB. Redúcelo antes de insertarlo."));
+  const src = await new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = () => rej(r.error); r.readAsDataURL(file); });
+  if (!file.type.startsWith("video/")) return { src, w: 220, h: 220 };
+  const v = document.createElement("video");
+  v.muted = true; v.preload = "auto"; v.src = src;
+  await new Promise<void>((res, rej) => { v.onloadeddata = () => res(); v.onerror = () => rej(new Error(tt("No se pudo leer el vídeo."))); });
+  const w = v.videoWidth || 1280, h = v.videoHeight || 720;
+  try {
+    v.currentTime = Math.min(1, (v.duration || 2) / 10);
+    await new Promise<void>((res) => { v.onseeked = () => res(); setTimeout(res, 1500); });
+    const k = Math.min(1, 1280 / w), cv = document.createElement("canvas");
+    cv.width = Math.round(w * k); cv.height = Math.round(h * k);
+    cv.getContext("2d")!.drawImage(v, 0, 0, cv.width, cv.height);
+    return { src, w, h, poster: cv.toDataURL("image/jpeg", 0.82) };
+  } catch { return { src, w, h }; }
 }
 
 function Popover({ icon, label, children, wide }: { icon: React.ReactNode; label: string; children: (close: () => void) => React.ReactNode; wide?: boolean }) {
@@ -126,6 +147,10 @@ function ClaraEditor() {
   const [snapGrid, setSnapGrid] = useState(() => localStorage.getItem("clara-snap") === "1");
   useEffect(() => { localStorage.setItem("clara-grid", grid ? "1" : "0"); localStorage.setItem("clara-snap", snapGrid ? "1" : "0"); }, [grid, snapGrid]);
   const [painter, setPainter] = useState<El | null>(null);
+  const [masterMode, setMasterMode] = useState(false);
+  const masterRef = useRef(false);
+  masterRef.current = masterMode;
+  const mediaRef = useRef<HTMLInputElement>(null);
   const [save, setSave] = useState<SaveState>("saved");
   const [ctx, setCtx] = useState<Ctx | null>(null);
   const [show, setShow] = useState<null | { start: number; presenter: boolean }>(null);
@@ -149,9 +174,14 @@ function ClaraEditor() {
 
   const theme = deck ? themeOf(deck) : THEMES.gremio;
   const ci = deck ? Math.min(cur, deck.slides.length - 1) : 0;
-  const slide = deck?.slides[ci] ?? null;
+  const frame = useMemo(() => frameOf(deck), [deck]);
+  const masterSlide = useMemo<Slide | null>(() => (deck ? { id: "master", layout: "blank", els: deck.master?.els ?? [], bg: deck.master?.bg, notes: "" } : null), [deck]);
+  const slide = masterMode ? masterSlide : deck?.slides[ci] ?? null;
+  // Fuentes propias de la presentación
+  const [, setFontTick] = useState(0);
+  useEffect(() => { if (deck?.fonts?.length) void registerFonts(deck.fonts).then(() => setFontTick((n) => n + 1)); }, [deck?.fonts]);
   const selected = useMemo(() => slide?.els.filter((e) => sel.includes(e.id)) ?? [], [slide, sel]);
-  const fit = Math.max(0.1, Math.min((box.w - 48) / SW, (box.h - 48) / SH));
+  const fit = Math.max(0.1, Math.min((box.w - 48) / frame.w, (box.h - 48) / frame.h));
   const scale = fit * (zoom / 100);
 
   useEffect(() => {
@@ -219,7 +249,17 @@ function ClaraEditor() {
     if (!d || !d.slides[i]) return;
     commit({ ...d, slides: d.slides.map((s, j) => (j === i ? f(s) : s)) }, history);
   }, [commit]);
-  const editSlide = useCallback((f: (s: Slide) => Slide, history = true) => editSlideAt(Math.min(curRef.current, (deckRef.current?.slides.length ?? 1) - 1), f, history), [editSlideAt]);
+  const editSlide = useCallback((f: (s: Slide) => Slide, history = true) => {
+    const d = deckRef.current;
+    if (masterRef.current && d) {
+      // Editando el patrón: la «diapositiva» es el patrón
+      const m = f({ id: "master", layout: "blank", els: d.master?.els ?? [], bg: d.master?.bg, notes: "" });
+      const master: Master | undefined = m.els.length || m.bg ? { els: m.els, ...(m.bg ? { bg: m.bg } : {}) } : undefined;
+      commit({ ...d, master }, history);
+      return;
+    }
+    editSlideAt(Math.min(curRef.current, (deckRef.current?.slides.length ?? 1) - 1), f, history);
+  }, [editSlideAt, commit]);
   const editEls = useCallback((f: (els: El[]) => El[], history = true) => editSlide((s) => ({ ...s, els: f(s.els) }), history), [editSlide]);
   const editSel = useCallback((f: (e: El) => El) => editEls((els) => els.map((e) => (sel.includes(e.id) ? f(e) : e))), [editEls, sel]);
 
@@ -270,7 +310,7 @@ function ClaraEditor() {
     try {
       let d: Deck;
       const base = file.name.replace(/\.[^.]+$/, "");
-      if (/\.pptx$/i.test(file.name)) { const p = await importPptx(await file.arrayBuffer(), base); d = { ...newDeck(p.title, p.slides, p.theme, p.custom), ...(p.loop ? { loop: true } : {}) }; }
+      if (/\.pptx$/i.test(file.name)) { const p = await importPptx(await file.arrayBuffer(), base); d = { ...newDeck(p.title, p.slides, p.theme, p.custom), ...(p.loop ? { loop: true } : {}), ...(p.footer ? { footer: p.footer } : {}), ...(p.size ? { size: p.size } : {}), ...(p.master ? { master: p.master } : {}), ...(p.fonts ? { fonts: p.fonts } : {}) }; }
       else if (isAtelierName(file.name)) {
         const f = await readAtelierFile(file);
         if (f.kind !== "diapositivas") throw new Error(tt("Este archivo es de otra app de Gremio."));
@@ -280,6 +320,9 @@ function ClaraEditor() {
       await saveDeck(d);
       open(d);
       toast.success(tt("Abierto «{0}»", file.name));
+      await registerFonts(d.fonts);
+      const missing = missingFonts(d);
+      if (missing.length) toast.warning(tt("Faltan fuentes: {0}. Súbelas en Diapositiva › Fuentes propias para que se vean igual.", missing.join(", ")), { duration: 12000 });
     } catch (e) {
       toast.error(`${tt("No se pudo abrir el archivo:")} ${(e as Error).message}`);
     }
@@ -291,7 +334,7 @@ function ClaraEditor() {
     try {
       if (type === "pptx") { const id = toast.loading(tt("Preparando el PowerPoint…")); download(await exportPptx(deck), `${name}.pptx`); toast.dismiss(id); }
       else if (type === "gremio") downloadAtelier(toAtelier(deck));
-      else { const cv = await renderSlide(slide, theme, 1920, deck.footer ? { f: deck.footer, n: ci + 1 } : undefined); cv.toBlob((b) => b && download(b, `${name}-${ci + 1}.png`), "image/png"); }
+      else { const cv = await renderSlide(slide, theme, frame.w, deck.footer ? { f: deck.footer, n: ci + 1 } : undefined, masterMode ? { ...frame, master: undefined } : frame); cv.toBlob((b) => b && download(b, `${name}-${ci + 1}.png`), "image/png"); }
     } catch (e) { toast.error(`${tt("No se pudo exportar:")} ${(e as Error).message}`); }
   };
 
@@ -309,14 +352,15 @@ function ClaraEditor() {
   const addSlide = (layout?: LayoutId) => {
     if (!deck) return;
     const l = layout ?? (slide?.layout === "title" || slide?.layout === "section" ? "content" : slide?.layout && slide.layout !== "blank" ? slide.layout : "content");
-    const s = newSlide(l);
+    const s = newSlide(l, undefined, frame);
+    setMasterMode(false);
     commit({ ...deck, slides: [...deck.slides.slice(0, ci + 1), s, ...deck.slides.slice(ci + 1)] });
     setCur(ci + 1); setSel([]); setEditing(null);
   };
   const dupSlide = (i = ci) => { if (!deck) return; commit({ ...deck, slides: [...deck.slides.slice(0, i + 1), cloneSlide(deck.slides[i]), ...deck.slides.slice(i + 1)] }); setCur(i + 1); setSel([]); setEditing(null); };
   const delSlide = (i = ci) => {
     if (!deck) return;
-    if (deck.slides.length === 1) { commit({ ...deck, slides: [newSlide("blank")] }); return; }
+    if (deck.slides.length === 1) { commit({ ...deck, slides: [newSlide("blank", undefined, frame)] }); return; }
     commit({ ...deck, slides: deck.slides.filter((_, j) => j !== i) });
     setCur(Math.max(0, Math.min(i, deck.slides.length - 2))); setSel([]); setEditing(null);
   };
@@ -331,7 +375,14 @@ function ClaraEditor() {
 
   /* ───────────── Elementos ───────────── */
 
-  const insert = (el: El, edit = false) => {
+  const insert = (raw: El, edit = false) => {
+    // En diapositivas que no son 16:9, lo que no cabe se encoge y se centra
+    let el = raw;
+    if (el.x + el.w > frame.w || el.y + el.h > frame.h) {
+      const k = Math.min(1, (frame.w * 0.8) / el.w, (frame.h * 0.8) / Math.max(1, el.h));
+      const w = Math.round(el.w * k), h = Math.round(el.h * k);
+      el = { ...el, w, h, x: Math.round((frame.w - w) / 2), y: Math.round((frame.h - h) / 2) };
+    }
     editEls((els) => [...els, el]);
     setSel([el.id]); setTab("format"); setArea("canvas");
     if (edit) requestAnimationFrame(() => setEditing(el.id));
@@ -346,9 +397,24 @@ function ClaraEditor() {
       const img = await readImage(file);
       const k = Math.min(1, 1200 / img.w, 800 / img.h);
       const w = Math.round(img.w * k), h = Math.round(img.h * k);
-      const [cx, cy] = at ?? [SW / 2, SH / 2];
+      const [cx, cy] = at ?? [frame.w / 2, frame.h / 2];
       insert({ id: elId(), kind: "image", src: img.src, x: Math.round(cx - w / 2), y: Math.round(cy - h / 2), w, h, fit: "cover", alt: file.name.replace(/\.[^.]+$/, "") });
     } catch (e) { toast.error((e as Error).message); }
+  };
+  const addMedia = async (file: File, at?: [number, number]) => {
+    const id = toast.loading(tt("Insertando «{0}»…", file.name));
+    try {
+      const m = await readMedia(file);
+      const video = file.type.startsWith("video/");
+      const k = video ? Math.min(1, 1200 / m.w, 680 / m.h) : 1;
+      const w = Math.round(m.w * k), h = Math.round(m.h * k);
+      // El audio va a una esquina para no tapar el contenido de la diapositiva
+      const [cx, cy] = at ?? (video ? [frame.w / 2, frame.h / 2] : [frame.w - 80 - w / 2, frame.h - 80 - h / 2]);
+      const el: MediaEl = { id: elId(), kind: "media", media: video ? "video" : "audio", src: m.src, mime: file.type || undefined, name: file.name, x: Math.round(cx - w / 2), y: Math.round(cy - h / 2), w, h, ...(m.poster ? { poster: m.poster } : {}) };
+      insert(el);
+      toast.dismiss(id);
+      if (file.size > 25 * 1024 * 1024) toast.warning(tt("Es un archivo grande: la presentación tardará más en guardarse y compartirse."));
+    } catch (e) { toast.dismiss(id); toast.error((e as Error).message); }
   };
   const replaceImage = async (file: File) => {
     try { const img = await readImage(file); editSel((e) => (e.kind === "image" ? { ...e, src: img.src, h: Math.round(e.w * (img.h / img.w)) } : e)); } catch (e) { toast.error((e as Error).message); }
@@ -387,7 +453,7 @@ function ClaraEditor() {
   });
   const align = (op: "left" | "hcenter" | "right" | "top" | "vcenter" | "bottom" | "dh" | "dv") => {
     if (!selected.length) return;
-    const b = selected.length === 1 ? { x: 0, y: 0, w: SW, h: SH } : union(selected);
+    const b = selected.length === 1 ? { x: 0, y: 0, w: frame.w, h: frame.h } : union(selected);
     if (op === "dh" || op === "dv") {
       const h = op === "dh";
       const sorted = [...selected].sort((p, q) => (h ? p.x - q.x : p.y - q.y));
@@ -499,6 +565,7 @@ function ClaraEditor() {
 
   /* ───────────── Teclado y portapapeles ───────────── */
 
+  const openMaster = (on: boolean) => { setMasterMode(on); setSel([]); setEditing(null); setSorter(false); setTab(on ? "slide" : "slide"); };
   const present = (fromCurrent: boolean, presenter = false) => { setEditing(null); setShow({ start: fromCurrent ? ci : 0, presenter }); };
 
   useEffect(() => {
@@ -635,6 +702,7 @@ function ClaraEditor() {
       { label: tt("Línea"), run: () => addLine() },
       { label: tt("Flecha"), run: () => addLine(true) },
       { label: tt("Imagen…"), run: () => imgRef.current?.click() },
+      { label: tt("Vídeo o audio…"), run: () => mediaRef.current?.click() },
       { label: tt("Tabla"), run: addTable },
       { label: tt("Gráfico"), run: addChart },
     ] },
@@ -649,6 +717,8 @@ function ClaraEditor() {
       "-",
       { sub: tt("Tema"), items: [...(deck?.custom ? ["custom" as const] : []), ...(Object.keys(THEMES) as ThemeId[])].map((id) => ({ label: id === "custom" ? deck!.custom!.name : THEMES[id].name, checked: deck?.theme === id, run: () => deck && commit({ ...deck, theme: id }) })) },
       { label: tt("Diseño, fondo y transición…"), run: () => setTab("slide") },
+      "-",
+      { label: tt("Patrón de diapositivas"), checked: masterMode, run: () => openMaster(!masterMode) },
     ] },
     { title: tt("Organizar"), items: [
       { label: tt("Traer al frente"), run: () => arrange("front"), disabled: !sel.length },
@@ -670,6 +740,7 @@ function ClaraEditor() {
       { label: tt("Notas del orador"), checked: notesOpen, run: () => setNotesOpen((o) => !o) },
       { label: tt("Inspector"), checked: inspOpen, run: () => setInspOpen((o) => !o) },
       { label: tt("Clasificador de diapositivas"), checked: sorter, run: () => setSorter((o) => !o) },
+      { label: tt("Patrón de diapositivas"), checked: masterMode, run: () => openMaster(!masterMode) },
       "-",
       { label: tt("Cuadrícula"), checked: grid, run: () => setGrid((o) => !o) },
       { label: tt("Ajustar a la cuadrícula"), checked: snapGrid, run: () => setSnapGrid((o) => !o) },
@@ -758,6 +829,7 @@ function ClaraEditor() {
       <Toaster position="bottom-center" richColors closeButton />
       <input ref={fileRef} type="file" accept={ACCEPT} hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void importFile(f); e.target.value = ""; }} />
       <input ref={imgRef} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void addImage(f); e.target.value = ""; }} />
+      <input ref={mediaRef} type="file" accept="video/*,audio/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void addMedia(f); e.target.value = ""; }} />
       <input ref={replaceRef} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void replaceImage(f); e.target.value = ""; }} />
       <AppHeader
         app="diapositivas"
@@ -783,7 +855,7 @@ function ClaraEditor() {
           <Popover wide icon={<><Plus /><span className="cl-tb-label">{tt("Diapositiva")}</span></>} label={tt("Nueva diapositiva")}>
             {(close) => <div className="cl-layout-menu">{LAYOUTS.map((l) => (
               <button key={l.id} type="button" className="cl-layout" onClick={() => { addSlide(l.id); close(); }}>
-                <SlideStage slide={{ ...newSlide(l.id, { title: l.id === "number" ? "87 %" : l.name, sub: " " }), id: `m-${l.id}` }} theme={theme} scale={0.06} />
+                <SlideStage slide={{ ...newSlide(l.id, { title: l.id === "number" ? "87 %" : l.name, sub: " " }, frame), id: `m-${l.id}` }} theme={theme} scale={0.06 * Math.min(1920 / frame.w, 1080 / frame.h)} frame={frame} />
                 <span>{l.name}</span>
               </button>
             ))}</div>}
@@ -799,6 +871,7 @@ function ClaraEditor() {
             </div>}
           </Popover>
           <ToolButton title={tt("Imagen")} onClick={() => imgRef.current?.click()}><ImageIcon /></ToolButton>
+          <ToolButton title={tt("Vídeo o audio")} onClick={() => mediaRef.current?.click()}><Film /></ToolButton>
           <ToolButton title={tt("Tabla")} onClick={addTable}><Table2 /></ToolButton>
           <ToolButton title={tt("Gráfico")} onClick={addChart}><BarChart3 /></ToolButton>
         </ToolGroup>
@@ -810,7 +883,8 @@ function ClaraEditor() {
           <select className="st-select cl-font" aria-label={tt("Tipo de letra")} disabled={!hasText} value={curSt.font ?? "@body"} onChange={(e) => setStyle((s) => ({ ...s, font: e.target.value }))}>
             <option value="@head">{tt("Títulos ({0})", theme.head)}</option>
             <option value="@body">{tt("Cuerpo ({0})", theme.body)}</option>
-            {FONTS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+            {fontChoices(deck).map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+            {curSt.font && curSt.font[0] !== "@" && !fontChoices(deck).some((f) => f.id === curSt.font) && <option value={curSt.font}>{curSt.font}</option>}
           </select>
           <select className="st-select cl-size" aria-label={tt("Tamaño de letra")} disabled={!hasText} value={curSt.size ?? 40} onChange={(e) => setStyle((s) => ({ ...s, size: Number(e.target.value) }))}>
             {(SIZES.includes(curSt.size ?? 40) ? SIZES : [...SIZES, curSt.size!].sort((a, b) => a - b)).map((n) => <option key={n} value={n}>{n}</option>)}
@@ -837,7 +911,7 @@ function ClaraEditor() {
       ) : (
       <div className="cl-body">
         <div className="cl-side" onPointerDown={() => setArea("thumbs")}>
-          <Thumbs deck={deck} theme={theme} current={ci} onPick={(i) => { setArea("thumbs"); go(i); }} onMove={moveSlide} onContext={thumbContext} onAdd={() => addSlide()} />
+          <Thumbs deck={deck} theme={theme} current={masterMode ? -1 : ci} onPick={(i) => { setArea("thumbs"); setMasterMode(false); go(i); }} onMove={moveSlide} onContext={thumbContext} onAdd={() => addSlide()} />
         </div>
         <div className="cl-center">
           <div className="cl-area" ref={areaRef} onPointerDown={(e) => { setArea("canvas"); if (e.target === e.currentTarget) { setSel([]); setEditing(null); } }}
@@ -847,15 +921,19 @@ function ClaraEditor() {
               if (!files.length) return;
               e.preventDefault();
               const img = files.find((f) => f.type.startsWith("image/"));
-              if (img) {
-                const r = (e.currentTarget.querySelector(".cl-canvas") as HTMLElement)?.getBoundingClientRect();
-                void addImage(img, r ? [(e.clientX - r.left) / scale, (e.clientY - r.top) / scale] : undefined);
-              } else void importFile(files[0]);
+              const media = files.find((f) => f.type.startsWith("video/") || f.type.startsWith("audio/"));
+              const r = (e.currentTarget.querySelector(".cl-canvas") as HTMLElement)?.getBoundingClientRect();
+              const at: [number, number] | undefined = r ? [(e.clientX - r.left) / scale, (e.clientY - r.top) / scale] : undefined;
+              if (img) void addImage(img, at);
+              else if (media) void addMedia(media, at);
+              else void importFile(files[0]);
             }}>
-            <div className="cl-canvas-wrap" style={{ minWidth: SW * scale + 48, minHeight: SH * scale + 48 }} onPointerDown={(e) => { if (e.target === e.currentTarget) { setSel([]); setEditing(null); setArea("canvas"); } }}>
+            <div className="cl-canvas-wrap" style={{ minWidth: frame.w * scale + 48, minHeight: frame.h * scale + 48 }} onPointerDown={(e) => { if (e.target === e.currentTarget) { setSel([]); setEditing(null); setArea("canvas"); } }}>
+              {masterMode && <div className="cl-master-bar"><LayoutTemplate size={14} /> {tt("Editando el patrón de diapositivas")}<button type="button" className="st-action" onClick={() => openMaster(false)}>{tt("Cerrar el patrón")}</button></div>}
               <Canvas
+                frame={masterMode ? { ...frame, master: undefined } : frame}
                 slide={slide} theme={theme} scale={scale} sel={sel} editing={editing} others={others} editorRef={editorRef}
-                onSelect={pickCanvas} grid={grid} snapGrid={snapGrid} painting={!!painter} footer={deck.footer ? { f: deck.footer, n: ci + 1 } : undefined}
+                onSelect={pickCanvas} grid={grid} snapGrid={snapGrid} painting={!!painter} footer={!masterMode && deck.footer ? { f: deck.footer, n: ci + 1 } : undefined}
                 onEdit={(f, h) => editEls(f, h)}
                 onStartEdit={(id) => { setSel([id]); setEditing(id); setTab("format"); }}
                 onEndEdit={() => setEditing(null)}
@@ -863,7 +941,7 @@ function ClaraEditor() {
               />
             </div>
           </div>
-          {notesOpen && (
+          {notesOpen && !masterMode && (
             <div className="cl-notes">
               <textarea value={slide.notes} placeholder={tt("Notas del orador: solo las verás tú en la vista del orador.")} aria-label={tt("Notas del orador")}
                 onFocus={() => { notesFirst.current = true; }}
@@ -879,6 +957,7 @@ function ClaraEditor() {
           editEls={(f) => editSel(f)}
           editAll={(f) => commit({ ...deck, slides: deck.slides.map(f) })}
           arrange={arrange} align={align} remove={remove} duplicate={duplicate} replaceImage={() => replaceRef.current?.click()}
+          master={masterMode} setMaster={openMaster}
         />}
       </div>
       )}
@@ -888,7 +967,7 @@ function ClaraEditor() {
         <button type="button" className={`cl-status-btn${inspOpen ? " is-on" : ""}`} onClick={() => setInspOpen((o) => !o)} title={tt("Inspector")}><PanelRight size={14} /> {tt("Inspector")}</button>
         <ZoomControl value={zoom} onChange={setZoom} min={40} max={300} step={10} />
       </>}>
-        <span>{tt("Diapositiva {0} de {1}", ci + 1, deck.slides.length)}</span>
+        <span>{masterMode ? tt("Patrón de diapositivas") : tt("Diapositiva {0} de {1}", ci + 1, deck.slides.length)}</span>
         <span>{theme.name}</span>
         <span>{words === 1 ? tt("1 palabra") : tt("{0} palabras", words)}</span>
         {one && <span>{`${Math.round(one.x)}, ${Math.round(one.y)} · ${Math.round(one.w)} × ${Math.round(one.h)}`}</span>}
@@ -911,10 +990,10 @@ function ClaraEditor() {
       {collabOpen && <CollabDialog kind="diapositivas" shared={deck.collab} session={openRoom} onShare={shareDeck} onStop={stopSharing} onClose={() => setCollabOpen(false)} />}
       {printing && createPortal(
         <div className={`cl-print is-${printing}`}>
-          <style>{printing === "slides" ? "@page { size: 13.333in 7.5in; margin: 0; }" : "@page { size: A4 portrait; margin: 14mm; }"}</style>
+          <style>{printing === "slides" ? `@page { size: ${(frame.w / 144).toFixed(3)}in ${(frame.h / 144).toFixed(3)}in; margin: 0; }` : "@page { size: A4 portrait; margin: 14mm; }"}</style>
           {deck.slides.filter((s) => !s.hidden).map((s, i) => (
-            <div key={s.id} className="cl-print-page">
-              <SlideStage slide={s} theme={theme} scale={printing === "slides" ? 1280 / SW : 680 / SW} footer={deck.footer ? { f: deck.footer, n: deck.slides.indexOf(s) + 1 } : undefined} />
+            <div key={s.id} className="cl-print-page" style={printing === "slides" ? { width: `${frame.w / 144}in`, height: `${frame.h / 144}in` } : undefined}>
+              <SlideStage slide={s} theme={theme} frame={frame} scale={printing === "slides" ? 96 / 144 : Math.min(680 / frame.w, 560 / frame.h)} footer={deck.footer ? { f: deck.footer, n: deck.slides.indexOf(s) + 1 } : undefined} />
               {printing === "notes" && <div className="cl-print-notes"><b>{tt("Diapositiva {0}", i + 1)}</b>{s.notes ? <p>{s.notes}</p> : <p className="cl-muted">{tt("Sin notas")}</p>}</div>}
             </div>
           ))}

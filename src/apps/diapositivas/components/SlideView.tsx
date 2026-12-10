@@ -1,6 +1,7 @@
 /** Dibujo de una diapositiva y de sus elementos (lienzo, miniaturas, presentación e impresión). */
-import { memo, useMemo } from "react";
-import { SH, SW, color, fontCss, layoutBg, type El, type Footer, type ImageEl, type Slide, type TextStyle, type Theme } from "../lib/model";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { Music, Pause, Play } from "lucide-react";
+import { DEFAULT_FRAME, bgOf, color, fontCss, layoutBg, underOf, type El, type Footer, type Frame, type ImageEl, type MediaEl, type Slide, type TextStyle, type Theme } from "../lib/model";
 import { shapePath } from "../lib/geom";
 import { ChartSvg } from "../lib/chart";
 import { clean } from "../lib/sanitize";
@@ -23,7 +24,7 @@ export function textCss(st: TextStyle | undefined, t: Theme, pad = 0): React.CSS
 }
 
 /** Contenido de un elemento, sin posición (la pone quien lo envuelve). */
-export const ElBody = memo(function ElBody({ el, theme, hideText }: { el: El; theme: Theme; hideText?: boolean }) {
+export const ElBody = memo(function ElBody({ el, theme, hideText, live }: { el: El; theme: Theme; hideText?: boolean; live?: boolean }) {
   const html = useMemo(() => ("html" in el && el.html ? clean(el.html) : ""), [el]);
   switch (el.kind) {
     case "text": return (
@@ -70,8 +71,42 @@ export const ElBody = memo(function ElBody({ el, theme, hideText }: { el: El; th
       );
     }
     case "chart": return <ChartSvg el={el} theme={theme} />;
+    case "media": return live ? <LiveMedia el={el} theme={theme} /> : <MediaStill el={el} theme={theme} />;
   }
 });
+
+/** Vídeo o audio en reposo (lienzo, miniaturas e impresión): el fotograma o un icono. */
+function MediaStill({ el, theme }: { el: MediaEl; theme: Theme }) {
+  if (el.media === "video" && el.poster) return <div className="cl-media"><img className="cl-img" src={el.poster} alt="" draggable={false} style={{ objectFit: "cover" }} /><span className="cl-media-play"><Play /></span></div>;
+  if (el.media === "video") return <div className="cl-media is-empty"><span className="cl-media-play"><Play /></span></div>;
+  return <div className="cl-media is-audio" style={{ background: theme.a[0], color: theme.bg }}><Music /></div>;
+}
+
+/** Vídeo o audio al presentar. Se reproduce solo si tiene «autoplay»; si no, con un clic. */
+function LiveMedia({ el, theme }: { el: MediaEl; theme: Theme }) {
+  const ref = useRef<HTMLVideoElement & HTMLAudioElement>(null);
+  const [playing, setPlaying] = useState(false);
+  useEffect(() => {
+    const m = ref.current;
+    if (!m) return;
+    if (el.autoplay) void m.play().catch(() => {});
+    return () => { m.pause(); };
+  }, [el.autoplay, el.src]);
+  const toggle = (e: React.MouseEvent) => { e.stopPropagation(); const m = ref.current; if (!m) return; if (m.paused) void m.play().catch(() => {}); else m.pause(); };
+  const events = { onPlay: () => setPlaying(true), onPause: () => setPlaying(false), onEnded: () => setPlaying(false) };
+  if (el.media === "video") return (
+    <div className="cl-media is-live" onClick={toggle}>
+      <video ref={ref} src={el.src} poster={el.poster} loop={el.loop} muted={el.muted} playsInline preload="auto" {...events} />
+      {!playing && <span className="cl-media-play"><Play /></span>}
+    </div>
+  );
+  return (
+    <div className="cl-media is-audio is-live" style={{ background: theme.a[0], color: theme.bg }} onClick={toggle}>
+      <audio ref={ref} src={el.src} loop={el.loop} preload="auto" {...events} />
+      {playing ? <Pause /> : <Music />}
+    </div>
+  );
+}
 
 /** Filtros de imagen (blanco y negro, brillo y contraste). */
 export function imgFilter(el: ImageEl): string | undefined {
@@ -107,19 +142,22 @@ export function FooterLayer({ fi, slide, theme }: { fi?: FooterInfo; slide: Slid
   );
 }
 
-export const slideBg = (s: Slide, t: Theme) => color(s.bg ?? "@bg", t, t.bg);
+export const slideBg = (s: Slide, t: Theme, f: Frame = DEFAULT_FRAME) => color(bgOf(s, f), t, t.bg);
 
 /**
  * Una diapositiva a escala. `step` oculta las entradas animadas que aún no han llegado
  * (presentación); `play` marca las que entran en este paso.
  */
-export const SlideStage = memo(function SlideStage({ slide, theme, scale, step, className, style, children, footer, onLink }: {
+export const SlideStage = memo(function SlideStage({ slide, theme, scale, step, className, style, children, footer, onLink, frame = DEFAULT_FRAME, live }: {
   slide: Slide; theme: Theme; scale: number; step?: number; className?: string; style?: React.CSSProperties; children?: React.ReactNode;
-  footer?: FooterInfo; onLink?: (link: string) => void;
+  footer?: FooterInfo; onLink?: (link: string) => void; frame?: Frame;
+  /** Al presentar: los vídeos y audios se pueden reproducir. */
+  live?: boolean;
 }) {
   return (
-    <div className={`cl-stage-box ${className ?? ""}`} style={{ width: SW * scale, height: SH * scale, ...style }}>
-      <div className="cl-stage" style={{ transform: `scale(${scale})`, background: slideBg(slide, theme) }}>
+    <div className={`cl-stage-box ${className ?? ""}`} style={{ width: frame.w * scale, height: frame.h * scale, ...style }}>
+      <div className="cl-stage" style={{ width: frame.w, height: frame.h, transform: `scale(${scale})`, background: slideBg(slide, theme, frame) }}>
+        <MasterLayer slide={slide} theme={theme} frame={frame} />
         {slide.els.map((el) => {
           const pending = step !== undefined && el.anim && el.anim.order > step;
           const enter = step !== undefined && el.anim && el.anim.order === step && step > 0;
@@ -130,7 +168,7 @@ export const SlideStage = memo(function SlideStage({ slide, theme, scale, step, 
                 const link = a?.getAttribute("href") ?? el.link;
                 if (link) { e.stopPropagation(); e.preventDefault(); onLink(link); }
               } : undefined}>
-              <ElBody el={el} theme={theme} />
+              <ElBody el={el} theme={theme} live={live} />
             </div>
           );
         })}
@@ -140,6 +178,13 @@ export const SlideStage = memo(function SlideStage({ slide, theme, scale, step, 
     </div>
   );
 });
+
+/** Elementos del patrón detrás de la diapositiva (no se pueden seleccionar). */
+export function MasterLayer({ slide, theme, frame }: { slide: Slide; theme: Theme; frame: Frame }) {
+  const under = underOf(slide, frame);
+  if (!under.length) return null;
+  return <>{under.map((el) => <div key={`m-${el.id}`} className={`cl-el is-${el.kind} is-master`} style={elStyle(el)}><ElBody el={el} theme={theme} /></div>)}</>;
+}
 
 /** Pasos de animación de una diapositiva (0 = sin entradas pendientes). */
 export const buildSteps = (s: Slide) => Math.max(0, ...s.els.map((e) => e.anim?.order ?? 0));

@@ -1,9 +1,9 @@
 import type { CollabSession } from "@/suite/collab/session";
-import type { Deck, El, Footer, Slide, Theme } from "./model";
+import type { Deck, DeckFont, El, Footer, Master, Slide, Theme } from "./model";
 
 /**
  * Colaboración en Clara sobre el Y.Doc de la sala (la misma sesión que el resto de apps).
- * - «deck»: orden de las diapositivas, título, tema, tema propio, pie y repetición.
+ * - «deck»: orden de las diapositivas, título, tema, tema propio, pie, repetición, tamaño, patrón y fuentes.
  * - «slides»: cada diapositiva sin sus elementos (fondo, notas, transición…) más el orden de sus elementos.
  * - «els»: cada elemento por separado, con la clave «diapositiva/elemento».
  * Así, dos personas que tocan elementos distintos de la misma diapositiva no se pisan; solo gana el
@@ -12,7 +12,7 @@ import type { Deck, El, Footer, Slide, Theme } from "./model";
  */
 const LOCAL = "clara-local";
 const json = (v: unknown) => JSON.stringify(v ?? null);
-const META = ["order", "title", "theme", "custom", "footer", "loop"] as const;
+const META = ["order", "title", "theme", "custom", "footer", "loop", "size", "master", "fonts"] as const;
 
 type Shell = Omit<Slide, "els"> & { els: string[] };
 
@@ -30,7 +30,7 @@ export function startClaraCollab(session: CollabSession, host: boolean, deck: ()
   const push = (d: Deck) => {
     if (!ready) return;
     ydoc.transact(() => {
-      const m: Record<(typeof META)[number], unknown> = { order: d.slides.map((s) => s.id), title: d.title, theme: d.theme, custom: d.custom, footer: d.footer, loop: d.loop };
+      const m: Record<(typeof META)[number], unknown> = { order: d.slides.map((s) => s.id), title: d.title, theme: d.theme, custom: d.custom, footer: d.footer, loop: d.loop, size: d.size, master: d.master, fonts: d.fonts };
       for (const k of META) sync(last.meta, meta, k, json(m[k]));
       const keep = new Set<string>();
       for (const s of d.slides) {
@@ -67,7 +67,7 @@ export function startClaraCollab(session: CollabSession, host: boolean, deck: ()
     if (!out.length) return;
     const val = <T,>(k: string): T | undefined => { const v = meta.get(k); if (v === undefined) return undefined; last.meta.set(k, v); return (JSON.parse(v) as T | null) ?? undefined; };
     last.meta.set("order", meta.get("order")!);
-    apply({ ...d, slides: out, title: val<string>("title") ?? d.title, theme: val<Deck["theme"]>("theme") ?? d.theme, custom: val<Theme>("custom"), footer: val<Footer>("footer"), loop: val<boolean>("loop") });
+    apply({ ...d, slides: out, title: val<string>("title") ?? d.title, theme: val<Deck["theme"]>("theme") ?? d.theme, custom: val<Theme>("custom"), footer: val<Footer>("footer"), loop: val<boolean>("loop"), size: val<Deck["size"]>("size"), master: val<Master>("master"), fonts: val<DeckFont[]>("fonts") });
   };
   let queued = false;
   const onRemote = (_e: unknown, tr: { origin: unknown }) => {
