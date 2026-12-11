@@ -32,8 +32,8 @@ test('tablet edge controls and popovers retain the editor commands and fit a nar
   await page.getByRole('button',{name:'Undo',exact:true}).tap()
   await expect(page.getByRole('button',{name:'Redo',exact:true})).toBeEnabled()
 
-  await page.getByRole('button',{name:'More tools',exact:true}).tap()
-  await page.getByRole('button',{name:'Gradient',exact:true}).tap()
+  // Las herramientas están siempre a la vista en la barra superior (sin ventana emergente).
+  await page.getByRole('navigation',{name:'Painting tools'}).getByRole('button',{name:'Gradient',exact:true}).tap()
   await page.getByRole('button',{name:'Tool options',exact:true}).tap()
   await expect(page.getByLabel('Gradient shape')).toBeVisible()
   await page.getByRole('button',{name:'Application menus'}).tap()
@@ -48,11 +48,21 @@ test('tablet edge controls and popovers retain the editor commands and fit a nar
   await expect(page.getByRole('button',{name:'Close Alpine Reverie'})).toBeVisible()
   await expect(page.getByRole('button',{name:'New document',exact:true})).toBeVisible()
   const header=(await page.locator('.app-header').boundingBox())!
-  for(const name of ['More tools','Brush library','Layers','Colour','Export']){
+  for(const name of ['Brush library','Layers','Colour']){
     const bounds=(await page.getByRole('button',{name,exact:true}).first().boundingBox())!
     expect(bounds.x+bounds.width).toBeLessThanOrEqual(390)
     expect(bounds.y+bounds.height).toBeLessThanOrEqual(header.y+header.height)
   }
+  const strip=(await page.getByRole('navigation',{name:'Painting tools'}).boundingBox())!
+  expect(strip.x+strip.width).toBeLessThanOrEqual(390)
+  expect(strip.y+strip.height).toBeLessThanOrEqual(header.y+header.height)
+  // Exportar vive ahora en el menú de la app (arriba a la izquierda).
+  await page.getByRole('button',{name:'Application menus'}).tap()
+  const exportButton=page.locator('.tablet-menu-quick').getByRole('button',{name:'Export',exact:true})
+  await expect(exportButton).toBeVisible()
+  const exportBounds=(await exportButton.boundingBox())!
+  expect(exportBounds.x+exportBounds.width).toBeLessThanOrEqual(390)
+  await page.getByRole('button',{name:'Application menus'}).tap()
   await layout.selectOption('desktop')
   await expect(page.locator('main')).toHaveClass(/layout-desktop/)
 })

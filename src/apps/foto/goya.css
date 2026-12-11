@@ -238,3 +238,120 @@
 .goya-root .layout-desktop .dropdown{min-width:300px}
 .goya-root .layout-desktop .tool-rail{width:52px;flex-basis:52px}
 .goya-root .layout-desktop .tool-rail>div>button:not(.icon-button){width:36px}
+
+/* ═══════════ Gestos tipo Procreate: barra de herramientas, ColorDrop, formas, guías y tamaño del lienzo ═══════════ */
+.goya-root .layout-tablet .tablet-toolstrip{order:2;display:flex;align-items:center;gap:2px;margin-inline:10px 4px;padding-inline-start:10px;border-inline-start:1px solid var(--border);min-width:0}
+.goya-root .layout-tablet .grow{order:3}
+.goya-root .layout-tablet .tablet-toolstrip>button{width:42px;height:42px;flex:0 0 42px;border-radius:12px;color:var(--muted)}
+.goya-root .layout-tablet .tablet-toolstrip>button:hover{background:var(--hover);color:var(--text)}
+.goya-root .layout-tablet .tablet-toolstrip>button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);box-shadow:0 3px 10px color-mix(in srgb,var(--accent) 35%,transparent)}
+.goya-root .layout-tablet .tablet-toolstrip>button.strip-group-start{margin-inline-start:9px;position:relative}
+.goya-root .layout-tablet .tablet-toolstrip>button.strip-group-start::before{content:"";position:absolute;inset-inline-start:-6px;top:11px;bottom:11px;width:1px;background:var(--border)}
+@media(max-width:1260px){
+  .goya-root .layout-tablet{--tablet-header:128px}
+  .goya-root .layout-tablet .app-header{height:auto;flex:0 0 auto;flex-wrap:wrap;row-gap:0;padding-block:7px 5px}
+  .goya-root .layout-tablet .tablet-toolstrip{order:10;flex:1 0 100%;justify-content:center;margin:4px 0 0;padding:5px 0 0;border-inline-start:0;border-top:1px solid var(--border)}
+}
+@media(max-width:630px){
+  .goya-root .layout-tablet{--tablet-header:182px}
+  .goya-root .layout-tablet .tablet-toolstrip{justify-content:flex-start;overflow-x:auto;scrollbar-width:none;overscroll-behavior-x:contain}
+  .goya-root .layout-tablet .tablet-toolstrip::-webkit-scrollbar{display:none}
+  .goya-root .layout-tablet .tablet-toolstrip>button{width:44px;flex-basis:44px}
+}
+
+/* Menú de la app: accesos rápidos arriba (Exportar en primer lugar) */
+.goya-root .tablet-menu-quick{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:2px 2px 10px;margin-bottom:6px;border-bottom:1px solid var(--border)}
+.goya-root .tablet-menu-quick>button{flex-direction:column;align-items:flex-start;gap:6px;min-height:62px;padding:10px 12px;border-radius:14px;background:var(--raised);color:var(--text);font-weight:600;font-size:13px}
+.goya-root .tablet-menu-quick>button svg{color:var(--accent)}
+.goya-root .tablet-menu-quick>button.quick-export{background:var(--accent);color:var(--accent-ink)}
+.goya-root .tablet-menu-quick>button.quick-export svg{color:var(--accent-ink)}
+.goya-root .tablet-menu-quick>button.quick-export:not(:disabled):hover{background:color-mix(in srgb,var(--accent) 88%,#000);color:var(--accent-ink)}
+
+/* ColorDrop */
+.goya-root .colour-drop-source{touch-action:none}
+.goya-root .colour-drop-ball{position:fixed;z-index:200;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;background:var(--drop);pointer-events:none;
+  border:3px solid #fff;box-shadow:0 0 0 1px rgb(0 0 0/.25),0 10px 26px rgb(0 0 0/.35);transform:translateY(-34px) scale(1);transition:transform .12s}
+.goya-root .colour-drop-ball.is-threshold{transform:translateY(0) scale(.6)}
+.goya-root .colour-drop-ball span{position:absolute;left:50%;top:calc(100% + 18px);transform:translateX(-50%) scale(1.66);transform-origin:top center;white-space:nowrap;padding:5px 11px;border-radius:999px;
+  background:rgb(20 22 24/.86);color:#fff;font:600 12px Inter,sans-serif;font-variant-numeric:tabular-nums}
+
+/* Vista previa del pincel al mover los deslizadores */
+.goya-root .brush-preview{position:absolute;inset:0;z-index:6;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;pointer-events:none;animation:goya-fade-in .12s ease-out}
+.goya-root .brush-preview-dot{border-radius:50%;box-shadow:0 0 0 1px rgb(0 0 0/.28),0 0 0 2.5px rgb(255 255 255/.75)}
+.goya-root .brush-preview-dot.is-eraser{box-shadow:0 0 0 1.5px rgb(0 0 0/.55),0 0 0 3px rgb(255 255 255/.85);background:rgb(255 255 255/.12)!important}
+.goya-root .brush-preview-label,.goya-root .gesture-toast{padding:6px 13px;border-radius:999px;background:rgb(20 22 24/.82);color:#fff;font:600 12.5px Inter,sans-serif;font-variant-numeric:tabular-nums;
+  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:0 6px 18px rgb(0 0 0/.22)}
+.goya-root .gesture-toast{position:absolute;left:50%;top:18px;z-index:9;display:flex;align-items:center;gap:8px;transform:translateX(-50%);pointer-events:none;animation:goya-toast 1s ease-out forwards}
+.goya-root .gesture-toast i{width:14px;height:14px;border-radius:50%;box-shadow:0 0 0 1.5px #fff}
+.goya-root .layout-tablet .gesture-toast{top:calc(var(--tablet-header) - 4px)}
+@keyframes goya-fade-in{from{opacity:0}to{opacity:1}}
+@keyframes goya-toast{0%{opacity:0;transform:translate(-50%,-6px)}12%{opacity:1;transform:translate(-50%,0)}75%{opacity:1}100%{opacity:0}}
+
+/* Formas */
+.goya-root .shape-draft{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+.goya-root .shape-draft path{fill:var(--shape);stroke:none}
+.goya-root .shape-draft.is-stroke path{fill:none;stroke:var(--shape);stroke-width:var(--shape-width);stroke-linecap:round;stroke-linejoin:round}
+.goya-root .shape-kinds{display:inline-flex;gap:2px;padding:2px;border-radius:10px;background:var(--input);border:1px solid var(--border)}
+.goya-root .shape-kinds>button{min-width:32px;height:28px;padding:0 8px;border-radius:8px;color:var(--muted);font-size:12px;font-weight:600}
+.goya-root .shape-kinds>button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink)}
+.goya-root .layout-tablet .shape-kinds>button{min-width:40px;height:36px}
+
+/* Guías de alineación */
+.goya-root .guides-overlay{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:3}
+.goya-root .alignment-guide-line{stroke:#1d9bf0;stroke-width:1;shape-rendering:crispEdges}
+.goya-root .alignment-guide-hit{stroke:transparent;stroke-width:26;pointer-events:stroke;cursor:move;touch-action:none}
+.goya-root .alignment-guide.is-dragging .alignment-guide-line{stroke-width:2}
+.goya-root .alignment-guide.is-removing .alignment-guide-line{stroke:#e5484d;stroke-dasharray:6 5}
+.goya-root .guide-badge rect{fill:rgb(20 22 24/.88)}
+.goya-root .guide-badge text{fill:#fff;font:600 12px Inter,sans-serif;text-anchor:middle;font-variant-numeric:tabular-nums}
+
+/* Tamaño del lienzo en directo */
+.goya-root .canvas-resize-overlay{position:absolute;inset:0;width:100%;height:100%;z-index:7;touch-action:none}
+.goya-root .canvas-resize-shade{fill:rgb(12 14 16/.45);pointer-events:none}
+.goya-root .canvas-resize-frame{fill:transparent;stroke:#fff;stroke-width:1.5;stroke-dasharray:7 5;cursor:move;filter:drop-shadow(0 0 1.5px rgb(0 0 0/.7))}
+.goya-root .canvas-resize-handle{cursor:pointer}
+.goya-root .canvas-resize-handle circle:not(.canvas-resize-hit){fill:#fff;stroke:var(--accent);stroke-width:2.5;filter:drop-shadow(0 1px 3px rgb(0 0 0/.4))}
+.goya-root .canvas-resize-hit{fill:transparent}
+.goya-root .canvas-resize-scale{fill:#fff;font:700 22px Inter,sans-serif;text-anchor:middle;dominant-baseline:middle;paint-order:stroke;stroke:rgb(0 0 0/.5);stroke-width:3px;pointer-events:none}
+.goya-root .canvas-resize-panel{position:absolute;left:50%;bottom:18px;z-index:8;transform:translateX(-50%);width:min(560px,calc(100% - 24px));display:flex;flex-direction:column;gap:12px;padding:14px 14px 12px;
+  border-radius:20px;border:1px solid var(--border);background:color-mix(in srgb,var(--panel) 94%,transparent);backdrop-filter:blur(20px) saturate(1.4);-webkit-backdrop-filter:blur(20px) saturate(1.4);
+  box-shadow:0 1px 2px rgb(0 0 0/.08),0 14px 40px rgb(0 0 0/.22)}
+.goya-root .canvas-resize-panel header{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.goya-root .canvas-resize-panel header svg{color:var(--accent)}
+.goya-root .canvas-resize-panel header strong{font-size:15px;font-weight:650}
+.goya-root .canvas-resize-panel header span{margin-inline-start:auto;color:var(--muted);font-variant-numeric:tabular-nums;font-size:12px}
+.goya-root .canvas-resize-fields{display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap}
+.goya-root .canvas-resize-fields label{display:flex;flex-direction:column;gap:4px;flex:1 1 80px;font-size:11.5px;font-weight:600;color:var(--muted)}
+.goya-root .canvas-resize-fields input{height:38px;padding:0 10px;border-radius:10px;border:1px solid var(--border);background:var(--input);color:var(--text);font-size:14px;font-variant-numeric:tabular-nums}
+.goya-root .canvas-resize-lock{width:38px;height:38px;border-radius:10px;color:var(--muted);border:1px solid var(--border)!important}
+.goya-root .canvas-resize-lock.is-on{background:var(--active);color:var(--accent)}
+.goya-root .canvas-resize-toggle{position:relative;display:flex;align-items:center;gap:11px;cursor:pointer;font-weight:600}
+.goya-root .canvas-resize-toggle input{position:absolute;opacity:0;width:1px;height:1px}
+.goya-root .canvas-resize-toggle .switch{flex:0 0 40px;height:24px;border-radius:999px;background:var(--subtle);position:relative;transition:background .15s}
+.goya-root .canvas-resize-toggle .switch::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgb(0 0 0/.3);transition:transform .15s}
+.goya-root .canvas-resize-toggle input:checked+.switch{background:var(--accent)}
+.goya-root .canvas-resize-toggle input:checked+.switch::after{transform:translateX(16px)}
+.goya-root .canvas-resize-toggle input:focus-visible+.switch{outline:2px solid var(--accent);outline-offset:2px}
+.goya-root .canvas-resize-toggle small{display:block;font-weight:450;color:var(--muted);font-size:11.5px;margin-top:1px}
+.goya-root .canvas-resize-panel footer{display:flex;align-items:center;gap:6px}
+.goya-root .canvas-resize-panel footer button{height:38px;padding:0 14px;border-radius:11px;font-weight:600;background:var(--raised)}
+.goya-root .canvas-resize-panel footer button.primary{background:var(--accent);color:var(--accent-ink)}
+
+/* Capas: selección múltiple, arrastrar para crear carpetas */
+.goya-root .layer-row{touch-action:pan-y}
+.goya-root .layer-row.picked{background:color-mix(in srgb,var(--accent) 16%,transparent);box-shadow:inset 3px 0 var(--accent)}
+.goya-root .layer-row.is-dragging{opacity:.4}
+.goya-root .layer-row.drop-folder{outline:2px solid var(--accent);outline-offset:-2px;background:color-mix(in srgb,var(--accent) 14%,transparent)}
+.goya-root .layer-drag-ghost{position:fixed;z-index:300;display:flex;align-items:center;gap:7px;padding:8px 13px;border-radius:12px;transform:translate(-50%,-130%);pointer-events:none;
+  background:var(--raised);color:var(--text);font-weight:600;box-shadow:0 10px 26px rgb(0 0 0/.3);border:1px solid var(--border)}
+.goya-root .layer-selection-bar{display:flex;align-items:center;gap:6px;padding:6px 8px 6px 12px;margin:4px 6px 0;border-radius:12px;background:var(--active);color:var(--text);font-weight:600;font-size:12.5px}
+.goya-root .layer-selection-bar svg{color:var(--accent)}
+.goya-root .layer-selection-bar>button{height:30px;padding:0 10px;border-radius:9px;background:var(--panel);font-weight:600}
+.goya-root .canvas-resize-fields{display:grid;grid-template-columns:1fr 38px 1fr 1fr 1fr;align-items:end}
+.goya-root .canvas-resize-fields:has(> label:nth-of-type(3)){grid-template-columns:1fr 38px 1fr .8fr .8fr}
+.goya-root .canvas-resize-fields:not(:has(> label:nth-of-type(3))){grid-template-columns:1fr 38px 1fr}
+@media(max-width:520px){.goya-root .canvas-resize-fields:has(> label:nth-of-type(3)){grid-template-columns:1fr 38px 1fr}}
+/* El panel va arriba, como en Procreate, para no chocar con el zoom ni con los avisos de la parte inferior */
+.goya-root .canvas-resize-panel{top:14px;bottom:auto}
+.goya-root .canvas-resize-fields label{min-width:0}
+.goya-root .canvas-resize-fields input{width:100%;min-width:0}

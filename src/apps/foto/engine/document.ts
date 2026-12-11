@@ -226,6 +226,85 @@ export class PaintDocument {
     apply()
     this.commit({name:'Group layer',redo:apply,undo:()=>{layer.parentId=oldParent;this.layers=before;this.active=layer.id;this.maskTarget=previousMask}})
   }
+  /** Mete varias capas en un grupo nuevo, situado donde está `anchorId` (o la más alta). Como en Procreate. */
+  groupLayers(ids:string[],anchorId?:string){
+    const picked=new Set(ids.map(id=>this.findLayer(id)).filter((layer):layer is Layer=>!!layer))
+    const roots=[...picked].filter(layer=>{
+      for(let parent=layer.parentId;parent;parent=this.findLayer(parent)?.parentId){const node=this.findLayer(parent);if(node&&picked.has(node))return false}
+      return true
+    }).sort((a,b)=>this.layers.indexOf(a)-this.layers.indexOf(b))
+    if(!roots.length)return
+    const anchor=(anchorId&&roots.find(layer=>layer.id===anchorId))||roots.at(-1)!
+    const parent=anchor.parentId,parentNode=parent?this.findLayer(parent):undefined
+    const depth=Math.max(...roots.map(layer=>this.subtreeDepth(layer)))
+    if((parentNode?this.lineageHeight(parentNode)+1:0)+1+depth>MAX_GROUP_DEPTH)return
+    const group={...makeLayer(nm('Group {0}').replace('{0}',String(this.layers.filter(item=>item.group).length+1))),group:true as const,parentId:parent}
+    const rootSet=new Set(roots),before=this.layers,parents=roots.map(layer=>[layer,layer.parentId] as const),previous=this.active,previousMask=this.maskTarget
+    const layers:Layer[]=[]
+    for(const layer of before){
+      if(layer===anchor)layers.push(group,...roots)
+      else if(!rootSet.has(layer))layers.push(layer)
+    }
+    const apply=()=>{for(const layer of roots)layer.parentId=group.id;this.layers=layers;this.active=group.id;this.maskTarget=false}
+    apply()
+    this.commit({name:roots.length>1?'Group layers':'Group layer',redo:apply,undo:()=>{for(const [layer,old] of parents)layer.parentId=old;this.layers=before;this.active=previous;this.maskTarget=previousMask}})
+    return group
+  }
+  /** Borra varias capas (con sus hijos) en un solo paso de historial. */
+  removeLayers(ids:string[]){
+    const removed=new Set(ids.flatMap(id=>{const layer=this.findLayer(id);return layer?this.subtree(layer):[]}))
+    if(!removed.size)return
+    const layers=this.layers.filter(layer=>!removed.has(layer))
+    const active=removed.has(this.layer!)?(layers.at(-1)?.id??''):this.active
+    this.replaceLayers(layers,active,removed.size>1?'Delete layers':'Delete layer')
+  }
+  /** Cambia el tamaño del lienzo sin escalar: recorta o añade espacio transparente. `dx`,`dy` desplazan el contenido. */
+  resizeCanvas(width:number,height:number,dx:number,dy:number){
+    width=Math.round(width);height=Math.round(height);dx=Math.round(dx);dy=Math.round(dy)
+    if(width<1||height<1||width>16384||height>16384)throw Error('Dimensions must be whole pixels between 1 and 16,384.')
+    if(width===this.width&&height===this.height&&!dx&&!dy)return false
+    const original={width:this.width,height:this.height,layers:this.layers,selection:this.selection,lastSelection:this.lastSelection,guide:this.guide}
+    const layers=this.layers.map(layer=>({...layer,pixels:this.offsetTiles(layer.pixels,dx,dy,width,height),
+      mask:layer.mask&&this.offsetTiles(layer.mask,dx,dy,width,height,true)}))
+    const guide=this.guide&&offsetGuide(this.guide,dx,dy)
+    const apply=()=>{Object.assign(this,{width,height,layers,guide,selection:null,lastSelection:null})}
+    apply()
+    this.commit({name:'Canvas size',redo:apply,undo:()=>{Object.assign(this,original)}})
+    return true
+  }
+  /** Cambia el tamaño del lienzo escalando todas las capas (remuestreo). */
+  resampleCanvas(width:number,height:number){
+    width=Math.round(width);height=Math.round(height)
+    if(width<1||height<1||width>16384||height>16384)throw Error('Dimensions must be whole pixels between 1 and 16,384.')
+    if(width===this.width&&height===this.height)return false
+    if(Math.max(this.width*this.height,width*height)>67_108_864)throw Error('Resampling is limited to 64 megapixels.')
+    const scaleTiles=(input:Tiles,mask=false)=>{
+      const output:Tiles=new Map()
+      if(!input.size&&!mask)return output
+      const full=surface(this.width,this.height),fctx=context(full)
+      if(mask){fctx.fillStyle='#fff';fctx.fillRect(0,0,this.width,this.height)}
+      for(const [key,tile] of input){const [x,y]=coords(key);if(mask)fctx.clearRect(x*TILE,y*TILE,TILE,TILE);fctx.drawImage(tile,x*TILE,y*TILE)}
+      const scaled=surface(width,height),sctx=context(scaled)
+      sctx.imageSmoothingEnabled=true;sctx.imageSmoothingQuality='high'
+      sctx.drawImage(full,0,0,width,height)
+      for(const key of tileKeys({x:0,y:0,w:width,h:height},width,height)){
+        const [x,y]=coords(key).map(n=>n*TILE),tile=surface(),ctx=context(tile)
+        ctx.drawImage(scaled,x,y,TILE,TILE,0,0,TILE,TILE)
+        const data=ctx.getImageData(0,0,Math.min(TILE,width-x),Math.min(TILE,height-y)).data
+        let used=false
+        for(let i=3;i<data.length;i+=4)if(mask?data[i]!==255||data[i-1]!==255:data[i]){used=true;break}
+        if(used||mask&&input.size)output.set(key,tile)
+      }
+      full.width=full.height=scaled.width=scaled.height=0
+      return output
+    }
+    const original={width:this.width,height:this.height,layers:this.layers,selection:this.selection,lastSelection:this.lastSelection,guide:this.guide}
+    const layers=this.layers.map(layer=>({...layer,pixels:scaleTiles(layer.pixels),mask:layer.mask&&scaleTiles(layer.mask,true)}))
+    const apply=()=>{Object.assign(this,{width,height,layers,guide:undefined,selection:null,lastSelection:null})}
+    apply()
+    this.commit({name:'Resample canvas',redo:apply,undo:()=>{Object.assign(this,original)}})
+    return true
+  }
   props(layer:Layer,patch:Partial<Layer>,name:string){
     const before:Partial<Layer>={}
     for(const key of Object.keys(patch) as (keyof Layer)[]) Object.assign(before,{[key]:layer[key]})

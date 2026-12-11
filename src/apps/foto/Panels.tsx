@@ -1,6 +1,6 @@
 import {nm} from './engine/names'
 import {useEffect,useRef,useState,type PointerEvent} from 'react'
-import {Circle,Grid2X2,Network,Square,Blend,ChevronDown,ChevronUp,Copy,Eye,EyeOff,Folder,FolderOpen,FolderPlus,Grip,Layers2,Lock,MoreHorizontal,Plus,RectangleEllipsis,SlidersHorizontal,Trash2,Unlock} from 'lucide-react'
+import {Circle,Grid2X2,Network,Square,Blend,ChevronDown,ChevronUp,Copy,Eye,EyeOff,Folder,FolderOpen,FolderPlus,Grip,Layers2,Lock,MoreHorizontal,Plus,RectangleEllipsis,SlidersHorizontal,Trash2,Unlock,X,CheckCheck} from 'lucide-react'
 import {BRUSHES,stamp,type Brush} from './engine/brush'
 import {BLENDS,TILE,context,coords,surface,type Layer,type PaintDocument} from './engine/document'
 import {ColourDisc} from './ColourDisc'
@@ -216,6 +216,72 @@ export function LayerPanel({doc,revision,onEditAdjustment}:{doc:PaintDocument;re
   const [tab,setTab]=useState('Layers'),[renaming,setRenaming]=useState(''),[name,setName]=useState(''),[collapsed,setCollapsed]=useState(false)
   const [dragging,setDragging]=useState(''),[target,setTarget]=useState<{id:string;placement:'above'|'below'|'inside'}|null>(null)
   const [closed,setClosed]=useState(new Set<string>())
+  // Selección múltiple como en Procreate: desliza una capa hacia la derecha para añadirla o quitarla.
+  const [picked,setPicked]=useState(new Set<string>())
+  const press=useRef<{id:string;pointer:number;x:number;y:number;mode:'pending'|'drag'|'done';timer:number}|null>(null)
+  const [ghost,setGhost]=useState<{name:string;x:number;y:number}|null>(null)
+  const list=useRef<HTMLDivElement>(null)
+  const dropRef=useRef(target);dropRef.current=target
+  const togglePick=(id:string)=>setPicked(previous=>{const next=new Set(previous);if(next.has(id))next.delete(id);else next.add(id);return next})
+  const selection=picked.size?[...new Set([...picked,doc.active])].filter(id=>doc.findLayer(id)):[]
+  useEffect(()=>{
+    const node=list.current
+    if(!node)return
+    const block=(event:TouchEvent)=>{if(press.current?.mode==='drag')event.preventDefault()}
+    node.addEventListener('touchmove',block,{passive:false})
+    return()=>node.removeEventListener('touchmove',block)
+  },[collapsed,tab])
+  useEffect(()=>{setPicked(previous=>{const next=new Set([...previous].filter(id=>doc.findLayer(id)));return next.size===previous.size?previous:next})},[doc,revision])
+  function placement(row:Element,y:number):'above'|'below'|'inside'{
+    const box=row.getBoundingClientRect(),fraction=(y-box.top)/box.height
+    return fraction>.28&&fraction<.72?'inside':fraction<.5?'above':'below'
+  }
+  /** Soltar una capa en el centro de otra crea una carpeta con las dos (en un grupo, la mete dentro). */
+  function drop(dragged:string,over:{id:string;placement:'above'|'below'|'inside'}){
+    const into=doc.findLayer(over.id)
+    if(!into||dragged===over.id)return
+    if(over.placement==='inside'&&!into.group)doc.groupLayers([over.id,dragged],over.id)
+    else{
+      doc.placeLayer(dragged,over.id,over.placement)
+      if(over.placement==='inside'&&closed.has(over.id))toggleGroup(over.id)
+    }
+  }
+  function rowDown(event:PointerEvent<HTMLDivElement>,layer:Layer){
+    if(event.pointerType==='mouse'||renaming||press.current)return
+    const pointer=event.pointerId,x=event.clientX,y=event.clientY,row=event.currentTarget
+    press.current={id:layer.id,pointer,x,y,mode:'pending',timer:window.setTimeout(()=>{
+      const current=press.current
+      if(!current||current.mode!=='pending')return
+      current.mode='drag';row.setPointerCapture(pointer)
+      navigator.vibrate?.(8)
+      setDragging(layer.id);setGhost({name:layer.name,x,y})
+    },380)}
+  }
+  function rowMove(event:PointerEvent<HTMLDivElement>,layer:Layer){
+    const current=press.current
+    if(!current||current.pointer!==event.pointerId)return
+    const dx=event.clientX-current.x,dy=event.clientY-current.y
+    if(current.mode==='pending'){
+      if(Math.abs(dx)>34&&Math.abs(dx)>Math.abs(dy)*1.6){clearTimeout(current.timer);current.mode='done';togglePick(layer.id);navigator.vibrate?.(5)}
+      else if(Math.abs(dy)>10){clearTimeout(current.timer);press.current=null}
+      else if(Math.abs(dx)>8)clearTimeout(current.timer)
+      return
+    }
+    if(current.mode!=='drag')return
+    setGhost(previous=>previous&&{...previous,x:event.clientX,y:event.clientY})
+    const row=document.elementFromPoint(event.clientX,event.clientY)?.closest('.layer-row')
+    const id=row instanceof HTMLElement?row.dataset.layerId:undefined
+    setTarget(row&&id&&id!==current.id?{id,placement:placement(row,event.clientY)}:null)
+  }
+  function rowUp(event:PointerEvent<HTMLDivElement>,cancel=false){
+    const current=press.current
+    if(!current||current.pointer!==event.pointerId)return
+    clearTimeout(current.timer);press.current=null
+    if(current.mode==='drag'){
+      if(!cancel&&dropRef.current)drop(current.id,dropRef.current)
+      setDragging('');setTarget(null);setGhost(null)
+    }
+  }
   const toggleGroup=(id:string)=>setClosed(previous=>{const next=new Set(previous);if(next.has(id))next.delete(id);else next.add(id);return next})
   const layer=doc.layer
   const changeOpacity=(value:number)=>{if(layer&&layer.opacity!==value)doc.props(layer,{opacity:value},'Layer opacity')}
@@ -231,20 +297,18 @@ export function LayerPanel({doc,revision,onEditAdjustment}:{doc:PaintDocument;re
         <label className="blend-select"><select aria-label="Layer blend mode" disabled={!layer||!!layer.adjustment} value={layer?.blend??'source-over'} onChange={e=>layer&&doc.props(layer,{blend:e.target.value as Layer['blend']},'Blending mode')}>{BLENDS.map(b=><option key={b} value={b}>{blendName(b)}</option>)}</select><ChevronDown size={12}/></label>
         <label className="layer-opacity">Opacity <input key={`${layer?.id}:${layer?.opacity}`} aria-label="Layer opacity" type="number" min={0} max={100} disabled={!layer} defaultValue={Math.round((layer?.opacity??1)*100)} onBlur={e=>{const value=Math.max(0,Math.min(100,Number(e.target.value)));e.target.value=String(value);changeOpacity(value/100)}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}}/><span>%</span></label>
       </div>
-      <div className="layer-list">
-        {doc.rows(closed).map(({layer:l,depth})=><div key={l.id} data-layer-id={l.id} data-depth={depth} style={{paddingInlineStart:Math.min(depth,5)*11+7}} className={`layer-row ${l.id===doc.active?'active':''} ${target?.id===l.id?'drop-'+target.placement:''}`} draggable={!renaming} onDragStart={e=>{
+      <div className="layer-list" ref={list}>
+        {doc.rows(closed).map(({layer:l,depth})=><div key={l.id} data-layer-id={l.id} data-depth={depth} style={{paddingInlineStart:Math.min(depth,5)*11+7}} className={`layer-row ${l.id===doc.active?'active':''} ${picked.has(l.id)?'picked':''} ${dragging===l.id?'is-dragging':''} ${target?.id===l.id?'drop-'+target.placement+(target.placement==='inside'&&!l.group?' drop-folder':''):''}`} draggable={!renaming}
+          onPointerDown={e=>rowDown(e,l)} onPointerMove={e=>rowMove(e,l)} onPointerUp={e=>rowUp(e)} onPointerCancel={e=>rowUp(e,true)}
+          onClickCapture={e=>{if(e.metaKey||e.ctrlKey){e.preventDefault();e.stopPropagation();togglePick(l.id)}}} onDragStart={e=>{
           setDragging(l.id);e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',l.id)
         }} onDragOver={e=>{if(dragging&&dragging!==l.id){
             e.preventDefault()
-            const box=e.currentTarget.getBoundingClientRect(), fraction=(e.clientY-box.top)/box.height
-            setTarget({id:l.id,placement:l.group&&fraction>.25&&fraction<.75?'inside':fraction<.5?'above':'below'})
+            setTarget({id:l.id,placement:placement(e.currentTarget,e.clientY)})
           }
         }} onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node|null))setTarget(null)}} onDragEnd={()=>{setDragging('');setTarget(null)}} onDrop={e=>{
           e.preventDefault()
-          if(target?.id===l.id){
-            doc.placeLayer(dragging,l.id,target.placement)
-            if(target.placement==='inside'&&closed.has(l.id))toggleGroup(l.id)
-          }
+          if(target?.id===l.id)drop(dragging,target)
           setDragging('');setTarget(null)
         }}>
           <IconButton label={`${l.visible?'Hide':'Show'} ${l.name}`} onClick={()=>doc.props(l,{visible:!l.visible},'Layer visibility')}>{l.visible?<Eye size={14}/>:<EyeOff size={14}/>}</IconButton>
@@ -257,6 +321,13 @@ export function LayerPanel({doc,revision,onEditAdjustment}:{doc:PaintDocument;re
         </div>)}
         {!doc.layers.length&&<p className="empty-panel">Add a layer to start painting.</p>}
       </div>
+      {ghost&&<div className="layer-drag-ghost" style={{left:ghost.x,top:ghost.y}} aria-hidden="true"><Layers2 size={14}/>{ghost.name}</div>}
+      {selection.length>0&&<div className="layer-selection-bar" role="toolbar" aria-label="Selected layers">
+        <CheckCheck size={15} aria-hidden/><span>{`${selection.length} selected`}</span><div className="grow"/>
+        <button type="button" aria-label="Group selected layers" onClick={()=>{doc.groupLayers(selection);setPicked(new Set())}}><FolderPlus size={15}/><span>Group</span></button>
+        <button type="button" aria-label="Delete selected layers" onClick={()=>{doc.removeLayers(selection);setPicked(new Set())}}><Trash2 size={14}/></button>
+        <IconButton label="Clear layer selection" onClick={()=>setPicked(new Set())}><X size={14}/></IconButton>
+      </div>}
       <div className="panel-footer">
         <IconButton label="Add raster layer" onClick={()=>doc.addLayer()}><Plus size={16}/></IconButton>
         <IconButton label="New group" onClick={()=>doc.addGroup()}><FolderPlus size={16}/></IconButton>

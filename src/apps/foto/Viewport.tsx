@@ -6,6 +6,10 @@ import {guideConstraint} from './engine/perspective-guide'
 import {TransformOverlay,type CanvasTransformControls} from './TransformOverlay'
 import {contiguousSelection,mergeSelection,selectionPath,shapeSelection,type SelectionMode} from './engine/selection'
 import {paintRegion} from './engine/adjustments'
+import {constrainShape,paintShape,shapePath} from './engine/shapes'
+import {GuidesOverlay} from './GuidesOverlay'
+import {CanvasResize} from './CanvasResize'
+import {addGuide,snapPoint} from './guides'
 import {useCallback,useEffect,useLayoutEffect,useRef,useState,type PointerEvent as ReactPointerEvent} from 'react'
 import {Hand,Minus,Plus,Scan,RotateCcw,FlipHorizontal2} from 'lucide-react'
 import {Stroke,type Point as BrushPoint} from './engine/brush'
@@ -14,10 +18,15 @@ import {cameraMatrix,createRenderer,fitCamera,type Camera} from './engine/render
 import {activeBrush,settings,useWorkspace} from './workspace'
 export type ViewAction='fit'|'fit-selection'|'actual'|'in'|'out'|'left'|'right'|'reset'|'mirror'
 type Point={x:number;y:number}
-type Drag={id:number;start:Point;view:Point;camera:Camera;kind:'hand'|'select'|'ellipse'|'lasso'|'move'|'rotate'|'stroke'|'gradient';stroke?:Stroke; path?:Point[]; mode?:SelectionMode; constrain?:(point:BrushPoint,finished?:boolean)=>BrushPoint[]}
+type Drag={id:number;start:Point;view:Point;camera:Camera;kind:'hand'|'select'|'ellipse'|'lasso'|'move'|'rotate'|'stroke'|'gradient'|'shape';shapeEnd?:Point;stroke?:Stroke; path?:Point[]; mode?:SelectionMode; constrain?:(point:BrushPoint,finished?:boolean)=>BrushPoint[]}
+/** Si alguna vez llega un Apple Pencil, el dedo deja de pintar (como en Procreate) y pasa a mover el lienzo. */
+let penSeen=false
+type TouchGesture={start:number;max:number;moved:number;camera:Camera;origin:Map<number,Point>;sampled?:boolean;tap?:Point}
+type ColorDrop={clientX:number;clientY:number;phase:'preview'|'end';tolerance:number}
+const instantTools=new Set(['sample','zoom','wand','bucket'])
 const bounded=(zoom:number)=>Math.max(.015,Math.min(32,zoom))
 const selection=(a:Point,b:Point):Rect=>({x:Math.min(a.x,b.x),y:Math.min(a.y,b.y),w:Math.abs(a.x-b.x),h:Math.abs(a.y-b.y)})
-export function Viewport({doc,action,onView,onDiagnostics,onError,space,alt,transformControls,previewDocument,tablet,guideEditing,onCloseGuide,liquify,onCloseLiquify}:{doc:PaintDocument;action:{kind:ViewAction;nonce:number}|null;onView:(camera:Camera)=>void;onDiagnostics:(s:{backend:string;ms:number;tiles:number;inkMs:number|null})=>void;onError:(error:unknown)=>void;space:boolean;alt:boolean;transformControls?:CanvasTransformControls;previewDocument?:PaintDocument;tablet:boolean;guideEditing:boolean;onCloseGuide:()=>void;liquify:boolean;onCloseLiquify:()=>void}){
+export function Viewport({doc,action,onView,onDiagnostics,onError,space,alt,transformControls,previewDocument,tablet,guideEditing,onCloseGuide,liquify,onCloseLiquify,resizing,onCloseResize}:{doc:PaintDocument;action:{kind:ViewAction;nonce:number}|null;onView:(camera:Camera)=>void;onDiagnostics:(s:{backend:string;ms:number;tiles:number;inkMs:number|null})=>void;onError:(error:unknown)=>void;space:boolean;alt:boolean;transformControls?:CanvasTransformControls;previewDocument?:PaintDocument;tablet:boolean;guideEditing:boolean;onCloseGuide:()=>void;liquify:boolean;onCloseLiquify:()=>void;resizing?:boolean;onCloseResize?:()=>void}){
   const body=useRef<HTMLDivElement>(null),gpu=useRef<HTMLCanvasElement>(null),fallback=useRef<HTMLCanvasElement>(null)
   const renderer=useRef<ReturnType<typeof createRenderer>|null>(null), raf=useRef(0)
   const [liquifyPreview,setLiquifyPreview]=useState<PaintDocument|undefined>(undefined)
@@ -37,7 +46,21 @@ export function Viewport({doc,action,onView,onDiagnostics,onError,space,alt,tran
   const [moving,setMoving]=useState(false)
   const cameraRef=useRef(camera),drag=useRef<Drag|null>(null),fitted=useRef(false),lastAction=useRef<number | undefined>(undefined)
   const touches=useRef(new Map<number,Point>())
-  const tool=useWorkspace(s=>s.tool), brushSize=useWorkspace(s=>s.size)
+  const gesture=useRef<TouchGesture|null>(null),holdTimer=useRef(0)
+  const tool=useWorkspace(s=>s.tool), brushSize=useWorkspace(s=>s.size), brushOpacity=useWorkspace(s=>s.opacity), foreground=useWorkspace(s=>s.foreground)
+  const shapeKind=useWorkspace(s=>s.shapeKind), shapeStyle=useWorkspace(s=>s.shapeStyle)
+  const [shapeDraft,setShapeDraft]=useState<{a:Point;b:Point}|null>(null)
+  const [toast,setToast]=useState<{text:string;color?:string;key:number}|null>(null)
+  const [brushPreview,setBrushPreview]=useState(false)
+  const previewReady=useRef(false)
+  const flash=useCallback((text:string,color?:string)=>setToast({text,color,key:performance.now()}),[])
+  useEffect(()=>{if(!toast)return;const timer=setTimeout(()=>setToast(null),1000);return()=>clearTimeout(timer)},[toast])
+  useEffect(()=>{
+    if(!previewReady.current){previewReady.current=true;return}
+    setBrushPreview(true)
+    const timer=setTimeout(()=>setBrushPreview(false),900)
+    return()=>clearTimeout(timer)
+  },[brushSize,brushOpacity])
   const [draftPath,setDraftPath]=useState<Point[]>([])
   const wand=useRef<AbortController|null>(null)
   const rect=doc.selection
@@ -113,6 +136,44 @@ export function Viewport({doc,action,onView,onDiagnostics,onError,space,alt,tran
     node.addEventListener('wheel',wheel,{passive:false})
     return()=>node.removeEventListener('wheel',wheel)
   },[zoomAt])
+  // ColorDrop: arrastrar el color desde la barra y soltarlo rellena la zona; mantener y deslizar ajusta el umbral.
+  useEffect(()=>{
+    let running=false,next:ColorDrop|null=null,previewed=false
+    const run=async(drop:ColorDrop)=>{
+      running=true
+      try{
+        const bounds=body.current?.getBoundingClientRect()
+        if(!bounds)return
+        const point=cameraMatrix(cameraRef.current,doc).inverse().transformPoint(new DOMPoint(drop.clientX-bounds.x,drop.clientY-bounds.y))
+        if(previewed){doc.undo();previewed=false}
+        if(point.x<0||point.y<0||point.x>=doc.width||point.y>=doc.height)return
+        const result=await contiguousSelection(doc,point,drop.tolerance,new AbortController().signal)
+        if(!result)return
+        const before=doc.cursor
+        paintRegion(doc,useWorkspace.getState().foreground,result)
+        if(drop.phase==='preview'&&doc.cursor>before)previewed=true
+      }catch(error){onError(error)}
+      finally{
+        running=false
+        if(next){const queued=next;next=null;void run(queued)}
+      }
+    }
+    const drop=(event:Event)=>{
+      const detail=(event as CustomEvent<ColorDrop>).detail
+      if(running){if(next?.phase!=='end'||detail.phase==='end')next=detail}
+      else void run(detail)
+    }
+    const guide=(event:Event)=>{
+      const axis=(event as CustomEvent<'x'|'y'>).detail,bounds=body.current?.getBoundingClientRect()
+      if(!bounds)return
+      const centre=cameraMatrix(cameraRef.current,doc).inverse().transformPoint(new DOMPoint(bounds.width/2,bounds.height/2))
+      const inside=(value:number,max:number)=>value>=0&&value<=max?value:max/2
+      addGuide(doc.id,axis,axis==='x'?inside(centre.x,doc.width):inside(centre.y,doc.height))
+    }
+    window.addEventListener('goya:colordrop',drop)
+    window.addEventListener('goya:add-guide',guide)
+    return()=>{window.removeEventListener('goya:colordrop',drop);window.removeEventListener('goya:add-guide',guide)}
+  },[doc,onError])
   function local(event:{clientX:number;clientY:number}){
     const bounds=body.current!.getBoundingClientRect()
     return {x:event.clientX-bounds.x,y:event.clientY-bounds.y}
@@ -145,37 +206,67 @@ export function Viewport({doc,action,onView,onDiagnostics,onError,space,alt,tran
     cursor.hidden=!point
     if(point)cursor.style.transform=`translate3d(${point.x}px,${point.y}px,0) translate(-50%,-50%)`
   }
+  function clearHold(){if(holdTimer.current){clearTimeout(holdTimer.current);holdTimer.current=0}}
+  function abandonDrag(){
+    const active=drag.current
+    if(!active)return
+    active.stroke?.cancel();drag.current=null
+    pendingPoints.current=[];lastInput.current=null;queuedAt.current=null
+    setDraft(null);setDraftPath([]);setGradientLine(null);setShapeDraft(null);setMoving(false)
+  }
+  const fingerPaints=()=>!useWorkspace.getState().stylus&&!penSeen
+  const snap=(point:Point)=>snapPoint(doc.id,doc.width,doc.height,point,8/cameraRef.current.zoom)
+  /** Herramientas de un solo toque: cuentagotas, zoom, varita y bote de pintura. */
+  function instant(start:Point,view:Point,shift:boolean){
+    const config=useWorkspace.getState()
+    if(alt||tool==='sample'){sample(start);return}
+    if(tool==='zoom'){zoomAt(shift?.8:1.25,view);return}
+    wand.current?.abort()
+    const controller=new AbortController()
+    wand.current=controller
+    void contiguousSelection(doc,start,config.tolerance,controller.signal).then(result=>{
+      if(!result||controller.signal.aborted)return
+      if(tool==='wand')mergeSelection(doc,result,shift?'add':config.selectionMode)
+      else paintRegion(doc,config.foreground,result)
+    }).catch(error=>{if(!controller.signal.aborted)onError(error)})
+  }
   function down(event:ReactPointerEvent<HTMLDivElement>){
-    if(transformControls||liquify||event.button!==0&&event.button!==1)return
+    if(transformControls||liquify||resizing||event.button!==0&&event.button!==1)return
     const p=local(event),start=pixel(p),current=cameraRef.current
+    if(event.pointerType==='pen')penSeen=true
     if(event.pointerType==='touch'){
       touches.current.set(event.pointerId,p)
-      if(touches.current.size>1){drag.current?.stroke?.cancel();drag.current=null}
-      event.currentTarget.setPointerCapture(event.pointerId);return
+      event.currentTarget.setPointerCapture(event.pointerId)
+      clearHold()
+      const active=gesture.current
+      if(touches.current.size===1||!active)gesture.current={start:performance.now(),max:1,moved:0,camera:current,origin:new Map([[event.pointerId,p]]),tap:p}
+      else{active.max=Math.max(active.max,touches.current.size);active.origin.set(event.pointerId,p)}
+      if(touches.current.size>1){abandonDrag();return}
+      const paints=fingerPaints()&&!guideEditing
+      if(!paints||space||tool==='hand'||alt||instantTools.has(tool)){
+        // Un dedo mueve el lienzo; si se mantiene quieto, toma el color (cuentagotas), como en Procreate.
+        if(!paints&&!guideEditing)holdTimer.current=window.setTimeout(()=>{
+          holdTimer.current=0
+          const g=gesture.current
+          if(!g||touches.current.size!==1||g.moved>10)return
+          g.sampled=true;sample(pixel(p));flash('Colour',useWorkspace.getState().foreground)
+        },450)
+        return
+      }
     }
     if(drag.current||guideEditing&&!space&&event.button!==1&&tool!=='hand'&&tool!=='zoom'&&tool!=='rotate')return
     wand.current?.abort();gradientJob.current?.abort()
     const config=useWorkspace.getState()
     let kind:Drag['kind']='stroke'
     if(space||event.button===1||tool==='hand')kind='hand'
-    else if(alt||tool==='sample'){sample(start);return}
-    else if(tool==='zoom'){zoomAt(event.shiftKey?.8:1.25,p);return}
+    else if(alt||instantTools.has(tool)){instant(start,p,event.shiftKey);return}
     else if(tool==='rotate')kind='rotate'
-    else if(tool==='wand'||tool==='bucket'){
-      const controller=new AbortController()
-      wand.current=controller
-      void contiguousSelection(doc,start,config.tolerance,controller.signal).then(result=>{
-        if(!result||controller.signal.aborted)return
-        if(tool==='wand')mergeSelection(doc,result,event.shiftKey?'add':config.selectionMode)
-        else paintRegion(doc,config.foreground,result)
-      }).catch(error=>{if(!controller.signal.aborted)onError(error)})
-      return
-    }
-    else if(tool==='select'||tool==='ellipse'||tool==='lasso'||tool==='gradient')kind=tool
+    else if(tool==='select'||tool==='ellipse'||tool==='lasso'||tool==='gradient'||tool==='shape')kind=tool
     else if(tool==='move'){if(doc.selection){onError(Error('Deselect before moving the entire layer.'));return};kind='move'}
     else if(config.stylus&&event.pointerType!=='pen')return
     event.currentTarget.setPointerCapture(event.pointerId)
-    drag.current={id:event.pointerId,start,view:p,camera:current,kind}
+    const origin=kind==='select'||kind==='ellipse'||kind==='gradient'||kind==='shape'?snap(start):start
+    drag.current={id:event.pointerId,start:origin,view:p,camera:current,kind}
     if(kind==='stroke'){
       if(start.x<0||start.y<0||start.x>=doc.width||start.y>=doc.height){drag.current=null;return}
       const stroke=new Stroke(doc,activeBrush(),config.size,config.opacity,config.foreground,tool==='eraser',config.symmetry,config.smoothing,config.flow,config.radialCopies)
@@ -189,14 +280,22 @@ export function Viewport({doc,action,onView,onDiagnostics,onError,space,alt,tran
     if(kind==='select'||kind==='ellipse'||kind==='lasso'){
       drag.current.mode=event.shiftKey?'add':config.selectionMode
       if(kind==='lasso'){drag.current.path=[start];setDraftPath([start])}
-      else setDraft(selection(start,start))
+      else setDraft(selection(origin,origin))
     }
-    if(kind==='gradient')setGradientLine({a:start,b:start})
+    if(kind==='gradient')setGradientLine({a:origin,b:origin})
+    if(kind==='shape'){drag.current.shapeEnd=origin;setShapeDraft({a:origin,b:origin})}
     if(kind==='hand'||kind==='rotate')setMoving(true)
   }
   function move(event:ReactPointerEvent<HTMLDivElement>){
     const p=local(event)
-    if(touches.current.has(event.pointerId)){
+    const g=gesture.current,origin=g?.origin.get(event.pointerId)
+    if(g&&origin&&touches.current.has(event.pointerId)){
+      g.moved=Math.max(g.moved,Math.hypot(p.x-origin.x,p.y-origin.y))
+      if(g.moved>10)clearHold()
+    }
+    if(touches.current.has(event.pointerId)&&drag.current?.id===event.pointerId)touches.current.set(event.pointerId,p)
+    else if(touches.current.has(event.pointerId)){
+      if(g?.sampled){touches.current.set(event.pointerId,p);sample(pixel(p));return}
       const before=[...touches.current.values()]
       touches.current.set(event.pointerId,p)
       const now=[...touches.current.values()],current=cameraRef.current
@@ -222,8 +321,13 @@ export function Viewport({doc,action,onView,onDiagnostics,onError,space,alt,tran
         schedule()
       }
     }
-    if(active.kind==='gradient')setGradientLine({a:active.start,b:pixel(p)})
-    if(active.kind==='select'||active.kind==='ellipse')setDraft(selection(active.start,pixel(p)))
+    if(active.kind==='gradient')setGradientLine({a:active.start,b:snap(pixel(p))})
+    if(active.kind==='select'||active.kind==='ellipse')setDraft(selection(active.start,snap(pixel(p))))
+    if(active.kind==='shape'){
+      const kindNow=useWorkspace.getState().shapeKind,raw=snap(pixel(p))
+      const b=event.shiftKey?constrainShape(kindNow,active.start,raw):raw
+      active.shapeEnd=b;setShapeDraft({a:active.start,b})
+    }
     if(active.path){
       const current=pixel(p),last=active.path.at(-1)!
       if(Math.hypot(current.x-last.x,current.y-last.y)>=.7){
@@ -234,20 +338,37 @@ export function Viewport({doc,action,onView,onDiagnostics,onError,space,alt,tran
     if(active.kind==='rotate')update({...active.camera,angle:active.camera.angle+(p.x-active.view.x)*.5})
   }
   function end(event:ReactPointerEvent<HTMLDivElement>,cancel=false){
-    touches.current.delete(event.pointerId)
+    if(touches.current.delete(event.pointerId)&&!touches.current.size){
+      clearHold()
+      const g=gesture.current
+      gesture.current=null
+      // Toques rápidos: dos dedos deshacen, tres rehacen y cuatro ocultan la interfaz.
+      if(g&&!cancel&&!g.sampled&&performance.now()-g.start<350&&g.moved<12){
+        if(g.max===2){update(g.camera);if(doc.cursor){doc.undo();flash('Undo')}}
+        else if(g.max===3){if(doc.cursor<doc.history.length){doc.redo();flash('Redo')}}
+        else if(g.max>=4)settings({zen:!useWorkspace.getState().zen})
+        else if(g.tap&&fingerPaints()&&!guideEditing&&!space&&(alt||instantTools.has(tool)))instant(pixel(g.tap),g.tap,false)
+      }
+    }
     const active=drag.current
     if(!active||active.id!==event.pointerId)return
-    drag.current=null;setMoving(false);setDraft(null);setDraftPath([]);setGradientLine(null)
+    drag.current=null;setMoving(false);setDraft(null);setDraftPath([]);setGradientLine(null);setShapeDraft(null)
     const remaining=pendingPoints.current
     pendingPoints.current=[]
     const previousInput=lastInput.current
     lastInput.current=null
     if(cancel){queuedAt.current=null;active.stroke?.cancel();return}
-    const p=pixel(local(event))
+    const exact=pixel(local(event)),p=active.kind==='select'||active.kind==='ellipse'||active.kind==='gradient'?snap(exact):exact
+    if(active.kind==='shape'&&active.shapeEnd){
+      const a=active.start,b=active.shapeEnd,config=useWorkspace.getState()
+      if(Math.hypot(b.x-a.x,b.y-a.y)>=2)try{
+        paintShape(doc,{kind:config.shapeKind,a,b,style:config.shapeStyle,color:config.foreground,width:config.size,opacity:config.opacity})
+      }catch(error){onError(error)}
+    }
     if(active.kind==='stroke'&&active.stroke){
       active.stroke.add(remaining)
       if(previousInput){
-        const ending={...previousInput,...p}
+        const ending={...previousInput,...exact}
         const samples=active.constrain?active.constrain(ending,true):[ending]
         active.stroke.add(samples,true)
       }
@@ -299,11 +420,25 @@ export function Viewport({doc,action,onView,onDiagnostics,onError,space,alt,tran
           <circle cx={gradientLine.b.x} cy={gradientLine.b.y} r={4/camera.zoom}/>
         </g>
       </svg>}
+      {shapeDraft&&<svg className={`shape-draft ${shapeStyle==='stroke'||shapeKind==='line'?'is-stroke':''}`} aria-label="Shape preview"><g transform={transform}>
+        <path d={shapePath(shapeKind,shapeDraft.a,shapeDraft.b)} style={{'--shape':foreground,'--shape-width':`${brushSize}px`,opacity:brushOpacity} as React.CSSProperties}/>
+      </g></svg>}
+      {!transformControls&&!liquify&&!resizing&&<GuidesOverlay doc={doc} camera={m} width={w} height={h}/>}
+      {resizing&&onCloseResize&&<CanvasResize doc={doc} camera={m} onClose={onCloseResize} onFit={()=>command('fit')} onError={onError}/>}
       {brush&&!transformControls&&!liquify&&<span ref={brushCursor} hidden className="brush-cursor" style={{width:Math.max(4,brushSize*camera.zoom),height:Math.max(4,brushSize*camera.zoom)}}/>}
       {!transformControls&&!liquify&&doc.guide&&<PerspectiveGuide doc={doc} camera={m} width={w} height={h} tablet={tablet} editing={guideEditing} onClose={onCloseGuide}/>}
       {liquify&&<LiquifyOverlay doc={doc} camera={m} onPreview={setLiquifyPreview} onClose={onCloseLiquify} onError={onError}/>}
       {transformControls&&(transformControls.settings.mesh?<MeshOverlay camera={m} controls={transformControls}/>:<TransformOverlay doc={doc} camera={m} controls={transformControls}/>)}
     </div>
+    {brushPreview&&brush&&(()=>{
+      const diameter=Math.max(3,Math.min(brushSize*camera.zoom,Math.min(w,h)*.8)),hard=activeBrush().hardness
+      const fill=tool==='eraser'?'transparent':hard>=.9?foreground:`radial-gradient(circle,${foreground} ${Math.round(hard*70)}%,color-mix(in srgb,${foreground} 0%,transparent) 71%)`
+      return <div className="brush-preview" aria-hidden="true">
+        <span className={`brush-preview-dot ${tool==='eraser'?'is-eraser':''}`} style={{width:diameter,height:diameter,background:fill,opacity:tool==='eraser'?1:Math.max(.06,brushOpacity)}}/>
+        <span className="brush-preview-label">{brushSize} px · {Math.round(brushOpacity*100)} %</span>
+      </div>
+    })()}
+    {toast&&<div key={toast.key} className="gesture-toast" role="status">{toast.color&&<i style={{background:toast.color}}/>}{toast.text}</div>}
     <div className="canvas-caption"><span>{doc.name}</span><span>{doc.width} × {doc.height} px</span></div>
     <div className="view-float" aria-label="Canvas navigation">
       <button title="Hand tool" aria-label="Hand tool" onClick={()=>settings({tool:'hand'})}><Hand size={15}/></button><i/>

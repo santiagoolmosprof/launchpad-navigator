@@ -7,7 +7,9 @@ import {cropDimensions,cropPreview,preparePerspectiveCrop,type PerspectiveCrop} 
 import {guidePreset} from './engine/perspective-guide'
 import {rectCorners,type Quad} from './engine/perspective'
 import {useCallback,useEffect,useRef,useState,useSyncExternalStore,type FormEvent,type PointerEvent} from 'react'
-import {Activity,ArrowDownToLine,ArrowLeftRight,Brush as BrushIcon,ChevronDown,ChevronRight,CircleHelp,CloudCheck,Focus,FolderOpen,Grid2X2,Hand,Image,Layers2,Maximize,Menu,MousePointer2,Pencil,Pipette,Plus,Redo2,RotateCcw,Scan,SlidersHorizontal,SquareDashed,Undo2,X,ZoomIn,Eraser,Lasso,WandSparkles,PaintBucket,CircleDashed as Ellipse,Blend,CircleDot,Droplet,Check} from 'lucide-react'
+import {Activity,ArrowDownToLine,ArrowLeftRight,Brush as BrushIcon,ChevronDown,ChevronRight,CircleHelp,CloudCheck,Focus,FolderOpen,Grid2X2,Hand,Image,Layers2,Maximize,Menu,MousePointer2,Pencil,Pipette,Plus,Redo2,RotateCcw,Scan,SlidersHorizontal,SquareDashed,Undo2,X,ZoomIn,Eraser,Lasso,WandSparkles,PaintBucket,CircleDashed as Ellipse,Blend,CircleDot,Droplet,Check,Shapes,Square,Circle,Slash,Triangle,Hexagon,Star,PaintbrushVertical,Save} from 'lucide-react'
+import {clearGuides,useDocGuides,useGuides} from './guides'
+import {SHAPE_KINDS,type ShapeKind} from './engine/shapes'
 import {applyTransform,defaultTransform,previewTransform,transformLayer,transformScene,perspectiveBounds,type AffineSettings,type TransformResult} from './engine/transform'
 import {featherSelection} from './engine/refine-selection'
 import {invertSelection,type SelectionMode} from './engine/selection'
@@ -29,10 +31,14 @@ import './goya.css'
 const tools=[
   ['move','Move layer','V',MousePointer2],['select','Rectangular marquee','M',SquareDashed],
   ['ellipse','Elliptical marquee','O',Ellipse],['lasso','Freehand lasso','L',Lasso],['wand','Magic wand','W',WandSparkles],['bucket','Paint bucket','G',PaintBucket],
-  ['gradient','Gradient','K',Blend],
+  ['gradient','Gradient','K',Blend],['shape','Shapes','U',Shapes],
   ['brush','Brush','B',BrushIcon],['pencil','Pencil','N',Pencil],['eraser','Eraser','E',Eraser],
   ['sample','Eyedropper','I',Pipette],['hand','Hand','H',Hand],['zoom','Zoom','Z',ZoomIn],['rotate','Rotate view','R',RotateCcw]
 ] as const
+/** En el iPad, estas herramientas se ven siempre en la barra superior (pincel y borrador van a la derecha; mover, zoom y girar el lienzo se hacen con gestos). */
+const stripTools=tools.filter(([key])=>!['brush','eraser','hand','zoom','rotate'].includes(key))
+const shapeIcons:Record<ShapeKind,typeof Square>={rectangle:Square,ellipse:Circle,line:Slash,triangle:Triangle,polygon:Hexagon,star:Star}
+const shapeNames:Record<ShapeKind,string>={rectangle:'Rectangle',ellipse:'Ellipse',line:'Line',triangle:'Triangle',polygon:'Hexagon',star:'Star'}
 const toolName=(tool:Tool)=>tools.find(item=>item[0]===tool)![1]
 type Modal='new'|'export'|'recent'|'transform'|'help'|'diagnostics'|'adjustment'|'brushTest'|'adjustmentLayer'|'moveIntoGroup'|'feather'|'perspectiveCrop'|null
 type Item={label:string;key?:string;run:()=>void;disabled?:boolean}
@@ -88,6 +94,14 @@ function App({intent,onHome,onGremio}:{intent?:GoyaIntent;onHome?:()=>void;onGre
   const featherJob=useRef<AbortController|null>(null)
   const [guideEditor,setGuideEditor]=useState<string|null>(null)
   const [liquifyId,setLiquifyId]=useState<string|null>(null)
+  const [resizeId,setResizeId]=useState<string|null>(null)
+  const closeResize=useCallback(()=>setResizeId(null),[])
+  const {shapeKind,shapeStyle}=useWorkspace()
+  const guidesVisible=useGuides(state=>state.visible),guidesSnap=useGuides(state=>state.snap)
+  const docGuides=useDocGuides(id)
+  const suppressColourClick=useRef(false)
+  const colourDrag=useRef<{id:number;x:number;y:number;dragging:boolean;still:number;point?:{x:number;y:number};base:number;value:number;suppress?:boolean}|null>(null)
+  const [dropBall,setDropBall]=useState<{x:number;y:number;threshold?:number}|null>(null)
   const closeLiquify=useCallback(()=>setLiquifyId(null),[])
   const [canvasEdit,setCanvasEdit]=useState<{doc:PaintDocument;active:string;revision:number;selection:PaintDocument['selection'];crop?:boolean;settings:AffineSettings;state:CanvasTransformControls['state']}|null>(null)
   const [cropDraft,setCropDraft]=useState<{doc:PaintDocument;corners:Quad;width:number;height:number}|null>(null)
@@ -430,12 +444,12 @@ function App({intent,onHome,onGremio}:{intent?:GoyaIntent;onHome?:()=>void;onGre
   const menuItems:Record<string,Item[]>={
     File:[...(onHome?[{label:'My paintings',run:onHome}]:[]),{label:'New document…',key:'Ctrl N',run:()=>setModal('new')},{label:'Open file…',key:'Ctrl O',run:()=>fileInput.current?.click()},{label:'Recent local documents…',run:showRecent},{label:'Open Alpine sample',run:()=>{loadSample().then(open).catch(report)}},{label:'Duplicate document',run:duplicate,disabled:!doc},{label:'Save on this device',key:'Ctrl S',run:localSave,disabled:!doc},{label:'Save as GOYA file…',key:'Ctrl Shift S',run:saveNative,disabled:!doc||busy},{label:'Export OpenRaster (.ora)…',run:saveOpenRaster,disabled:!doc||busy},{label:'Export image…',run:()=>{setExportError('');setModal('export')},disabled:!doc},{label:'Close document',run:()=>{if(doc)void closeDocument(doc)},disabled:!doc}],
     Edit:[{label:'Undo',key:'Ctrl Z',run:()=>doc?.undo(),disabled:!doc?.cursor},{label:'Redo',key:'Ctrl Shift Z',run:()=>doc?.redo(),disabled:!doc||doc.cursor===doc.history.length},{label:'Free transform…',key:'Ctrl T',run:openTransform,disabled:!canTransform},{label:'Transform on canvas',run:()=>openCanvasTransform(),disabled:!canTransform},{label:'Perspective on canvas',run:()=>openCanvasTransform(true),disabled:!canTransform},{label:'Mesh warp on canvas',run:openMeshWarp,disabled:!canTransform},{label:'Liquify on canvas',run:openLiquify,disabled:!doc?.canEdit(doc.layer,doc.maskTarget)},{label:'Fill with foreground',run:()=>paint(foreground),disabled:!editable||busy},{label:'Clear pixels',key:'Delete',run:()=>paint(null),disabled:!editable||busy||doc?.layer?.alphaLocked}],
-    Image:[{label:'Perspective crop on canvas',run:openPerspectiveCrop,disabled:!doc},{label:'Crop to rectangular selection',run:()=>{if(doc?.cropToSelection())changeView('fit')},disabled:!doc?.selection||'mask' in doc.selection},{label:'Duplicate document',run:duplicate,disabled:!doc},{label:'Flatten visible to new document',run:flattenCopy,disabled:!doc},{label:'Export image…',run:()=>{setExportError('');setModal('export')},disabled:!doc}],
+    Image:[{label:'Canvas size…',run:()=>{if(doc){setTabletTray(null);setResizeId(doc.id)}},disabled:!doc},{label:'Perspective crop on canvas',run:openPerspectiveCrop,disabled:!doc},{label:'Crop to rectangular selection',run:()=>{if(doc?.cropToSelection())changeView('fit')},disabled:!doc?.selection||'mask' in doc.selection},{label:'Duplicate document',run:duplicate,disabled:!doc},{label:'Flatten visible to new document',run:flattenCopy,disabled:!doc},{label:'Export image…',run:()=>{setExportError('');setModal('export')},disabled:!doc}],
     Layer:[{label:'Add raster layer',run:()=>doc?.addLayer(),disabled:!doc},{label:'Add layer group',run:()=>doc?.addGroup(),disabled:!doc},{label:'Group selected layer',run:()=>doc?.groupLayer(),disabled:!doc?.layer},{label:'Move layer out of group',run:()=>doc?.moveOutOfGroup(),disabled:!doc?.layer?.parentId},{label:'Move into group…',run:()=>setModal('moveIntoGroup'),disabled:!doc?.layer||!doc.layers.some(layer=>layer.group&&doc.canPlaceInside(doc.active,layer.id))},{label:'Edit adjustment layer…',run:()=>openAdjustmentLayer(doc?.layer),disabled:!doc?.layer?.adjustment||doc.layer.locked},{label:'Duplicate layer',key:'Ctrl J',run:()=>doc?.duplicate(),disabled:!doc?.layer},{label:'Add layer mask',run:addMask,disabled:!doc?.layer},{label:doc?.layer?.alphaLocked?'Unlock alpha':'Lock alpha',run:()=>{const layer=doc?.layer;if(layer)doc.props(layer,{alphaLocked:layer.alphaLocked?undefined:true},'Alpha lock')},disabled:!doc?.layer||doc.layer.group||!!doc.layer.adjustment},{label:'Toggle clipping mask',run:clip,disabled:!doc?.layer},{label:'Move layer up',run:()=>stepLayer(1),disabled:!doc?.layer},{label:'Move layer down',run:()=>stepLayer(-1),disabled:!doc?.layer},{label:'Delete layer',run:()=>doc?.removeLayer(),disabled:!doc?.layer}],
     Type:[{label:'Editable text · planned',run:()=>{},disabled:true}],
     Select:[{label:'Select all',key:'Ctrl A',run:()=>{if(doc)doc.select({x:0,y:0,w:doc.width,h:doc.height})},disabled:!doc},{label:'Feather selection…',run:()=>{setStatus('');setModal('feather')},disabled:!doc?.selection},{label:'Invert selection',key:'Ctrl Shift I',run:invertActiveSelection,disabled:!doc?.selection},{label:'Deselect',key:'Ctrl D',run:()=>doc?.select(null),disabled:!doc?.selection},{label:'Reselect',key:'Ctrl Shift D',run:()=>doc?.reselect(),disabled:!doc?.canReselect}],
     Filter:[{label:'Add adjustment layer…',run:()=>openAdjustmentLayer(),disabled:!doc||!!doc.selection},...adjustmentMenu],
-    View:[{label:'Perspective guide…',run:openGuideEditor,disabled:!doc},{label:doc?.guide?.visible?'Hide drawing guide':'Show drawing guide',run:()=>{if(doc?.guide)doc.setGuide({...doc.guide,visible:!doc.guide.visible})},disabled:!doc?.guide},{label:'Fit canvas',run:()=>changeView('fit')},{label:'Zoom to selection',run:()=>changeView('fit-selection'),disabled:!doc?.selection},{label:'Actual pixels',run:()=>changeView('actual')},{label:'Rotate left',run:()=>changeView('left')},{label:'Rotate right',run:()=>changeView('right')},{label:'Reset view rotation',run:()=>changeView('reset')},{label:'Mirror view',run:()=>changeView('mirror')},{label:'Full screen',run:fullscreen},{label:zen?'Show workspace panels':'Hide workspace panels',key:'Tab',run:()=>settings({zen:!zen})}],
+    View:[{label:'Add vertical guide',run:()=>window.dispatchEvent(new CustomEvent('goya:add-guide',{detail:'x'})),disabled:!doc},{label:'Add horizontal guide',run:()=>window.dispatchEvent(new CustomEvent('goya:add-guide',{detail:'y'})),disabled:!doc},{label:guidesVisible?'Hide guides':'Show guides',run:()=>useGuides.setState({visible:!guidesVisible}),disabled:!doc||!docGuides.length},{label:guidesSnap?'Turn off snapping':'Turn on snapping',run:()=>useGuides.setState({snap:!guidesSnap})},{label:'Clear guides',run:()=>{if(doc)clearGuides(doc.id)},disabled:!doc||!docGuides.length},{label:'Perspective guide…',run:openGuideEditor,disabled:!doc},{label:doc?.guide?.visible?'Hide drawing guide':'Show drawing guide',run:()=>{if(doc?.guide)doc.setGuide({...doc.guide,visible:!doc.guide.visible})},disabled:!doc?.guide},{label:'Fit canvas',run:()=>changeView('fit')},{label:'Zoom to selection',run:()=>changeView('fit-selection'),disabled:!doc?.selection},{label:'Actual pixels',run:()=>changeView('actual')},{label:'Rotate left',run:()=>changeView('left')},{label:'Rotate right',run:()=>changeView('right')},{label:'Reset view rotation',run:()=>changeView('reset')},{label:'Mirror view',run:()=>changeView('mirror')},{label:'Full screen',run:fullscreen},{label:zen?'Show workspace panels':'Hide workspace panels',key:'Tab',run:()=>settings({zen:!zen})}],
     Window:[...(tablet?[{label:leftHanded?'Move controls to the left':'Move controls to the right',run:flipTabletControls}]:[]),{label:!tablet&&brushes?'Show colour and layers':'Show brush library',run:()=>tablet?setTabletTray('brushes'):setBrushes(!brushes)},{label:theme==='dark'?'Light theme':'Dark theme',run:()=>settings({theme:theme==='dark'?'light':'dark'})},{label:stylus?'Allow mouse painting':'Stylus-only painting',run:()=>settings({stylus:!stylus})},{label:'Rendering diagnostics',run:()=>setModal('diagnostics')}],
     Help:[{label:'Tools and shortcuts',run:()=>setModal('help')},{label:'Rendering diagnostics',run:()=>setModal('diagnostics')}]
   }
@@ -493,6 +507,46 @@ function App({intent,onHome,onGremio}:{intent?:GoyaIntent;onHome?:()=>void;onGre
     setTabletTray(current=>current===next?null:next)
     setMenu('');setTabletMenus(false)
   }
+  // ColorDrop (como en Procreate): arrastra el color hasta el lienzo y suéltalo para rellenar; si lo mantienes quieto, desliza para ajustar el umbral.
+  const sendDrop=(phase:'preview'|'end',x:number,y:number,value:number)=>window.dispatchEvent(new CustomEvent('goya:colordrop',{detail:{clientX:x,clientY:y,phase,tolerance:value}}))
+  const overCanvas=(x:number,y:number)=>!!document.elementFromPoint(x,y)?.closest('.paint-surface')
+  function colourDown(event:PointerEvent<HTMLButtonElement>){
+    if(!doc||event.button!==0)return
+    colourDrag.current={id:event.pointerId,x:event.clientX,y:event.clientY,dragging:false,still:0,base:tolerance,value:tolerance}
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+  function colourMove(event:PointerEvent<HTMLButtonElement>){
+    const drag=colourDrag.current
+    if(!drag||drag.id!==event.pointerId)return
+    const x=event.clientX,y=event.clientY
+    if(!drag.dragging&&Math.hypot(x-drag.x,y-drag.y)>10){drag.dragging=true;setTabletTray(null)}
+    if(!drag.dragging)return
+    if(drag.point){
+      drag.value=Math.round(Math.max(0,Math.min(255,drag.base+(x-drag.x)*.8)))
+      setDropBall({x:drag.point.x,y:drag.point.y,threshold:drag.value})
+      sendDrop('preview',drag.point.x,drag.point.y,drag.value)
+      return
+    }
+    setDropBall({x,y})
+    clearTimeout(drag.still)
+    drag.still=window.setTimeout(()=>{
+      if(colourDrag.current!==drag||!overCanvas(x,y))return
+      drag.point={x,y};drag.x=x;drag.base=drag.value
+      setDropBall({x,y,threshold:drag.value})
+      sendDrop('preview',x,y,drag.value)
+    },650)
+  }
+  function colourUp(event:PointerEvent<HTMLButtonElement>,cancel=false){
+    const drag=colourDrag.current
+    if(!drag||drag.id!==event.pointerId)return
+    clearTimeout(drag.still);colourDrag.current=null;setDropBall(null)
+    if(!drag.dragging)return
+    drag.suppress=true;suppressColourClick.current=true
+    const x=drag.point?.x??event.clientX,y=drag.point?.y??event.clientY
+    if(cancel||!drag.point&&!overCanvas(x,y)){if(drag.point)sendDrop('end',-1e6,-1e6,drag.value);return}
+    sendDrop('end',x,y,drag.value)
+    if(drag.point)settings({tolerance:drag.value})
+  }
   const activeTabletPanel=tabletTray==='layers'||tabletTray==='brushes'||tabletTray==='colour'?tabletTray:null
   const dockOpen=tablet?!!activeTabletPanel:mobileDock
   function setLayout(next:InterfaceLayout){
@@ -517,6 +571,12 @@ function App({intent,onHome,onGremio}:{intent?:GoyaIntent;onHome?:()=>void;onGre
         {tablet&&<button className="tablet-menu-button" aria-label="Application menus" aria-expanded={tabletMenus}
           onClick={()=>{setTabletMenus(!tabletMenus);setMenu('');setTabletTray(null)}}><Menu size={20}/></button>}
         <div className="menu-categories" aria-hidden={tablet&&!tabletMenus} inert={tablet&&!tabletMenus}>
+        {tablet&&<div className="tablet-menu-quick">
+          <button type="button" className="quick-export" aria-label="Export" disabled={!doc} onClick={()=>{setTabletMenus(false);setExportError('');setModal('export')}}><ArrowDownToLine size={18}/><span>Export</span></button>
+          <button type="button" disabled={!doc} onClick={()=>{setTabletMenus(false);localSave()}}><Save size={18}/><span>Save</span></button>
+          <button type="button" disabled={!doc} onClick={()=>{setTabletMenus(false);if(doc)setResizeId(doc.id)}}><Scan size={18}/><span>Canvas size</span></button>
+          {onHome&&<button type="button" onClick={()=>{setTabletMenus(false);onHome()}}><Image size={18}/><span>My paintings</span></button>}
+        </div>}
         {Object.entries(menuItems).map(([name,items])=><div className="menu-item" key={name}>
           <button className={menu===name?'menu-open':''} aria-expanded={menu===name} onClick={()=>setMenu(menu===name?'':name)}>{(()=>{const Icon=MENU_CATEGORY_ICONS[name];return Icon&&<Icon className="menu-category-icon" size={17} strokeWidth={1.8} aria-hidden/>})()}{name}{tablet&&<ChevronRight className="menu-category-chevron" size={15} aria-hidden/>}</button>
           {menu===name&&<div className="dropdown">{items.map(item=>{const Icon=MENU_ICONS[item.label];return <button key={item.label} disabled={item.disabled} onClick={()=>{item.run();setMenu('');setTabletMenus(false)}}><i className="menu-icon" aria-hidden="true">{Icon&&<Icon size={15} strokeWidth={1.8}/>}</i><span className="menu-label">{item.label}</span><kbd>{item.key}</kbd></button>})}</div>}
@@ -533,22 +593,30 @@ function App({intent,onHome,onGremio}:{intent?:GoyaIntent;onHome?:()=>void;onGre
         onChange={event=>setLayout(event.target.value as InterfaceLayout)}>
         {interfaceLayouts.map(([value,label])=><option key={value} value={value}>{label}</option>)}
       </select></label>
+      {tablet&&<nav className="tablet-toolstrip" aria-label="Painting tools">
+        {stripTools.map(([key,label,shortcut,Icon],index)=><button key={key} type="button" className={index===4||index===7?'strip-group-start':''} aria-label={label} title={`${label} (${shortcut})`} aria-pressed={tool===key}
+          onClick={()=>{if(tool===key)toggleTray('options');else{settings({tool:key});setTabletTray(null)}}}><Icon size={20} strokeWidth={1.75}/></button>)}
+      </nav>}
       {tablet?<nav className="tablet-actions" aria-label="Tablet tools" data-tablet-tray>
-        <button type="button" title="More tools" aria-label="More tools" aria-expanded={tabletTray==='tools'} onClick={()=>toggleTray('tools')}><Grid2X2 size={19}/></button>
         <button type="button" title="Tool options" aria-label="Tool options" aria-expanded={tabletTray==='options'} onClick={()=>toggleTray('options')}><SlidersHorizontal size={19}/></button>
         <i className="tablet-divider" aria-hidden="true"/>
         <button type="button" title="Brush library" aria-label="Brush library" data-active={tool==='brush'||undefined} aria-expanded={tabletTray==='brushes'} onClick={()=>{settings({tool:'brush'});toggleTray('brushes')}}><BrushIcon size={20}/><span>Brushes</span></button>
         <button type="button" title="Eraser" aria-label="Eraser" aria-pressed={tool==='eraser'} onClick={()=>{settings({tool:'eraser'});setTabletTray(null)}}><Eraser size={20}/><span>Eraser</span></button>
         <button type="button" title="Layers" aria-label="Layers" aria-expanded={tabletTray==='layers'} disabled={!doc} onClick={()=>toggleTray('layers')}><Layers2 size={20}/><span>Layers</span></button>
-        <button type="button" title="Colour" aria-label="Colour" aria-expanded={tabletTray==='colour'} onClick={()=>toggleTray('colour')}>
+        <button type="button" title="Colour — drag onto the canvas to fill" aria-label="Colour" aria-expanded={tabletTray==='colour'} className="colour-drop-source"
+          onPointerDown={colourDown} onPointerMove={colourMove} onPointerUp={event=>colourUp(event)} onPointerCancel={event=>colourUp(event,true)}
+          onClick={()=>{if(suppressColourClick.current){suppressColourClick.current=false;return}toggleTray('colour')}}>
           <span className="tablet-colour-chip" style={{background:foreground}}/><span>Colour</span>
         </button>
       </nav>:<>
         <button className="workspace-switch" title="Toggle workspace panels" aria-label="Toggle workspace panels" aria-expanded={overlayDock?mobileDock:undefined} onClick={toggleWorkspace}><Grid2X2 size={14}/><span>{brushes?'Painting':'Essentials'}</span><ChevronDown size={12}/></button>
         <IconButton label="Help and shortcuts" onClick={()=>setModal('help')}><CircleHelp size={17}/></IconButton>
       </>}
-      <button className="export-button" aria-label="Export" title="Export" disabled={!doc} onClick={()=>{setExportError('');setModal('export')}}><ArrowDownToLine size={15}/><span>Export</span></button>
+      {!tablet&&<button className="export-button" aria-label="Export" title="Export" disabled={!doc} onClick={()=>{setExportError('');setModal('export')}}><ArrowDownToLine size={15}/><span>Export</span></button>}
     </header>
+    {dropBall&&<div className={`colour-drop-ball ${dropBall.threshold!==undefined?'is-threshold':''}`} style={{left:dropBall.x,top:dropBall.y,'--drop':foreground} as React.CSSProperties} aria-hidden="true">
+      {dropBall.threshold!==undefined&&<span>Threshold {Math.round(dropBall.threshold/255*100)} %</span>}
+    </div>}
     <div className="document-bar" data-tablet-tray hidden={tablet&&tabletTray!=='documents'}>
       <div className="doc-tabs">{docs.map(document=><div key={document.id} className={`doc-tab ${document===doc?'active':''}`} draggable onDragStart={event=>{draggedTab.current=document.id;event.dataTransfer.setData('text/plain',document.id)}} onDragOver={event=>{if(draggedTab.current)event.preventDefault()}} onDragEnd={()=>{draggedTab.current=''}} onDrop={event=>{
         event.preventDefault();const next=[...docs],from=next.findIndex(item=>item.id===draggedTab.current),to=next.indexOf(document)
@@ -581,6 +649,15 @@ function App({intent,onHome,onGremio}:{intent?:GoyaIntent;onHome?:()=>void;onGre
           </select><ChevronDown size={12}/></label>
           <RangeField label="Opacity" value={Math.round(opacity*100)} min={0} max={100} suffix="%" onChange={n=>settings({opacity:n/100})}/>
         </>:
+        tool==='shape'?<>
+          <div className="shape-kinds" role="group" aria-label="Shape">{SHAPE_KINDS.map(kind=>{const Icon=shapeIcons[kind];return <button key={kind} type="button" aria-label={shapeNames[kind]} title={shapeNames[kind]} aria-pressed={shapeKind===kind} onClick={()=>settings({shapeKind:kind})}><Icon size={16}/></button>})}</div>
+          <div className="shape-kinds" role="group" aria-label="Shape style">
+            <button type="button" aria-pressed={shapeStyle==='fill'} disabled={shapeKind==='line'} onClick={()=>settings({shapeStyle:'fill'})}><PaintBucket size={15}/><span>Fill</span></button>
+            <button type="button" aria-pressed={shapeStyle==='stroke'||shapeKind==='line'} onClick={()=>settings({shapeStyle:'stroke'})}><PaintbrushVertical size={15}/><span>Outline</span></button>
+          </div>
+          {(shapeStyle==='stroke'||shapeKind==='line')&&<RangeField label="Line width" value={size} max={256} suffix=" px" onChange={n=>settings({size:n})}/>}
+          <RangeField label="Opacity" value={Math.round(opacity*100)} min={0} max={100} suffix="%" onChange={n=>settings({opacity:n/100})}/>
+        </>:
         tool==='move'?<button className="option-action" disabled={!canTransform} onClick={openTransform}>Free transform…</button>:
         ['select','ellipse','lasso','wand','bucket'].includes(tool)?<>
           {tool!=='bucket'&&<label className="brush-select"><select aria-label="Selection mode" value={selectionMode} onChange={e=>settings({selectionMode:e.target.value as SelectionMode})}><option value="replace">Replace</option><option value="add">Add</option><option value="subtract">Subtract</option><option value="intersect">Intersect</option></select><ChevronDown size={12}/></label>}
@@ -590,7 +667,7 @@ function App({intent,onHome,onGremio}:{intent?:GoyaIntent;onHome?:()=>void;onGre
     </div>
     <div className="work-area">
       {tablet&&doc&&<aside className="tablet-thumb-controls" aria-label="Tablet brush and history controls">
-        {brushTool&&<div className="tablet-sliders">
+        {(brushTool||tool==='shape')&&<div className="tablet-sliders">
           <RangeField label="Size" icon={<CircleDot size={15}/>} value={size} max={256} suffix=" px" onChange={n=>settings({size:n})}/>
           <RangeField label="Opacity" icon={<Droplet size={15}/>} value={Math.round(opacity*100)} min={0} max={100} suffix="%" onChange={n=>settings({opacity:n/100})}/>
         </div>}
@@ -600,17 +677,16 @@ function App({intent,onHome,onGremio}:{intent?:GoyaIntent;onHome?:()=>void;onGre
           <IconButton label="Distraction-free mode" onClick={()=>settings({zen:!zen})}><Focus size={18}/></IconButton>
         </div>
       </aside>}
-      <nav className="tool-rail" aria-label="Painting tools" data-tablet-tray hidden={tablet&&tabletTray!=='tools'}>
+      {!tablet&&<nav className="tool-rail" aria-label="Painting tools">
         {tools.map(([key,label,shortcut,Icon],index)=><div className={index===2||index===6?'tool-group-start':''} key={key}>
           <button aria-label={label} aria-pressed={tool===key} title={`${label} (${shortcut})`} onClick={()=>{settings({tool:key});setTabletTray(null)}}>
             <Icon size={18} strokeWidth={1.7}/>{tablet&&<span>{label}</span>}
           </button>
         </div>)}
-        {tablet&&<button className="tablet-guide-shortcut" disabled={!doc} onClick={()=>{openGuideEditor();setTabletTray(null)}}><Grid2X2 size={18}/>Perspective guide…</button>}
-        {!tablet&&<><div className="rail-colors"><button className="background-color" style={{background}} title="Swap foreground and background" aria-label="Swap foreground and background" onClick={()=>settings({foreground:background,background:foreground})}/><label className="foreground-color" style={{background:foreground}}><input type="color" aria-label="Foreground colour" value={foreground} onChange={event=>settings({foreground:event.target.value})}/></label><IconButton label="Default colours" onClick={()=>settings({foreground:'#000000',background:'#ffffff'})}><ArrowLeftRight size={12}/></IconButton></div>
-        <div className="grow"/><IconButton label="Distraction-free mode" onClick={()=>settings({zen:!zen})}><Focus size={17}/></IconButton></>}
-      </nav>
-      {doc?<Viewport key={doc.id} doc={doc} action={action?.id===doc.id?action:null} onView={onView} onDiagnostics={onDiagnostics} onError={report} space={space} alt={alt} transformControls={canvasControls} previewDocument={canvasPreview?.scene} tablet={tablet} guideEditing={guideEditor===doc.id} onCloseGuide={()=>setGuideEditor(null)} liquify={liquifyId===doc.id} onCloseLiquify={closeLiquify}/>:
+        <div className="rail-colors"><button className="background-color" style={{background}} title="Swap foreground and background" aria-label="Swap foreground and background" onClick={()=>settings({foreground:background,background:foreground})}/><label className="foreground-color" style={{background:foreground}}><input type="color" aria-label="Foreground colour" value={foreground} onChange={event=>settings({foreground:event.target.value})}/></label><IconButton label="Default colours" onClick={()=>settings({foreground:'#000000',background:'#ffffff'})}><ArrowLeftRight size={12}/></IconButton></div>
+        <div className="grow"/><IconButton label="Distraction-free mode" onClick={()=>settings({zen:!zen})}><Focus size={17}/></IconButton>
+      </nav>}
+      {doc?<Viewport key={doc.id} doc={doc} action={action?.id===doc.id?action:null} onView={onView} onDiagnostics={onDiagnostics} onError={report} space={space} alt={alt} transformControls={canvasControls} previewDocument={canvasPreview?.scene} tablet={tablet} guideEditing={guideEditor===doc.id} onCloseGuide={()=>setGuideEditor(null)} liquify={liquifyId===doc.id} onCloseLiquify={closeLiquify} resizing={resizeId===doc.id} onCloseResize={closeResize}/>:
         <section className="empty-workspace"><Layers2 size={33}/><h1>Start a new canvas</h1><button className="primary" onClick={()=>setModal('new')}><Plus size={16}/>New document</button><button onClick={()=>fileInput.current?.click()}>Open file</button></section>}
       <aside className={`dock ${dockOpen?'mobile-open':''}`} aria-label="Workspace panels" data-tablet-tray inert={overlayDock&&!dockOpen}>
         {overlayDock&&<header className="overlay-dock-header"><span>{tablet&&activeTabletPanel?tabletPanels[activeTabletPanel]:'Workspace panels'}</span>

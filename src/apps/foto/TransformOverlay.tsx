@@ -2,6 +2,7 @@ import {useRef,type PointerEvent} from 'react'
 import {affineMatrix,type AffineSettings} from './engine/transform'
 import {validQuad,type Quad} from './engine/perspective'
 import type {PaintDocument} from './engine/document'
+import {snapLines,snapOffset} from './guides'
 
 type Handle='move'|'rotate'|'scale'|'pivot'|'corner'
 type Gesture={id:number;handle:Handle;start:DOMPoint;settings:AffineSettings;corner?:number}
@@ -54,6 +55,14 @@ export function TransformOverlay({doc,camera,controls}:{doc:PaintDocument;camera
       next.perspective=quad
     }else if(handle==='move'){
       next.x+=dx;next.y+=dy
+      const lines=snapLines(doc.id,doc.width,doc.height)
+      if(lines&&!event.altKey){
+        const box=affineMatrix(doc,next),corners=[[bounds.x,bounds.y],[bounds.x+bounds.w,bounds.y],[bounds.x+bounds.w,bounds.y+bounds.h],[bounds.x,bounds.y+bounds.h]].map(([x,y])=>box.transformPoint(new DOMPoint(x,y)))
+        const xs=corners.map(p=>p.x),ys=corners.map(p=>p.y),tolerance=8/(Math.hypot(camera.a,camera.b)||1)
+        const minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys)
+        next.x+=snapOffset([minX,(minX+maxX)/2,maxX],lines.x,tolerance)
+        next.y+=snapOffset([minY,(minY+maxY)/2,maxY],lines.y,tolerance)
+      }
     }else if(handle==='rotate'){
       const delta=(Math.atan2(current.y-py,current.x-px)-Math.atan2(initial.y-py,initial.x-px))*180/Math.PI
       next.rotation+=delta
