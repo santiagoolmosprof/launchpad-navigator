@@ -4,9 +4,11 @@
  */
 import JSZip from "jszip";
 import { tt } from "@/suite/i18n";
-import { SIZES, THEMES, clampSide, type Master, bgOf, frameOf, underOf, themeOf, color, elId, fontName, slideId, type AnimKind, type ChartEl, type Deck, type El, type Footer, type ThemeId, type ShapeKind, type Slide, type TextStyle, type Theme, type TransKind } from "./model";
+import { SIZES, THEMES, clampSide, type Master, bgOf, frameOf, underOf, themeOf, color, elId, fontName, slideId, type AnimKind, type ChartEl, type Deck, type El, type Fx, type FxStart, type Footer, type ThemeId, type ShapeKind, type Slide, type TextStyle, type Theme, type TransKind } from "./model";
 import { footerDate, footerOn } from "../components/SlideView";
 import { clean } from "./sanitize";
+import { timeline, type Entry } from "./anim";
+import { morphPairs } from "./morph";
 
 const IN = 144; // unidades de diseño por pulgada (1920 / 13,333)
 const PT = 0.5; // puntos por unidad de diseño
@@ -179,7 +181,7 @@ export async function exportPptx(deck: Deck): Promise<Blob> {
 /* ───────────── Retoques del XML: transiciones, animaciones, recortes y filtros ───────────── */
 
 const TRANS_XML: Record<Exclude<TransKind, "none">, string> = {
-  fade: "<p:fade/>", push: '<p:push dir="l"/>', wipe: '<p:wipe dir="r"/>', zoom: "<p:zoom/>", cover: '<p:cover dir="l"/>',
+  fade: "<p:fade/>", push: '<p:push dir="l"/>', wipe: '<p:wipe dir="r"/>', zoom: "<p:zoom/>", cover: '<p:cover dir="l"/>', morph: "<p:fade/>",
 };
 
 function transitionXml(s: Slide): string {
@@ -188,40 +190,62 @@ function transitionXml(s: Slide): string {
   const dur = s.trans?.dur ?? 0.6;
   const spd = dur <= 0.45 ? "fast" : dur <= 0.9 ? "med" : "slow";
   const adv = s.auto ? ` advTm="${Math.round(s.auto * 1000)}"` : "";
+  if (kind === "morph") {
+    // Morph (PowerPoint 2019 o posterior); las versiones antiguas ven un fundido
+    return `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:p159="http://schemas.microsoft.com/office/powerpoint/2015/09/main" Requires="p159"><p:transition spd="slow"${adv}><p159:morph option="byObject"/></p:transition></mc:Choice><mc:Fallback><p:transition spd="slow"${adv}><p:fade/></p:transition></mc:Fallback></mc:AlternateContent>`;
+  }
   return `<p:transition spd="${spd}"${adv}>${kind ? TRANS_XML[kind] : ""}</p:transition>`;
 }
 
-type Eff = { spid: number; kind: AnimKind; dir?: string };
+type Eff = Entry & { spid: number };
 
-/** Árbol de animaciones de PowerPoint: cada paso es un clic con sus entradas. */
-function timingXml(steps: Eff[][]): string {
+/** Árbol de animaciones de PowerPoint: un grupo por clic con sus efectos (entradas, salidas, énfasis y trayectorias). */
+function timingXml(effs: Eff[], frame: { w: number; h: number }): string {
   let id = 2;
   const n = () => ++id;
   const tgt = (spid: number) => `<p:tgtEl><p:spTgt spid="${spid}"/></p:tgtEl>`;
-  const set = (spid: number) => `<p:set><p:cBhvr><p:cTn id="${n()}" dur="1" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst></p:cTn>${tgt(spid)}<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="visible"/></p:to></p:set>`;
-  const fx = (spid: number, filter: string) => `<p:animEffect transition="in" filter="${filter}"><p:cBhvr><p:cTn id="${n()}" dur="500"/>${tgt(spid)}</p:cBhvr></p:animEffect>`;
-  const anim = (spid: number, attr: string, from: string, to: string) => `<p:anim calcmode="lin" valueType="num"><p:cBhvr additive="base"><p:cTn id="${n()}" dur="500" fill="hold"/>${tgt(spid)}<p:attrNameLst><p:attrName>${attr}</p:attrName></p:attrNameLst></p:cBhvr><p:tavLst><p:tav tm="0"><p:val><p:strVal val="${from}"/></p:val></p:tav><p:tav tm="100000"><p:val><p:strVal val="${to}"/></p:val></p:tav></p:tavLst></p:anim>`;
-  const effect = (e: Eff, first: boolean) => {
-    const sub = { left: 8, right: 2, up: 4, down: 1 }[e.dir ?? "left"] ?? 8;
-    let preset = 10, subtype = 0, body = "";
-    if (e.kind === "fade") body = fx(e.spid, "fade");
-    else if (e.kind === "rise") { preset = 42; body = fx(e.spid, "fade") + anim(e.spid, "ppt_y", "#ppt_y+0.1", "#ppt_y"); }
-    else if (e.kind === "zoom") { preset = 53; subtype = 16; body = anim(e.spid, "ppt_w", "0", "#ppt_w") + anim(e.spid, "ppt_h", "0", "#ppt_h") + fx(e.spid, "fade"); }
-    else if (e.kind === "fly") {
-      preset = 2; subtype = sub;
-      const d = e.dir ?? "left";
-      body = d === "left" ? anim(e.spid, "ppt_x", "0-#ppt_w/2", "#ppt_x") : d === "right" ? anim(e.spid, "ppt_x", "1+#ppt_w/2", "#ppt_x")
-        : d === "up" ? anim(e.spid, "ppt_y", "1+#ppt_h/2", "#ppt_y") : anim(e.spid, "ppt_y", "0-#ppt_h/2", "#ppt_y");
-    } else if (e.kind === "wipe") {
-      preset = 22; subtype = sub;
-      body = fx(e.spid, `wipe(${{ left: "left", right: "right", up: "down", down: "up" }[e.dir ?? "left"] ?? "left"})`);
+  const vis = (spid: number, v: "visible" | "hidden", delay = 0) => `<p:set><p:cBhvr><p:cTn id="${n()}" dur="1" fill="hold"><p:stCondLst><p:cond delay="${delay}"/></p:stCondLst></p:cTn>${tgt(spid)}<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="${v}"/></p:to></p:set>`;
+  const fx = (spid: number, filter: string, dur: number, dirn: "in" | "out" = "in") => `<p:animEffect transition="${dirn}" filter="${filter}"><p:cBhvr><p:cTn id="${n()}" dur="${dur}"/>${tgt(spid)}</p:cBhvr></p:animEffect>`;
+  const anim = (spid: number, attr: string, from: string, to: string, dur: number) => `<p:anim calcmode="lin" valueType="num"><p:cBhvr additive="base"><p:cTn id="${n()}" dur="${dur}" fill="hold"/>${tgt(spid)}<p:attrNameLst><p:attrName>${attr}</p:attrName></p:attrNameLst></p:cBhvr><p:tavLst><p:tav tm="0"><p:val><p:strVal val="${from}"/></p:val></p:tav><p:tav tm="100000"><p:val><p:strVal val="${to}"/></p:val></p:tav></p:tavLst></p:anim>`;
+  const off = (d: string | undefined) => (d === "right" ? ["ppt_x", "1+#ppt_w/2"] : d === "up" ? ["ppt_y", "1+#ppt_h/2"] : d === "down" ? ["ppt_y", "0-#ppt_h/2"] : ["ppt_x", "0-#ppt_w/2"]);
+  const sub = (d: string | undefined) => ({ left: 8, right: 2, up: 4, down: 1 }[d ?? "left"] ?? 8);
+  const wipeDir = (d: string | undefined) => ({ left: "left", right: "right", up: "down", down: "up" }[d ?? "left"] ?? "left");
+  const effect = (e: Eff, node: string) => {
+    const d = Math.round(e.dur);
+    let cls = "entr", preset = 10, subtype = 0, body = "";
+    if (e.cls === "in") {
+      body = vis(e.spid, "visible");
+      if (e.kind === "rise") { preset = 42; body += fx(e.spid, "fade", d) + anim(e.spid, "ppt_y", "#ppt_y+0.1", "#ppt_y", d); }
+      else if (e.kind === "zoom" || e.kind === "pop" || e.kind === "spin") { preset = 53; subtype = 16; body += anim(e.spid, "ppt_w", "0", "#ppt_w", d) + anim(e.spid, "ppt_h", "0", "#ppt_h", d) + fx(e.spid, "fade", d); }
+      else if (e.kind === "fly") { preset = 2; subtype = sub(e.dir); const [a, v] = off(e.dir); body += anim(e.spid, a, v, `#${a}`, d); }
+      else if (e.kind === "wipe") { preset = 22; subtype = sub(e.dir); body += fx(e.spid, `wipe(${wipeDir(e.dir)})`, d); }
+      else body += fx(e.spid, "fade", d);
+    } else if (e.cls === "out") {
+      cls = "exit";
+      if (e.kind === "fly") { preset = 2; subtype = sub(e.dir); const [a, v] = off(e.dir); body = anim(e.spid, a, `#${a}`, v, d); }
+      else if (e.kind === "wipe") { preset = 22; subtype = sub(e.dir); body = fx(e.spid, `wipe(${wipeDir(e.dir)})`, d, "out"); }
+      else if (e.kind === "shrink" || e.kind === "spin") { preset = 53; subtype = 16; body = anim(e.spid, "ppt_w", "#ppt_w", "0", d) + anim(e.spid, "ppt_h", "#ppt_h", "0", d) + fx(e.spid, "fade", d, "out"); }
+      else if (e.kind === "sink") { preset = 42; body = fx(e.spid, "fade", d, "out") + anim(e.spid, "ppt_y", "#ppt_y", "#ppt_y+0.1", d); }
+      else body = fx(e.spid, "fade", d, "out");
+      body += vis(e.spid, "hidden", Math.max(0, d - 1));
+    } else if (e.cls === "emph") {
+      cls = "emph";
+      if (e.kind === "spin") { preset = 8; body = `<p:animRot by="21600000"><p:cBhvr><p:cTn id="${n()}" dur="${d}" fill="hold"/>${tgt(e.spid)}<p:attrNameLst><p:attrName>r</p:attrName></p:attrNameLst></p:cBhvr></p:animRot>`; }
+      else if (e.kind === "teeter" || e.kind === "shake") { preset = 32; body = `<p:animRot by="360000"><p:cBhvr><p:cTn id="${n()}" dur="${Math.round(d / 4)}" autoRev="1" repeatCount="2000"/>${tgt(e.spid)}<p:attrNameLst><p:attrName>r</p:attrName></p:attrNameLst></p:cBhvr></p:animRot>`; }
+      else { preset = 6; const k = e.kind === "grow" ? 118000 : 108000; body = `<p:animScale><p:cBhvr><p:cTn id="${n()}" dur="${Math.round(d / 2)}" autoRev="1" fill="hold"/>${tgt(e.spid)}</p:cBhvr><p:by x="${k}" y="${k}"/></p:animScale>`; }
+    } else {
+      cls = "path"; preset = 0;
+      const fx2 = ((e.dx ?? 0) / frame.w).toFixed(4), fy = ((e.dy ?? 0) / frame.h).toFixed(4);
+      body = `<p:animMotion origin="layout" path="M 0 0 L ${fx2} ${fy} E" pathEditMode="relative" ptsTypes="AA"><p:cBhvr><p:cTn id="${n()}" dur="${d}" fill="hold"/>${tgt(e.spid)}<p:attrNameLst><p:attrName>ppt_x</p:attrName><p:attrName>ppt_y</p:attrName></p:attrNameLst></p:cBhvr></p:animMotion>`;
     }
     const cid = n();
-    return `<p:par><p:cTn id="${cid}" presetID="${preset}" presetClass="entr" presetSubtype="${subtype}" fill="hold" nodeType="${first ? "clickEffect" : "withEffect"}"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>${set(e.spid)}${body}</p:childTnLst></p:cTn></p:par>`;
+    return `<p:par><p:cTn id="${cid}" presetID="${preset}" presetClass="${cls}" presetSubtype="${subtype}" fill="hold" nodeType="${node}"><p:stCondLst><p:cond delay="${Math.round(e.at)}"/></p:stCondLst><p:childTnLst>${body}</p:childTnLst></p:cTn></p:par>`;
   };
+  const steps = [...new Set(effs.map((e) => e.step))].sort((a, b) => a - b);
   const clicks = steps.map((st) => {
+    const list = effs.filter((e) => e.step === st);
     const a = n(), b = n();
-    return `<p:par><p:cTn id="${a}" fill="hold"><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst><p:childTnLst><p:par><p:cTn id="${b}" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>${st.map((e, i) => effect(e, i === 0)).join("")}</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>`;
+    return `<p:par><p:cTn id="${a}" fill="hold"><p:stCondLst><p:cond delay="${st === 0 ? 0 : "indefinite"}"/></p:stCondLst><p:childTnLst><p:par><p:cTn id="${b}" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>${list.map((e, i) => effect(e, i === 0 && st > 0 ? "clickEffect" : e.at > 0 && i > 0 ? "afterEffect" : "withEffect")).join("")}</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>`;
   }).join("");
   return `<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst><p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst>${clicks}</p:childTnLst></p:cTn><p:prevCondLst><p:cond evt="onPrev" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:prevCondLst><p:nextCondLst><p:cond evt="onNext" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:nextCondLst></p:seq></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>`;
 }
@@ -290,8 +314,29 @@ async function fontsFrom(zip: JSZip, pres: Document, presRels: Record<string, st
   return out.length ? out : undefined;
 }
 
+/** Nombres comunes «!!…» para los elementos que Morph empareja entre diapositivas seguidas. */
+function morphNameMap(slides: Slide[]): Map<string, Map<string, string>> {
+  const out = new Map<string, Map<string, string>>();
+  for (let i = 1; i < slides.length; i++) {
+    const s = slides[i];
+    if (s.trans?.kind !== "morph") continue;
+    const prev = slides[i - 1];
+    const prevNames = out.get(prev.id) ?? new Map<string, string>();
+    const mine = out.get(s.id) ?? new Map<string, string>();
+    for (const [bId, a] of morphPairs(prev.els, s.els)) {
+      const name = prevNames.get(a.id) ?? `!!${(a.name ?? a.id).replace(/[^\w-]/g, "")}`;
+      prevNames.set(a.id, name);
+      mine.set(bId, name);
+    }
+    out.set(prev.id, prevNames);
+    out.set(s.id, mine);
+  }
+  return out;
+}
+
 async function finishPptx(buf: ArrayBuffer, deck: Deck): Promise<Blob> {
   const zip = await JSZip.loadAsync(buf);
+  const morphNames = morphNameMap(deck.slides);
   for (let i = 0; i < deck.slides.length; i++) {
     const s = deck.slides[i];
     const path = `ppt/slides/slide${i + 1}.xml`;
@@ -318,15 +363,15 @@ async function finishPptx(buf: ArrayBuffer, deck: Deck): Promise<Blob> {
       xml = xml.slice(0, at) + pic + xml.slice(end);
     }
     // Transición, avance automático y animaciones
-    const steps = new Map<number, Eff[]>();
-    for (const el of s.els) {
-      if (!el.anim) continue;
-      const spid = spidOf(xml, el.id);
-      if (spid === null) continue;
-      if (!steps.has(el.anim.order)) steps.set(el.anim.order, []);
-      steps.get(el.anim.order)!.push({ spid, kind: el.anim.kind, dir: el.anim.dir });
+    const effs: Eff[] = [];
+    for (const e of timeline(s).entries) {
+      if (e.para !== undefined && e.para > 0) continue;
+      const spid = spidOf(xml, e.el);
+      if (spid !== null) effs.push({ ...e, spid });
     }
-    const timing = steps.size ? timingXml([...steps.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v)) : "";
+    const timing = effs.length ? timingXml(effs, frameOf(deck)) : "";
+    // Morph: los elementos emparejados llevan el mismo nombre «!!…» en las dos diapositivas
+    for (const [elId, name] of morphNames.get(s.id) ?? []) xml = xml.replace(`name="${elId}"`, `name="${name}"`);
     const extra = transitionXml(s) + timing;
     if (extra) xml = xml.includes("</p:clrMapOvr>") ? xml.replace("</p:clrMapOvr>", `</p:clrMapOvr>${extra}`) : xml.replace("</p:sld>", `${extra}</p:sld>`);
     zip.file(path, xml);
@@ -415,7 +460,7 @@ async function chartFrom(zip: JSZip, path: string): Promise<Pick<ChartEl, "chart
 
 const ANIM_IN: Record<string, AnimKind> = { "10": "fade", "1": "fade", "42": "rise", "47": "rise", "2": "fly", "53": "zoom", "23": "zoom", "22": "wipe" };
 const DIR_IN: Record<string, "left" | "right" | "up" | "down"> = { "8": "left", "2": "right", "4": "up", "1": "down" };
-const TRANS_IN: Record<string, TransKind> = { "p:fade": "fade", "p:push": "push", "p:wipe": "wipe", "p:zoom": "zoom", "p:cover": "cover", "p:pull": "cover", "p:split": "wipe", "p:dissolve": "fade", "p:cut": "none" };
+const TRANS_IN: Record<string, TransKind> = { "p159:morph": "morph", "p:fade": "fade", "p:push": "push", "p:wipe": "wipe", "p:zoom": "zoom", "p:cover": "cover", "p:pull": "cover", "p:split": "wipe", "p:dissolve": "fade", "p:cut": "none" };
 const PRESET_IN: Record<string, ShapeKind> = { rect: "rect", roundRect: "round", ellipse: "ellipse", triangle: "triangle", diamond: "diamond", rightArrow: "arrow", star5: "star", pie: "quarter", chord: "half" };
 
 function textOf(body: Element, rels: Record<string, string> = {}, ext: Record<string, string> = {}): { html: string; style: TextStyle } {
@@ -686,17 +731,41 @@ export async function importPptx(buf: ArrayBuffer, title: string): Promise<Omit<
     // Animaciones de entrada: cada efecto «al hacer clic» abre un paso nuevo
     let order = 0;
     const animated = new Map<string, NonNullable<El["anim"]>>();
+    const extra = new Map<string, Fx[]>();
     for (const c of qa(x, "p:cTn")) {
-      if (attr(c, "presetClass") !== "entr") continue;
+      const cls = attr(c, "presetClass");
+      if (cls !== "entr" && cls !== "exit" && cls !== "emph" && cls !== "path") continue;
       const node = attr(c, "nodeType");
-      if (node === "clickEffect" || !order) order++;
+      order++;
+      const start: FxStart = node === "withEffect" ? "with" : node === "afterEffect" ? "after" : "click";
       const spid = attr(q(c, "p:spTgt"), "spid");
       const id = spid ? spids.get(spid) : undefined;
-      if (!id || animated.has(id)) continue;
-      const kind = ANIM_IN[attr(c, "presetID") ?? ""] ?? "fade";
-      animated.set(id, { kind, order, ...(kind === "fly" || kind === "wipe" ? { dir: DIR_IN[attr(c, "presetSubtype") ?? ""] ?? "left" } : {}) });
+      if (!id) continue;
+      const delay = Number(attr(q(c, "p:cond"), "delay")) || 0;
+      const durs = qa(c, "p:cTn").map((t) => Number(attr(t, "dur"))).filter((v) => v > 1);
+      const dur = durs.length ? Math.max(...durs) / 1000 : undefined;
+      const preset = attr(c, "presetID") ?? "", sub = attr(c, "presetSubtype") ?? "";
+      const timing = { order, ...(start !== "click" ? { start } : {}), ...(dur ? { dur: Math.round(dur * 100) / 100 } : {}), ...(delay ? { delay: delay / 1000 } : {}) };
+      if (cls === "entr") {
+        if (animated.has(id)) continue;
+        const kind = ANIM_IN[preset] ?? "fade";
+        animated.set(id, { kind, ...timing, ...(kind === "fly" || kind === "wipe" ? { dir: DIR_IN[sub] ?? "left" } : {}) });
+        continue;
+      }
+      const list = extra.get(id) ?? [];
+      if (cls === "exit") {
+        const kind = ({ "2": "fly", "22": "wipe", "53": "shrink", "23": "shrink", "42": "sink", "47": "sink" } as Record<string, string>)[preset] ?? "fade";
+        list.push({ id: `f${elId()}`, cls: "out", kind, ...timing, ...(kind === "fly" || kind === "wipe" ? { dir: DIR_IN[sub] ?? "left" } : {}) });
+      } else if (cls === "emph") {
+        const kind = ({ "8": "spin", "6": "grow", "32": "teeter", "27": "flash" } as Record<string, string>)[preset] ?? "pulse";
+        list.push({ id: `f${elId()}`, cls: "emph", kind, ...timing });
+      } else {
+        const m = /L\s+(-?[\d.eE+-]+)\s+(-?[\d.eE+-]+)/.exec(attr(q(c, "p:animMotion"), "path") ?? "");
+        if (m) list.push({ id: `f${elId()}`, cls: "path", kind: "line", ...timing, dx: Math.round(Number(m[1]) * SW), dy: Math.round(Number(m[2]) * SH) });
+      }
+      extra.set(id, list);
     }
-    const withAnim = els.map((e) => (animated.has(e.id) ? { ...e, anim: animated.get(e.id) } : e));
+    const withAnim = els.map((e) => ({ ...e, ...(animated.has(e.id) ? { anim: animated.get(e.id) } : {}), ...(extra.has(e.id) ? { fx: extra.get(e.id) } : {}) }) as El);
     slides.push({
       id: slideId(), layout: "blank", els: withAnim, notes, ...(bg ? { bg } : {}),
       ...(trKind && trKind !== "none" ? { trans: { kind: trKind, dur: spd === "fast" ? 0.4 : spd === "slow" ? 1 : 0.6 } } : {}),

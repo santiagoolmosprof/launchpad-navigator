@@ -6,8 +6,9 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { tt } from "@/suite/i18n";
-import { DEFAULT_FRAME, MAIN_MASTER, MAX_SIDE, MIN_SIDE, UNITS_PER_IN, clampSide, cloneEls, elId, getMaster, sizeDims, type FitMode, FONTS, LAYOUTS, SH, SIZES, SW, THEMES, THEME_COLORS, color, frameOf, layoutEls, layoutBg, newSlide, resizeDeck, resizeEls, type AnimKind, type ChartEl, type El, type Frame, type LayoutId, type SizeId, type Slide, type TableEl, type TextStyle, type Theme, type ThemeId, type TransKind, type Deck } from "../lib/model";
+import { DEFAULT_FRAME, MAIN_MASTER, MAX_SIDE, MIN_SIDE, UNITS_PER_IN, clampSide, cloneEls, elId, getMaster, sizeDims, type FitMode, FONTS, LAYOUTS, SH, SIZES, SW, THEMES, THEME_COLORS, color, frameOf, layoutEls, layoutBg, newSlide, resizeDeck, resizeEls, type AnimKind, type OutKind, type EmphKind, type FxStart, type Fx, type EnterFx, type Dir, type ChartEl, type El, type Frame, type LayoutId, type SizeId, type Slide, type TableEl, type TextStyle, type Theme, type ThemeId, type TransKind, type Deck } from "../lib/model";
 import { SlideStage } from "./SlideView";
+import { nextOrder, reorder, sequence, timeline } from "../lib/anim";
 import { fontChoices, googleFont, readFontFile, registerFonts, styleCount } from "../lib/fonts";
 
 /** Escala para que una diapositiva de cualquier tamaño quepa en la caja de una de 16:9. */
@@ -118,14 +119,25 @@ type Props = {
 
 const TRANS: { id: TransKind; label: string }[] = [
   { id: "none", label: tt("Ninguna") }, { id: "fade", label: tt("Fundido") }, { id: "push", label: tt("Empujar") },
-  { id: "wipe", label: tt("Barrido") }, { id: "zoom", label: tt("Zoom") }, { id: "cover", label: tt("Cubrir") },
+  { id: "wipe", label: tt("Barrido") }, { id: "zoom", label: tt("Zoom") }, { id: "cover", label: tt("Cubrir") }, { id: "morph", label: "Morph" },
 ];
 const ANIMS: { id: AnimKind | "none"; label: string }[] = [
   { id: "none", label: tt("Ninguna") }, { id: "fade", label: tt("Aparecer") }, { id: "rise", label: tt("Subir") },
   { id: "fly", label: tt("Entrar volando") }, { id: "zoom", label: tt("Crecer") }, { id: "wipe", label: tt("Barrido") },
+  { id: "pop", label: tt("Rebote") }, { id: "spin", label: tt("Girar") },
 ];
+const OUTS: { id: OutKind; label: string }[] = [
+  { id: "fade", label: tt("Desvanecer") }, { id: "sink", label: tt("Bajar") }, { id: "fly", label: tt("Salir volando") },
+  { id: "shrink", label: tt("Encoger") }, { id: "wipe", label: tt("Barrido") }, { id: "spin", label: tt("Girar") },
+];
+const EMPHS: { id: EmphKind; label: string }[] = [
+  { id: "pulse", label: tt("Latido") }, { id: "grow", label: tt("Crecer y volver") }, { id: "spin", label: tt("Vuelta") },
+  { id: "teeter", label: tt("Balanceo") }, { id: "shake", label: tt("Sacudida") }, { id: "flash", label: tt("Parpadeo") },
+];
+const STARTS: { id: FxStart; label: string }[] = [{ id: "click", label: tt("Al hacer clic") }, { id: "with", label: tt("Con la anterior") }, { id: "after", label: tt("Después de la anterior") }];
+const FX_CLASS: Record<string, string> = { in: tt("Entrada"), out: tt("Salida"), emph: tt("Énfasis"), path: tt("Trayectoria") };
 const DIRS = [{ id: "left", label: tt("Desde la izquierda") }, { id: "right", label: tt("Desde la derecha") }, { id: "up", label: tt("Desde abajo") }, { id: "down", label: tt("Desde arriba") }] as const;
-const KIND_LABEL: Record<El["kind"], string> = { text: tt("Texto"), shape: tt("Forma"), image: tt("Imagen"), line: tt("Línea"), table: tt("Tabla"), chart: tt("Gráfico"), media: tt("Vídeo o audio") };
+const KIND_LABEL: Record<El["kind"], string> = { text: tt("Texto"), shape: tt("Forma"), image: tt("Imagen"), line: tt("Línea"), table: tt("Tabla"), chart: tt("Gráfico"), media: tt("Vídeo o audio"), embed: tt("Incrustación") };
 
 /** Aplica un diseño conservando los textos con el mismo papel y los elementos añadidos a mano. */
 export function applyLayout(s: Slide, id: LayoutId, frame: Frame = DEFAULT_FRAME): Slide {
@@ -331,8 +343,9 @@ function SlideOptions({ deck, slide, theme, setTheme, editSlide, editAll, editDe
     </Section>
     <Section title={tt("Transición")}>
       <div className="cl-chips">
-        {TRANS.map((t) => <button key={t.id} type="button" className={(slide.trans?.kind ?? "none") === t.id ? "is-on" : ""} onClick={() => editSlide((s) => ({ ...s, trans: t.id === "none" ? undefined : { kind: t.id, dur: s.trans?.dur ?? 0.6 } }))}>{t.label}</button>)}
+        {TRANS.map((t) => <button key={t.id} type="button" className={(slide.trans?.kind ?? "none") === t.id ? "is-on" : ""} onClick={() => editSlide((s) => ({ ...s, trans: t.id === "none" ? undefined : { kind: t.id, dur: s.trans?.dur ?? (t.id === "morph" ? 1 : 0.6) } }))}>{t.label}</button>)}
       </div>
+      {slide.trans?.kind === "morph" && <p className="cl-hint">{tt("Morph anima los elementos que siguen en esta diapositiva desde la anterior: duplica la diapositiva y cambia posiciones, tamaños o colores, o da el mismo nombre a los elementos (pestaña Animación).")}</p>}
       {slide.trans && slide.trans.kind !== "none" && <div className="cl-row"><Num label={tt("Duración")} value={slide.trans.dur ?? 0.6} step={0.1} min={0.2} max={3} suffix="s" onChange={(n) => editSlide((s) => ({ ...s, trans: { ...s.trans!, dur: n } }))} /></div>}
       <button type="button" className="cl-link" onClick={() => editAll((s) => ({ ...s, trans: slide.trans }))}>{tt("Aplicar a todas")}</button>
     </Section>
@@ -606,38 +619,94 @@ function LinkSection({ deck, link, set }: { deck: Deck; link?: string; set: (l: 
 
 function AnimPanel({ slide, sel, editEls, editSlide }: Props) {
   const one = sel.length >= 1 ? sel[0] : null;
-  const animated = slide.els.filter((e) => e.anim).sort((a, b) => a.anim!.order - b.anim!.order);
-  const renumber = (s: Slide, ids: string[]): Slide => ({ ...s, els: s.els.map((e) => (e.anim ? { ...e, anim: { ...e.anim, order: ids.indexOf(e.id) + 1 } } : e)) });
-  const label = (e: El) => ("html" in e && e.html ? e.html.replace(/<[^>]+>/g, " ").trim().slice(0, 34) : "") || KIND_LABEL[e.kind];
+  const seq = sequence(slide);
+  const tl = timeline(slide);
+  const stepOf = (id: string, fx: string) => tl.entries.find((e) => e.el === id && e.fx === fx)?.step ?? 0;
+  const label = (e: El) => e.name || ("html" in e && e.html ? e.html.replace(/<[^>]+>/g, " ").trim().slice(0, 30) : "") || KIND_LABEL[e.kind];
+  const selIds = new Set(sel.map((x) => x.id));
+  const keys = seq.map((x) => `${x.el.id}:${x.fx}`);
+  const setFx = (elIdv: string, fx: string, f: (v: Fx) => Fx | null) => editSlide((s) => ({
+    ...s, els: s.els.map((e) => {
+      if (e.id !== elIdv) return e;
+      if (fx === "in") { if (!e.anim) return e; const r = f({ ...e.anim, id: "in", cls: "out" } as unknown as Fx); if (!r) return { ...e, anim: undefined }; const { id: _i, cls: _c, dx: _x, dy: _y, ...rest } = r; void _i; void _c; void _x; void _y; return { ...e, anim: { ...e.anim, ...rest } as EnterFx }; }
+      const list = (e.fx ?? []).map((v) => (v.id === fx ? f(v) : v)).filter(Boolean) as Fx[];
+      return { ...e, fx: list.length ? list : undefined };
+    }),
+  }));
+  const addFx = (cls: Fx["cls"], kind: string) => {
+    let n = nextOrder(slide);
+    editEls((e) => ({ ...e, fx: [...(e.fx ?? []), { id: `f${elId()}`, cls, kind, order: n++, ...(cls === "path" ? { dx: 400, dy: 0 } : {}), ...(kind === "fly" || kind === "wipe" ? { dir: "right" as Dir } : {}) }] }));
+  };
+  const move = (i: number, d: -1 | 1) => { const k = [...keys]; [k[i], k[i + d]] = [k[i + d], k[i]]; editSlide((s) => reorder(s, k)); };
   return <>
     <Section title={tt("Entrada del elemento")}>
-      {!one ? <p className="cl-hint">{tt("Selecciona un elemento para que aparezca con un clic al presentar.")}</p> : <>
+      {!one ? <p className="cl-hint">{tt("Selecciona un elemento para animarlo al presentar.")}</p> : <>
         <div className="cl-chips">
           {ANIMS.map((a) => <button key={a.id} type="button" className={(one.anim?.kind ?? "none") === a.id ? "is-on" : ""} onClick={() => {
-            if (a.id === "none") { editSlide((s) => renumber({ ...s, els: s.els.map((e) => (sel.some((x) => x.id === e.id) ? { ...e, anim: undefined } : e)) }, animated.filter((e) => !sel.some((x) => x.id === e.id)).map((e) => e.id))); return; }
-            let next = Math.max(0, ...slide.els.map((e) => e.anim?.order ?? 0));
-            editEls((e) => ({ ...e, anim: { kind: a.id as AnimKind, order: e.anim?.order ?? ++next, dir: a.id === "fly" || a.id === "wipe" ? e.anim?.dir ?? "left" : undefined } }));
+            if (a.id === "none") { editEls((e) => ({ ...e, anim: undefined })); return; }
+            let next = nextOrder(slide);
+            editEls((e) => ({ ...e, anim: { ...e.anim, kind: a.id as AnimKind, order: e.anim?.order ?? next++, dir: a.id === "fly" || a.id === "wipe" ? e.anim?.dir ?? "left" : undefined } }));
           }}>{a.label}</button>)}
         </div>
         {(one.anim?.kind === "fly" || one.anim?.kind === "wipe") && (
-          <select className="st-select" aria-label={tt("Dirección")} value={one.anim.dir ?? "left"} onChange={(ev) => editEls((e) => (e.anim ? { ...e, anim: { ...e.anim, dir: ev.target.value as "left" } } : e))}>
+          <select className="st-select" aria-label={tt("Dirección")} value={one.anim.dir ?? "left"} onChange={(ev) => editEls((e) => (e.anim ? { ...e, anim: { ...e.anim, dir: ev.target.value as Dir } } : e))}>
             {DIRS.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
           </select>
         )}
+        {one.anim && one.kind === "text" && <label className="cl-check"><input type="checkbox" checked={!!one.anim.byPara} onChange={(ev) => editEls((e) => (e.anim && e.kind === "text" ? { ...e, anim: { ...e.anim, byPara: ev.target.checked || undefined } } : e))} /> {tt("Viñeta a viñeta (un clic por párrafo)")}</label>}
       </>}
     </Section>
-    <Section title={tt("Orden de los clics")}>
-      {!animated.length ? <p className="cl-hint">{tt("Esta diapositiva no tiene animaciones.")}</p> : (
-        <ol className="cl-anim-list">
-          {animated.map((e, i) => (
-            <li key={e.id} className={sel.some((x) => x.id === e.id) ? "is-on" : ""}>
-              <span className="cl-anim-n">{i + 1}</span><span className="cl-anim-t">{label(e)}</span>
-              <IconBtn title={tt("Antes")} disabled={i === 0} onClick={() => { const ids = animated.map((x) => x.id); [ids[i - 1], ids[i]] = [ids[i], ids[i - 1]]; editSlide((s) => renumber(s, ids)); }}><ArrowUp size={13} /></IconBtn>
-              <IconBtn title={tt("Después")} disabled={i === animated.length - 1} onClick={() => { const ids = animated.map((x) => x.id); [ids[i + 1], ids[i]] = [ids[i], ids[i + 1]]; editSlide((s) => renumber(s, ids)); }}><ArrowDown size={13} /></IconBtn>
-            </li>
-          ))}
+    {one && (
+      <Section title={tt("Más efectos")}>
+        <div className="cl-fx-add">
+          <label><span>{tt("Salida")}</span><select className="st-select" value="" onChange={(e) => e.target.value && addFx("out", e.target.value)}><option value="">{tt("Añadir…")}</option>{OUTS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}</select></label>
+          <label><span>{tt("Énfasis")}</span><select className="st-select" value="" onChange={(e) => e.target.value && addFx("emph", e.target.value)}><option value="">{tt("Añadir…")}</option>{EMPHS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}</select></label>
+          <label><span>{tt("Trayectoria")}</span><select className="st-select" value="" onChange={(e) => e.target.value && addFx("path", e.target.value)}><option value="">{tt("Añadir…")}</option><option value="line">{tt("Línea recta")}</option></select></label>
+        </div>
+        <label className="cl-field"><span>{tt("Nombre (para Morph)")}</span><input className="st-input" value={one.name ?? ""} placeholder={KIND_LABEL[one.kind]} onChange={(ev) => editEls((e) => ({ ...e, name: ev.target.value || undefined }))} /></label>
+      </Section>
+    )}
+    <Section title={tt("Secuencia")}>
+      {!seq.length ? <p className="cl-hint">{tt("Esta diapositiva no tiene animaciones.")}</p> : (
+        <ol className="cl-fx-list">
+          {seq.map((it, i) => {
+            const opts = it.cls === "in" ? ANIMS.filter((a) => a.id !== "none") : it.cls === "out" ? OUTS : it.cls === "emph" ? EMPHS : [{ id: "line", label: tt("Línea recta") }];
+            const upd = (f: (v: Fx) => Fx | null) => setFx(it.el.id, it.fx, f);
+            return (
+              <li key={`${it.el.id}:${it.fx}`} className={`is-${it.cls}${selIds.has(it.el.id) ? " is-on" : ""}`}>
+                <div className="cl-fx-head">
+                  <span className="cl-anim-n" title={tt("Clic")}>{stepOf(it.el.id, it.fx) || "▶"}</span>
+                  <span className="cl-fx-cls">{FX_CLASS[it.cls]}</span>
+                  <span className="cl-anim-t">{label(it.el)}</span>
+                  <IconBtn title={tt("Antes")} disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp size={13} /></IconBtn>
+                  <IconBtn title={tt("Después")} disabled={i === seq.length - 1} onClick={() => move(i, 1)}><ArrowDown size={13} /></IconBtn>
+                  <IconBtn title={tt("Quitar")} onClick={() => upd(() => null)}><X size={13} /></IconBtn>
+                </div>
+                <div className="cl-fx-body">
+                  <select className="st-select" aria-label={tt("Efecto")} value={it.kind} onChange={(e) => upd((v) => ({ ...v, kind: e.target.value }))}>{opts.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}</select>
+                  <select className="st-select" aria-label={tt("Inicio")} value={it.start} onChange={(e) => upd((v) => ({ ...v, start: e.target.value === "click" ? undefined : e.target.value as FxStart }))}>{STARTS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}</select>
+                  <div className="cl-row">
+                    <Num label={tt("Duración")} value={it.dur} step={0.1} min={0.1} max={20} suffix="s" onChange={(n) => upd((v) => ({ ...v, dur: n }))} />
+                    <Num label={tt("Retraso")} value={it.delay} step={0.1} min={0} max={60} suffix="s" onChange={(n) => upd((v) => ({ ...v, delay: n || undefined }))} />
+                  </div>
+                  {(it.kind === "fly" || it.kind === "wipe") && (
+                    <select className="st-select" aria-label={tt("Dirección")} value={it.dir ?? "left"} onChange={(e) => upd((v) => ({ ...v, dir: e.target.value as Dir }))}>
+                      {(it.cls === "out" ? DIRS_OUT : DIRS).map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
+                    </select>
+                  )}
+                  {it.cls === "path" && (
+                    <div className="cl-row">
+                      <Num label="X" value={it.dx ?? 0} step={10} suffix="px" onChange={(n) => upd((v) => ({ ...v, dx: n }))} />
+                      <Num label="Y" value={it.dy ?? 0} step={10} suffix="px" onChange={(n) => upd((v) => ({ ...v, dy: n }))} />
+                    </div>
+                  )}
+                </div>
+              </li>
+            );
+          })}
         </ol>
       )}
     </Section>
   </>;
 }
+const DIRS_OUT = [{ id: "left", label: tt("Hacia la izquierda") }, { id: "right", label: tt("Hacia la derecha") }, { id: "up", label: tt("Hacia abajo") }, { id: "down", label: tt("Hacia arriba") }] as const;

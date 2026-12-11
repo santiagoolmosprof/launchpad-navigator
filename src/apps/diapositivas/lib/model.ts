@@ -11,8 +11,21 @@ export const SW = 1920;
 export const SH = 1080;
 
 export type ShapeKind = "rect" | "round" | "ellipse" | "triangle" | "quarter" | "half" | "diamond" | "arrow" | "star" | "pill";
-export type AnimKind = "fade" | "rise" | "fly" | "zoom" | "wipe";
-export type TransKind = "none" | "fade" | "push" | "wipe" | "zoom" | "cover";
+export type AnimKind = "fade" | "rise" | "fly" | "zoom" | "wipe" | "pop" | "spin";
+export type OutKind = "fade" | "sink" | "fly" | "shrink" | "wipe" | "spin";
+export type EmphKind = "pulse" | "spin" | "grow" | "shake" | "flash" | "teeter";
+export type TransKind = "none" | "fade" | "push" | "wipe" | "zoom" | "cover" | "morph";
+export type Dir = "left" | "right" | "up" | "down";
+/** Cuándo empieza un efecto: con un clic, a la vez que el anterior o al terminar el anterior. */
+export type FxStart = "click" | "with" | "after";
+/** Entrada animada de un elemento. */
+export interface EnterFx { kind: AnimKind; order: number; dir?: Dir; start?: FxStart; dur?: number; delay?: number; byPara?: boolean }
+/** Efecto adicional: salida, énfasis o trayectoria (desplazamiento en unidades de diseño). */
+export interface Fx { id: string; cls: "out" | "emph" | "path"; kind: string; order: number; dir?: Dir; start?: FxStart; dur?: number; delay?: number; dx?: number; dy?: number }
+/** Relleno degradado (sustituye al color de relleno cuando existe). */
+export interface Grad { type: "linear" | "radial"; angle: number; from: string; to: string }
+/** Borde de imágenes, textos y tablas. */
+export interface Border { color: string; w: number; dash?: "solid" | "dash" | "dot"; radius?: number }
 export type ChartKind = "bar" | "line" | "pie";
 
 export interface TextStyle {
@@ -35,7 +48,21 @@ interface Base {
   opacity?: number;
   locked?: boolean;
   /** Entrada animada durante la presentación (en orden de clic). */
-  anim?: { kind: AnimKind; order: number; dir?: "left" | "right" | "up" | "down" };
+  anim?: EnterFx;
+  /** Salidas, énfasis y trayectorias. */
+  fx?: Fx[];
+  /** Nombre del elemento: Morph empareja por nombre entre diapositivas seguidas. */
+  name?: string;
+  /** Linaje para Morph: id del elemento del que es copia. */
+  mk?: string;
+  /** Marcador del patrón al que sigue (id del elemento del patrón). */
+  ph?: string;
+  /** El marcador se ha movido o retocado en la diapositiva: ya no sigue al patrón. */
+  phLocal?: boolean;
+  /** Texto alternativo (accesibilidad) para formas, gráficos y tablas; las imágenes usan `alt`. */
+  desc?: string;
+  /** Elemento decorativo: los lectores de pantalla lo omiten. */
+  decorative?: boolean;
   /** Papel del elemento en el diseño (título, cuerpo…): lo usan los diseños y el esquema. */
   role?: "title" | "subtitle" | "body" | "deco" | "number";
   /** Elementos con el mismo grupo se seleccionan y mueven juntos. */
@@ -45,18 +72,34 @@ interface Base {
   link?: string;
 }
 
-export interface TextEl extends Base { kind: "text"; html: string; style: TextStyle; fill?: string; pad?: number }
-export interface ShapeEl extends Base { kind: "shape"; shape: ShapeKind; fill: string; stroke?: string; strokeW?: number; flip?: 0 | 1 | 2 | 3; html?: string; style?: TextStyle }
+export interface TextEl extends Base { kind: "text"; html: string; style: TextStyle; fill?: string; pad?: number; grad?: Grad; border?: Border; prompt?: string }
+/** Punto de una forma libre en fracciones del cuadro (0–1). */
+export type FreePt = { x: number; y: number };
+export interface ShapeEl extends Base {
+  kind: "shape"; shape: ShapeKind; fill: string; stroke?: string; strokeW?: number; flip?: 0 | 1 | 2 | 3; html?: string; style?: TextStyle;
+  grad?: Grad; dash?: "solid" | "dash" | "dot";
+  /** Forma libre: puntos, si se cierra y si se suaviza en curvas. */
+  pts?: FreePt[]; closed?: boolean; smooth?: boolean;
+  /** Icono: nodos SVG (viewBox 24) con el trazo en el color de relleno. */
+  icon?: string;
+}
 /** Recorte de imagen: fracción que se quita de cada lado (0–0,9). */
 export type Crop = { l: number; t: number; r: number; b: number };
-export interface ImageEl extends Base { kind: "image"; src: string; fit?: "cover" | "contain"; radius?: number; alt?: string; crop?: Crop; gray?: boolean; bright?: number; contrast?: number }
+export interface ImageEl extends Base { kind: "image"; src: string; fit?: "cover" | "contain"; radius?: number; alt?: string; crop?: Crop; gray?: boolean; bright?: number; contrast?: number; border?: Border }
 export interface LineEl extends Base { kind: "line"; stroke: string; strokeW: number; flip?: boolean; arrow?: boolean; dash?: boolean }
-export interface TableEl extends Base { kind: "table"; rows: string[][]; header?: boolean; accent?: string; size?: number }
+export type TableStyle = "lines" | "banded" | "grid" | "minimal" | "accent";
+/** Celda combinada: la celda (r, c) ocupa `rs` filas y `cs` columnas. */
+export type Merge = { r: number; c: number; rs: number; cs: number };
+export interface TableEl extends Base { kind: "table"; rows: string[][]; header?: boolean; accent?: string; size?: number; tstyle?: TableStyle; firstCol?: boolean; merges?: Merge[]; border?: Border }
 /** Vídeo o audio. `src` es un data URL o una dirección web; `poster`, el fotograma que se ve en reposo. */
 export interface MediaEl extends Base { kind: "media"; media: "video" | "audio"; src: string; mime?: string; poster?: string; name?: string; autoplay?: boolean; loop?: boolean; muted?: boolean }
-export interface ChartEl extends Base { kind: "chart"; chart: ChartKind; labels: string[]; series: { name: string; values: number[] }[]; title?: string; legend?: boolean }
+/** Origen vivo de un gráfico: un gráfico de un libro de Cajal. */
+export interface ChartSource { doc: string; sheet: number; chart: string; title?: string; updatedAt?: string; pinned?: boolean }
+export interface ChartEl extends Base { kind: "chart"; chart: ChartKind; labels: string[]; series: { name: string; values: number[] }[]; title?: string; legend?: boolean; source?: ChartSource }
+/** Incrustación viva de Gaudí (mesa de trabajo) o Lope (guion o escena): se guarda una instantánea. */
+export interface EmbedEl extends Base { kind: "embed"; app: "vector" | "guion"; doc: string; part: string; title: string; html: string; updatedAt?: string; pinned?: boolean }
 
-export type El = TextEl | ShapeEl | ImageEl | LineEl | TableEl | ChartEl | MediaEl;
+export type El = TextEl | ShapeEl | ImageEl | LineEl | TableEl | ChartEl | MediaEl | EmbedEl;
 export type ElKind = El["kind"];
 
 export interface Slide {
@@ -73,7 +116,18 @@ export interface Slide {
   noMaster?: boolean;
   /** Patrón que usa la diapositiva (id de `Deck.masters`); sin él, el principal. */
   master?: string;
+  /** Narración grabada (data URL de audio) que suena al presentar y en el vídeo. */
+  narration?: { src: string; mime?: string; dur: number };
+  /** Orden de lectura para lectores de pantalla (ids); sin él, el orden de las capas. */
+  readOrder?: string[];
 }
+
+/** Sección de la lista de diapositivas: empieza en `start` y llega hasta la siguiente. */
+export interface Section { id: string; name: string; start: string; collapsed?: boolean }
+/** Comentario de una diapositiva (y, si se quiere, de un elemento). */
+export interface SlideComment { id: string; slide: string; el?: string; author: string; date: string; text: string; done?: boolean; replies?: { id: string; author: string; date: string; text: string }[] }
+/** Versión guardada de la presentación. */
+export interface DeckVersion { id: string; name: string; date: string; auto?: boolean; data: string }
 
 /** Patrón de diapositivas: elementos y fondo que aparecen detrás de todas las diapositivas. */
 export interface Master { els: El[]; bg?: string }
@@ -180,6 +234,9 @@ export interface Deck {
   /** Patrones adicionales; cada diapositiva elige el suyo. */
   masters?: NamedMaster[];
   fonts?: DeckFont[];
+  sections?: Section[];
+  comments?: SlideComment[];
+  versions?: DeckVersion[];
   createdAt: string;
   updatedAt: string;
   collab?: { room: string; server?: string; host: boolean };
@@ -366,7 +423,7 @@ export function slideTitle(s: Slide): string {
 }
 
 /** Copia profunda con identificadores nuevos. */
-export const cloneEl = <T extends El>(e: T): T => ({ ...structuredClone(e), id: elId() });
+export const cloneEl = <T extends El>(e: T): T => ({ ...structuredClone(e), id: elId(), mk: e.mk ?? e.id });
 /** Amplía una selección con el resto de miembros de sus grupos. */
 export function expandGroups(ids: string[], els: El[]): string[] {
   const groups = new Set(els.filter((e) => ids.includes(e.id) && e.group).map((e) => e.group));

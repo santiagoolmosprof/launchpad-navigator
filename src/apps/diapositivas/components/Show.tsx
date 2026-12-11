@@ -2,11 +2,12 @@
  * Presentación a pantalla completa, vista del orador y ventana para el público.
  * La vista del orador y la del público se sincronizan con un BroadcastChannel.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Eraser, Monitor, MousePointer2, Pause, PenLine, Play, RotateCcw, X } from "lucide-react";
 import { tt } from "@/suite/i18n";
 import { DEFAULT_FRAME, frameOf, themeOf, type Deck, type Frame, type Slide } from "../lib/model";
 import { MediaSyncContext, SlideStage, buildSteps, type MediaCmd, type MediaSync } from "./SlideView";
+import { morphPairs } from "../lib/morph";
 
 const CHANNEL = "clara-show";
 type Pos = { i: number; step: number };
@@ -41,7 +42,7 @@ function Stage({ slides, deck, pos, scale, black, ink, laser, tool, inkColor, on
   const prev = useRef<{ i: number; slide: Slide | null }>({ i: pos.i, slide: null });
   const [outgoing, setOutgoing] = useState<{ slide: Slide; key: number; dir: 1 | -1 } | null>(null);
   const slide = slides[pos.i];
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (prev.current.i !== pos.i && prev.current.slide && slide?.trans?.kind && slide.trans.kind !== "none") {
       setOutgoing({ slide: prev.current.slide, key: Date.now(), dir: pos.i > prev.current.i ? 1 : -1 });
       const t = window.setTimeout(() => setOutgoing(null), (slide.trans.dur ?? 0.6) * 1000 + 50);
@@ -54,6 +55,8 @@ function Stage({ slides, deck, pos, scale, black, ink, laser, tool, inkColor, on
   const [live, setLive] = useState<Stroke | null>(null);
   if (!slide) return null;
   const tr = outgoing ? slide.trans : undefined;
+  const morph = tr?.kind === "morph" && outgoing ? true : false;
+  const matched = new Set(morph && outgoing ? [...morphPairs(outgoing.slide.els, slide.els).values()].map((e) => e.id) : []);
   const footer = (s: Slide) => (deck.footer ? { f: deck.footer, n: deck.slides.findIndex((x) => x.id === s.id) + 1 } : undefined);
   const at = (e: React.PointerEvent): [number, number] => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); return [Math.round(((e.clientX - r.left) / r.width) * SW), Math.round(((e.clientY - r.top) / r.height) * SH)]; };
   const strokes = [...(ink ?? []), ...(live ? [live] : [])];
@@ -91,8 +94,9 @@ function Stage({ slides, deck, pos, scale, black, ink, laser, tool, inkColor, on
   );
   return (
     <div className="cl-show-stage" style={{ width: SW * scale, height: SH * scale, "--cl-dur": `${slide.trans?.dur ?? 0.6}s`, "--cl-dir": outgoing?.dir ?? 1 } as React.CSSProperties}>
-      {outgoing && <SlideStage key={`o${outgoing.key}`} slide={outgoing.slide} theme={theme} scale={scale} className={`cl-tr-out is-${tr?.kind}`} footer={footer(outgoing.slide)} frame={frame} />}
-      <SlideStage key={`s${slide.id}`} slide={slide} theme={theme} scale={scale} step={pos.step} className={tr ? `cl-tr-in is-${tr.kind}` : undefined} footer={footer(slide)} onLink={onLink} frame={frame} live={playMedia}>{overlay}</SlideStage>
+      {outgoing && <SlideStage key={`o${outgoing.key}`} slide={morph ? { ...outgoing.slide, els: outgoing.slide.els.filter((e) => !matched.has(e.id)) } : outgoing.slide} theme={theme} scale={scale} className={`cl-tr-out is-${tr?.kind}`} footer={footer(outgoing.slide)} frame={frame} still />}
+      <SlideStage key={`s${slide.id}`} slide={slide} theme={theme} scale={scale} step={pos.step} className={tr ? `cl-tr-in is-${tr.kind}` : undefined} footer={footer(slide)} onLink={onLink} frame={frame} live={playMedia}
+        morphFrom={morph ? outgoing!.slide.els : undefined} morphDur={slide.trans?.dur ?? 1}>{overlay}</SlideStage>
       {black && <div className={`cl-blank is-${black}`} />}
       {done && <div className="cl-blank is-black cl-done">{tt("Fin de la presentación. Haz clic para salir.")}</div>}
     </div>
@@ -283,7 +287,7 @@ export function Show({ deck, start, presenter, onExit }: { deck: Deck; start: nu
         </div>
         <aside className="cl-pr-side">
           <div className="cl-pr-label">{upcoming === cur ? tt("Siguiente animación") : tt("Siguiente")}</div>
-          {upcoming ? <SlideStage slide={upcoming} theme={theme} scale={0.17 * 1920 / Math.max(frameOf(deck).w, frameOf(deck).h * 16 / 9)} frame={frameOf(deck)} step={upcoming === cur ? pos.step + 1 : 0} className="cl-pr-next" /> : <div className="cl-pr-end">{tt("Fin de la presentación")}</div>}
+          {upcoming ? <SlideStage still slide={upcoming} theme={theme} scale={0.17 * 1920 / Math.max(frameOf(deck).w, frameOf(deck).h * 16 / 9)} frame={frameOf(deck)} step={upcoming === cur ? pos.step + 1 : 0} className="cl-pr-next" /> : <div className="cl-pr-end">{tt("Fin de la presentación")}</div>}
           <div className="cl-pr-label">{tt("Notas")}</div>
           <div className="cl-pr-notes">{cur?.notes || <span className="cl-muted">{tt("Esta diapositiva no tiene notas.")}</span>}</div>
         </aside>

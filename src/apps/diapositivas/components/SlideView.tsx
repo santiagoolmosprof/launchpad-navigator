@@ -1,5 +1,7 @@
 /** Dibujo de una diapositiva y de sus elementos (lienzo, miniaturas, presentación e impresión). */
-import { createContext, memo, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { EASE, keyframes, play, stateAt, stepsOf, timeline } from "../lib/anim";
+import { morphPairs } from "../lib/morph";
 import { Music, Pause, Play } from "lucide-react";
 import { DEFAULT_FRAME, bgOf, color, fontCss, layoutBg, underOf, type El, type Footer, type Frame, type ImageEl, type MediaEl, type Slide, type TextStyle, type Theme } from "../lib/model";
 import { shapePath } from "../lib/geom";
@@ -172,38 +174,116 @@ export const slideBg = (s: Slide, t: Theme, f: Frame = DEFAULT_FRAME) => color(b
 
 /**
  * Una diapositiva a escala. `step` oculta las entradas animadas que aún no han llegado
- * (presentación); `play` marca las que entran en este paso.
+ * (presentación) y reproduce los efectos del paso; `still` muestra el estado sin animar.
+ * `morphFrom` son los elementos de la diapositiva anterior cuando la transición es Morph.
  */
-export const SlideStage = memo(function SlideStage({ slide, theme, scale, step, className, style, children, footer, onLink, frame = DEFAULT_FRAME, live }: {
+export const SlideStage = memo(function SlideStage({ slide, theme, scale, step, className, style, children, footer, onLink, frame = DEFAULT_FRAME, live, still, morphFrom, morphDur = 1 }: {
   slide: Slide; theme: Theme; scale: number; step?: number; className?: string; style?: React.CSSProperties; children?: React.ReactNode;
   footer?: FooterInfo; onLink?: (link: string) => void; frame?: Frame;
   /** Al presentar: los vídeos y audios se pueden reproducir. */
   live?: boolean;
+  still?: boolean;
+  morphFrom?: El[];
+  morphDur?: number;
 }) {
+  const tl = useMemo(() => (step === undefined ? null : timeline(slide)), [slide, step === undefined]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pairs = useMemo(() => (morphFrom ? morphPairs(morphFrom, slide.els) : null), [morphFrom, slide.els]);
+  const bg = slideBg(slide, theme, frame);
   return (
     <div className={`cl-stage-box ${className ?? ""}`} style={{ width: frame.w * scale, height: frame.h * scale, ...style }}>
-      <div className="cl-stage" style={{ width: frame.w, height: frame.h, transform: `scale(${scale})`, background: slideBg(slide, theme, frame) }}>
+      <div className="cl-stage" style={{ width: frame.w, height: frame.h, transform: `scale(${scale})`, background: morphFrom ? "transparent" : bg }}>
+        {morphFrom && <div className="cl-morph-bg" style={{ background: bg, animationDuration: `${morphDur}s` }} />}
         <MasterLayer slide={slide} theme={theme} frame={frame} />
-        {slide.els.map((el) => {
-          const pending = step !== undefined && el.anim && el.anim.order > step;
-          const enter = step !== undefined && el.anim && el.anim.order === step && step > 0;
-          return (
-            <div key={el.id} className={`cl-el is-${el.kind}${enter ? ` cl-in-${el.anim!.kind}${el.anim!.dir ? `-${el.anim!.dir}` : ""}` : ""}${onLink && el.link ? " is-link" : ""}`} style={{ ...elStyle(el), visibility: pending ? "hidden" : undefined }}
-              onClick={onLink ? (e) => {
-                const a = (e.target as HTMLElement).closest("a[href]");
-                const link = a?.getAttribute("href") ?? el.link;
-                if (link) { e.stopPropagation(); e.preventDefault(); onLink(link); }
-              } : undefined}>
-              <ElBody el={el} theme={theme} live={live} />
-            </div>
-          );
-        })}
+        {slide.els.map((el) => (
+          <StageEl key={el.id} el={el} theme={theme} live={live} onLink={onLink} tl={tl} step={step} still={still}
+            morph={pairs ? pairs.get(el.id) ?? null : undefined} morphDur={morphDur} />
+        ))}
         <FooterLayer fi={footer} slide={slide} theme={theme} />
         {children}
       </div>
     </div>
   );
 });
+
+/** Un elemento de la diapositiva con sus animaciones (entradas, salidas, énfasis, trayectorias y Morph). */
+function StageEl({ el, theme, live, onLink, tl, step, still, morph, morphDur }: {
+  el: El; theme: Theme; live?: boolean; onLink?: (l: string) => void; tl: ReturnType<typeof timeline> | null; step?: number; still?: boolean;
+  /** undefined: sin Morph; null: elemento nuevo (aparece); El: elemento emparejado (se transforma desde él). */
+  morph?: El | null; morphDur: number;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const st = tl && step !== undefined ? stateAt(tl.entries, el.id, step) : null;
+  const dx = st?.dx ?? 0, dy = st?.dy ?? 0;
+  // Efectos del paso actual
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node || !st || still) return;
+    const anims = play(node, st.now.filter((e) => e.cls !== "path"), [0, 0]);
+    // Trayectorias: del desplazamiento anterior al nuevo
+    let bx = dx, by = dy;
+    for (const p of st.now.filter((e) => e.cls === "path")) {
+      anims.push(node.animate(keyframes(p, [bx, by]), { duration: p.dur, delay: p.at, easing: EASE, fill: "both" }));
+      bx += p.dx ?? 0; by += p.dy ?? 0;
+    }
+    // Viñeta a viñeta
+    if (st.hasParas) {
+      const leaves = paraNodes(node);
+      leaves.forEach((n, i) => { n.style.visibility = st.hiddenParas.has(i) ? "hidden" : ""; });
+      for (const p of st.now.filter((e) => e.para !== undefined)) {
+        const n = leaves[p.para!];
+        if (n) anims.push(n.animate(keyframes({ ...p, para: undefined }), { duration: p.dur, delay: p.at, easing: EASE, fill: "both" }));
+      }
+    }
+    return () => anims.forEach((a) => a.cancel());
+  }, [step, still]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Viñetas ocultas sin animación (vista siguiente, impresión)
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node || !st?.hasParas || !still) return;
+    paraNodes(node).forEach((n, i) => { n.style.visibility = st.hiddenParas.has(i) ? "hidden" : ""; });
+  });
+  // Morph
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node || morph === undefined) return;
+    const dur = morphDur * 1000;
+    if (morph === null) {
+      const a = node.animate([{ opacity: 0 }, { opacity: el.opacity ?? 1 }], { duration: dur * 0.6, delay: dur * 0.4, easing: "ease-out", fill: "both" });
+      return () => a.cancel();
+    }
+    const f = morph, w = Math.max(1, Math.abs(el.w)), h = Math.max(1, Math.abs(el.h));
+    const a = node.animate([
+      { left: `${f.x}px`, top: `${f.y}px`, width: `${Math.max(1, Math.abs(f.w))}px`, height: `${Math.max(1, Math.abs(f.h))}px`, rotate: `${f.rot ?? 0}deg`, opacity: f.opacity ?? 1 },
+      { left: `${el.x}px`, top: `${el.y}px`, width: `${w}px`, height: `${h}px`, rotate: `${el.rot ?? 0}deg`, opacity: el.opacity ?? 1 },
+    ], { duration: dur, easing: "cubic-bezier(.45,0,.2,1)", fill: "both" });
+    return () => a.cancel();
+  }, [morph]); // eslint-disable-line react-hooks/exhaustive-deps
+  const base = elStyle(el);
+  const sty: React.CSSProperties = { ...base, visibility: st?.hidden ? "hidden" : undefined, translate: dx || dy ? `${dx}px ${dy}px` : undefined };
+  if (morph) { sty.transform = undefined; sty.rotate = `${el.rot ?? 0}deg`; }
+  return (
+    <div ref={ref} className={`cl-el is-${el.kind}${onLink && el.link ? " is-link" : ""}`} style={sty}
+      onClick={onLink ? (e) => {
+        const a = (e.target as HTMLElement).closest("a[href]");
+        const link = a?.getAttribute("href") ?? el.link;
+        if (link) { e.stopPropagation(); e.preventDefault(); onLink(link); }
+      } : undefined}>
+      <ElBody el={el} theme={theme} live={live} />
+      {morph && morph.kind === el.kind && sigChanged(morph, el) && (
+        <div className="cl-morph-old" style={{ animationDuration: `${morphDur}s` }}><ElBody el={{ ...morph, w: el.w, h: el.h } as El} theme={theme} /></div>
+      )}
+    </div>
+  );
+}
+
+const sigChanged = (a: El, b: El) => JSON.stringify({ ...a, id: 0, x: 0, y: 0, w: 0, h: 0, rot: 0, mk: 0, name: 0, anim: 0, fx: 0 }) !== JSON.stringify({ ...b, id: 0, x: 0, y: 0, w: 0, h: 0, rot: 0, mk: 0, name: 0, anim: 0, fx: 0 });
+
+/** Párrafos de un texto en el orden de la viñeta a viñeta. */
+function paraNodes(node: HTMLElement): HTMLElement[] {
+  const rich = node.querySelector(".cl-rich");
+  if (!rich) return [];
+  return [...rich.querySelectorAll<HTMLElement>("li, p, h1, h2, h3, h4, h5, h6")].filter((n) => !n.closest("li") || n.tagName === "LI").filter((n) => !(n.tagName === "P" && n.parentElement?.tagName === "LI"));
+}
 
 /** Elementos del patrón detrás de la diapositiva (no se pueden seleccionar). */
 export function MasterLayer({ slide, theme, frame }: { slide: Slide; theme: Theme; frame: Frame }) {
@@ -212,5 +292,5 @@ export function MasterLayer({ slide, theme, frame }: { slide: Slide; theme: Them
   return <>{under.map((el) => <div key={`m-${el.id}`} className={`cl-el is-${el.kind} is-master`} style={elStyle(el)}><ElBody el={el} theme={theme} /></div>)}</>;
 }
 
-/** Pasos de animación de una diapositiva (0 = sin entradas pendientes). */
-export const buildSteps = (s: Slide) => Math.max(0, ...s.els.map((e) => e.anim?.order ?? 0));
+/** Pasos de animación de una diapositiva (0 = sin clics pendientes). */
+export const buildSteps = (s: Slide) => stepsOf(s);

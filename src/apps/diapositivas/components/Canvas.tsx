@@ -237,6 +237,26 @@ export function Canvas({ slide, theme, scale, sel, editing, others, onSelect, on
         {selected.map((el) => (
           <div key={`s-${el.id}`} className="cl-sel" style={{ ...elStyle(el), opacity: 1, borderWidth: 1.5 * inv }} />
         ))}
+        {/* Trayectorias de los elementos seleccionados */}
+        {selected.some((el) => el.fx?.some((f) => f.cls === "path")) && (
+          <svg className="cl-paths" width={frame.w} height={frame.h} aria-hidden>
+            {selected.flatMap((el) => {
+              let cx = el.x + el.w / 2, cy = el.y + el.h / 2;
+              return [...(el.fx ?? [])].filter((f) => f.cls === "path").sort((a, b) => a.order - b.order).map((f) => {
+                const x2 = cx + (f.dx ?? 0), y2 = cy + (f.dy ?? 0);
+                const g = (
+                  <g key={`${el.id}-${f.id}`}>
+                    <rect x={x2 - el.w / 2} y={y2 - el.h / 2} width={el.w} height={el.h} fill="none" stroke="#2F5DA8" strokeDasharray={`${8 * inv} ${6 * inv}`} strokeWidth={1.5 * inv} opacity={0.6} />
+                    <line x1={cx} y1={cy} x2={x2} y2={y2} stroke="#2F5DA8" strokeWidth={2.5 * inv} strokeDasharray={`${10 * inv} ${7 * inv}`} />
+                    <circle cx={cx} cy={cy} r={7 * inv} fill="#6E8A52" /><circle cx={x2} cy={y2} r={7 * inv} fill="#C6413A" />
+                  </g>
+                );
+                cx = x2; cy = y2;
+                return g;
+              });
+            })}
+          </svg>
+        )}
         {bbox && selected.length > 1 && <div className="cl-sel is-group" style={{ left: bbox.x, top: bbox.y, width: bbox.w, height: bbox.h, borderWidth: 1.5 * inv }} />}
 
         {!editing && single?.kind === "line" && !single.locked && ([0, 1] as const).map((end) => {

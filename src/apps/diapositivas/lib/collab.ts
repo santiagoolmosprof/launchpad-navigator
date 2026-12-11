@@ -12,7 +12,7 @@ import type { Deck, DeckFont, El, Footer, Master, Slide, Theme } from "./model";
  */
 const LOCAL = "clara-local";
 const json = (v: unknown) => JSON.stringify(v ?? null);
-const META = ["order", "title", "theme", "custom", "footer", "loop", "size", "dims", "master", "masters", "fonts"] as const;
+const META = ["order", "title", "theme", "custom", "footer", "loop", "size", "dims", "master", "masters", "fonts", "sections", "comments"] as const;
 
 type Shell = Omit<Slide, "els"> & { els: string[] };
 
@@ -30,7 +30,7 @@ export function startClaraCollab(session: CollabSession, host: boolean, deck: ()
   const push = (d: Deck) => {
     if (!ready) return;
     ydoc.transact(() => {
-      const m: Record<(typeof META)[number], unknown> = { order: d.slides.map((s) => s.id), title: d.title, theme: d.theme, custom: d.custom, footer: d.footer, loop: d.loop, size: d.size, dims: d.dims, master: d.master, masters: d.masters, fonts: d.fonts };
+      const m: Record<(typeof META)[number], unknown> = { order: d.slides.map((s) => s.id), title: d.title, theme: d.theme, custom: d.custom, footer: d.footer, loop: d.loop, size: d.size, dims: d.dims, master: d.master, masters: d.masters, fonts: d.fonts, sections: d.sections, comments: d.comments };
       for (const k of META) sync(last.meta, meta, k, json(m[k]));
       const keep = new Set<string>();
       for (const s of d.slides) {
@@ -67,7 +67,7 @@ export function startClaraCollab(session: CollabSession, host: boolean, deck: ()
     if (!out.length) return;
     const val = <T,>(k: string): T | undefined => { const v = meta.get(k); if (v === undefined) return undefined; last.meta.set(k, v); return (JSON.parse(v) as T | null) ?? undefined; };
     last.meta.set("order", meta.get("order")!);
-    apply({ ...d, slides: out, title: val<string>("title") ?? d.title, theme: val<Deck["theme"]>("theme") ?? d.theme, custom: val<Theme>("custom"), footer: val<Footer>("footer"), loop: val<boolean>("loop"), size: val<Deck["size"]>("size"), dims: val<Deck["dims"]>("dims"), master: val<Master>("master"), masters: val<Deck["masters"]>("masters"), fonts: val<DeckFont[]>("fonts") });
+    apply({ ...d, slides: out, title: val<string>("title") ?? d.title, theme: val<Deck["theme"]>("theme") ?? d.theme, custom: val<Theme>("custom"), footer: val<Footer>("footer"), loop: val<boolean>("loop"), size: val<Deck["size"]>("size"), dims: val<Deck["dims"]>("dims"), master: val<Master>("master"), masters: val<Deck["masters"]>("masters"), fonts: val<DeckFont[]>("fonts"), sections: val<Deck["sections"]>("sections"), comments: val<Deck["comments"]>("comments") });
   };
   let queued = false;
   const onRemote = (_e: unknown, tr: { origin: unknown }) => {
