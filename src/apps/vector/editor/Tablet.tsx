@@ -89,13 +89,19 @@ export function TabletShell({ f, onDesktop }: { f: FileCmds; onDesktop: () => vo
   const [inspector, setInspector] = useState(() => typeof window !== "undefined" && innerWidth >= 1000);
   const [menu, setMenu] = useState<string | null>(null);
   const st = useActiveStyle();
+  const rulersOn = useEd((s) => s.ui.rulers);
   const go = (fn?: () => void) => () => { setMenu(null); fn?.(); };
 
-  // Las reglas quedarían tapadas por la barra flotante: se ocultan en tableta y se restauran al salir.
+  // Las reglas se desplazan bajo la barra flotante para poder sacar guías con el dedo.
   useEffect(() => {
-    const had = ed().ui.rulers;
-    if (had) ed().setUI({ rulers: false });
-    return () => { if (had) ed().setUI({ rulers: true }); };
+    const place = () => {
+      const top = document.querySelector(".vs-tablet-top")?.getBoundingClientRect();
+      const vp = document.querySelector(".vs-tablet")?.getBoundingClientRect();
+      ed().setUI({ rulerT: top && vp ? Math.round(top.bottom - vp.top + 8) : 84, rulerL: 0 });
+    };
+    place();
+    addEventListener("resize", place);
+    return () => { removeEventListener("resize", place); ed().setUI({ rulerT: 0, rulerL: 0 }); };
   }, []);
 
   // Encaja la mesa al entrar y al girar el iPad.
@@ -107,7 +113,7 @@ export function TabletShell({ f, onDesktop }: { f: FileCmds; onDesktop: () => vo
   }, []);
 
   return (
-    <div className="vs-tablet">
+    <div className={`vs-tablet${rulersOn ? " has-rulers" : ""}`}>
       <main className="vs-stage" aria-label={tt("Lienzo")}><Canvas /></main>
 
       <header className="vs-glass vs-tablet-top">
@@ -128,13 +134,13 @@ export function TabletShell({ f, onDesktop }: { f: FileCmds; onDesktop: () => vo
       {menu && (
         <div className="absolute inset-0 z-30" onPointerDown={() => setMenu(null)}>
           <div role="dialog" aria-label={tt("Menú {0}", menu)} className="vs-glass vs-tablet-sheet" onPointerDown={(e) => e.stopPropagation()}>
-            <div className="flex gap-1 overflow-x-auto border-b border-border p-2">
+            <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-border p-2" style={{ scrollbarWidth: "none" }}>
               {menus.map((m) => (
                 <button key={m.title} className={`vs-tab-chip ${menu === m.title ? "is-on" : ""}`} onClick={() => setMenu(m.title)}>{m.title}</button>
               ))}
               <button aria-label={tt("Cerrar menú")} className="vs-tb-btn ml-auto size-9" onClick={() => setMenu(null)}><X /></button>
             </div>
-            <div className="grid grid-cols-2 gap-1 overflow-y-auto p-2">
+            <div className="grid min-h-0 grid-cols-2 content-start gap-1 overflow-y-auto p-2">
               {flatten(menus.find((m) => m.title === menu)?.items ?? []).map((it) => (
                 <button key={it.label} disabled={it.disabled} className="vs-sheet-item" onClick={go(it.run)}>
                   <span className="flex-1">{it.checked ? "✓ " : ""}{it.label}</span>

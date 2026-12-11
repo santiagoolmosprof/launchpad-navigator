@@ -263,7 +263,7 @@ function About() {
 export function Dialogs() {
   const d = useEd((s) => s.ui.dialog);
   const close = () => ed().setUI({ dialog: null });
-  const titles = { recent: "Documentos recientes", new: "Nuevo documento", export: "Exportar", shortcuts: "Atajos de teclado", about: "Formatos y límites", repeat: "Repetir", blend: "Fusión", recolor: "Recolorear", trace: "Vectorizar imagen" } as const;
+  const titles = { recent: "Documentos recientes", new: "Nuevo documento", export: "Exportar", shortcuts: "Atajos de teclado", about: "Formatos y límites", repeat: "Repetir", blend: "Fusión", recolor: "Recolorear", trace: "Vectorizar imagen", guide: "Guía" } as const;
   return (
     <Dialog open={!!d} onOpenChange={(o) => !o && close()}>
       <DialogContent className="vs-dialog max-w-lg">
@@ -277,7 +277,55 @@ export function Dialogs() {
         {d === "recolor" && <RecolorDlg close={close} />}
         {d === "trace" && <TraceDlg close={close} />}
         {d === "shortcuts" && <ShortcutsDlg />}
+        {d === "guide" && <GuideDlg close={close} />}
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Crear una guía en una posición exacta o editar la que se ha tocado dos veces. */
+function GuideDlg({ close }: { close: () => void }) {
+  const doc = useEd((s) => s.doc);
+  const editId = useEd((s) => s.ui.guideEdit);
+  const editing = editId ? doc.guides.find((g) => g.id === editId) : undefined;
+  const ab = doc.artboards.find((a) => a.id === doc.activeArtboard) ?? doc.artboards[0];
+  const [axis, setAxis] = useState<"x" | "y">(editing?.axis ?? "x");
+  const origin = (ax: "x" | "y") => (ab ? (ax === "x" ? ab.x : ab.y) : 0);
+  const [pos, setPos] = useState(() => editing ? Math.round((editing.pos - origin(editing.axis)) * 100) / 100 : ab ? Math.round((axis === "x" ? ab.w : ab.h) / 2) : 0);
+  const apply = () => {
+    const abs = pos + origin(axis);
+    if (editing) ed().commit("Mover guía", (d) => { const g = d.guides.find((q) => q.id === editing.id); if (g) { g.axis = axis; g.pos = abs; } });
+    else ed().commit("Nueva guía", (d) => { d.guides.push({ id: `gd${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, axis, pos: abs }); });
+    ed().setUI({ guides: true, guideEdit: null });
+    close();
+  };
+  const remove = () => { if (editing) ed().commit("Eliminar guía", (d) => { d.guides = d.guides.filter((q) => q.id !== editing.id); }); ed().setUI({ guideEdit: null }); close(); };
+  const len = ab ? (axis === "x" ? ab.w : ab.h) : 0;
+  return (
+    <form className="grid gap-3 text-sm" onSubmit={(e) => { e.preventDefault(); apply(); }}>
+      <div className="flex gap-1" role="radiogroup" aria-label={tt("Orientación")}>
+        {(["x", "y"] as const).map((a) => (
+          <button key={a} type="button" role="radio" aria-checked={axis === a} className={`vs-btn flex-1 ${axis === a ? "is-primary" : ""}`} onClick={() => setAxis(a)}>{a === "x" ? tt("Vertical") : tt("Horizontal")}</button>
+        ))}
+      </div>
+      <label className="flex items-center gap-2">
+        <span className="w-28">{axis === "x" ? tt("Desde la izquierda") : tt("Desde arriba")}</span>
+        <Num value={pos} onChange={setPos} step={1} />
+        <span className="text-muted-foreground">px</span>
+      </label>
+      {ab && (
+        <div className="flex flex-wrap gap-1">
+          {[[tt("Inicio"), 0], [tt("Centro"), len / 2], [tt("Final"), len]].map(([l, v]) => (
+            <button key={String(l)} type="button" className="vs-btn" onClick={() => setPos(Math.round(Number(v) * 100) / 100)}>{l}</button>
+          ))}
+        </div>
+      )}
+      <p className="text-xs text-muted-foreground">{tt("La posición se mide desde la mesa de trabajo activa. Arrastra desde una regla para crear guías, y arrástralas de vuelta a la regla para borrarlas.")}</p>
+      <div className="flex justify-end gap-2">
+        {editing && <button type="button" className="vs-btn mr-auto" onClick={remove}>{tt("Eliminar")}</button>}
+        <button type="button" className="vs-btn" onClick={close}>{tt("Cancelar")}</button>
+        <button type="submit" className="vs-btn is-primary">{editing ? tt("Aplicar") : tt("Crear guía")}</button>
+      </div>
+    </form>
   );
 }

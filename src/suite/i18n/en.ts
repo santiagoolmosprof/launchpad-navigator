@@ -2546,4 +2546,11 @@ export const EN: Record<string, string> = {
   "Unidades": "Units",
   "pulg.": "in",
   "{0} × {1} cm · {2} × {3} px": "{0} × {1} cm · {2} × {3} px",
+  "Guía nueva…": "New guide…",
+  "Guías en el centro de la mesa": "Guides at artboard center",
+  "Bloquear guías": "Lock guides",
+  "Guía": "Guide",
+  "Final": "End",
+  "La posición se mide desde la mesa de trabajo activa. Arrastra desde una regla para crear guías, y arrástralas de vuelta a la regla para borrarlas.": "The position is measured from the active artboard. Drag from a ruler to create guides, and drag them back onto the ruler to delete them.",
+  "Crear guía": "Create guide",
 };

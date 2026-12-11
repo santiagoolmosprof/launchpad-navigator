@@ -26,7 +26,7 @@
   .gr-seg { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 999px; color: var(--muted-foreground); }
   .gr-seg svg { width: 14px; height: 14px; }
   .gr-seg:hover { color: var(--foreground); }
-  .gr-seg.is-on { background: var(--card); color: var(--foreground); box-shadow: 0 1px 2px rgb(0 0 0 / 0.12); }
+  .gr-seg.is-on { background: var(--card); color: var(--foreground); box-shadow: 0 1px 2px rgb(0 0 0 / 0.08); }
 
   /* Portada */
   .gr-home { min-height: 100%; background: var(--background); color: var(--foreground); }
@@ -64,7 +64,7 @@
   /* Tarjeta de archivo: hoja blanca sobre marfil y banda inferior de color con un cuarto de círculo */
   .gr-recent-grid, .gr-file-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; margin: 0; padding: 0; list-style: none; }
   .gr-file { display: flex; flex-direction: column; border-radius: 8px; overflow: hidden; background: var(--card); border: 1px solid var(--border); transition: transform 0.15s ease, box-shadow 0.15s ease; }
-  .gr-file:hover { transform: translateY(-2px); box-shadow: 0 14px 28px -18px rgb(53 47 43 / 0.5); }
+  .gr-file:hover { transform: translateY(-2px); box-shadow: 0 14px 28px -18px rgb(53 47 43 / 0.25); }
   .gr-file-open { display: block; width: 100%; text-align: left; }
   .gr-file-open:focus-visible { outline: 3px solid var(--tone-main); outline-offset: -3px; }
   /* La vista previa llena la tarjeta hasta el borde: se reconoce de un vistazo qué es cada archivo */
@@ -98,7 +98,7 @@
   .gr-file-list .gr-file-band { flex: 1; }
 
   /* Menú «…» */
-  .gr-menu { z-index: 80; min-width: 190px; padding: 5px; border-radius: 10px; border: 1px solid var(--border); background: var(--popover); color: var(--popover-foreground); font-size: 13px; box-shadow: 0 14px 34px -14px rgb(0 0 0 / 0.38); }
+  .gr-menu { z-index: 80; min-width: 190px; padding: 5px; border-radius: 10px; border: 1px solid var(--border); background: var(--popover); color: var(--popover-foreground); font-size: 13px; box-shadow: 0 14px 34px -14px rgb(0 0 0 / 0.19); }
   .gr-menu-item { display: flex; align-items: center; gap: 9px; padding: 7px 9px; border-radius: 6px; outline: none; cursor: default; }
   .gr-menu-item svg { color: var(--muted-foreground); }
   .gr-menu-item[data-highlighted] { background: var(--accent); }

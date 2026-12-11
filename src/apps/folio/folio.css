@@ -142,7 +142,7 @@
 .folio-track-pill:hover { text-decoration: underline; }
 .folio-track-switch { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 500; cursor: pointer; }
 .folio-track-switch input { appearance: none; width: 30px; height: 17px; border-radius: 9px; background: var(--border-strong, var(--border)); position: relative; cursor: pointer; transition: background 0.15s; }
-.folio-track-switch input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 13px; height: 13px; border-radius: 50%; background: white; box-shadow: 0 1px 2px oklch(0 0 0 / 0.25); transition: transform 0.15s; }
+.folio-track-switch input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 13px; height: 13px; border-radius: 50%; background: white; box-shadow: 0 1px 2px oklch(0 0 0 / 0.12); transition: transform 0.15s; }
 .folio-track-switch input:checked { background: var(--brand); }
 .folio-track-switch input:checked::after { transform: translateX(13px); }
 .folio-track-switch input:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }

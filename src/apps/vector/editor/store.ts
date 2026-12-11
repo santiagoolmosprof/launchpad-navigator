@@ -25,7 +25,14 @@ export type UIState = {
   gridSize: number;
   rightPanel: boolean;
   leftPanel: boolean;
-  dialog: null | "new" | "export" | "shortcuts" | "about" | "recent" | "repeat" | "blend" | "recolor" | "trace";
+  dialog: null | "new" | "export" | "shortcuts" | "about" | "recent" | "repeat" | "blend" | "recolor" | "trace" | "guide";
+  /** Guías bloqueadas: no se mueven ni se borran al arrastrarlas. */
+  guidesLocked?: boolean;
+  /** Guía que edita el cuadro «Guía» (si no hay, crea una nueva). */
+  guideEdit?: string | null;
+  /** Desplazamiento de las reglas cuando una barra flotante tapa el borde (tableta). */
+  rulerT?: number;
+  rulerL?: number;
   closedSections: Record<string, boolean>;
 };
 

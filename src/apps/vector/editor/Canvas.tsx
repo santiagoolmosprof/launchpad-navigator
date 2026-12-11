@@ -100,6 +100,10 @@ export function Canvas() {
   /** Medidas con Alt: distancia de la selección a lo que hay bajo el puntero (o a su mesa). */
   const [measure, setMeasure] = useState<string | null>(null);
   const [guideDraft, setGuideDraft] = useState<{ axis: "x" | "y"; pos: number } | null>(null);
+  /** Etiqueta con la posición de la guía que se arrastra (relativa a la mesa activa). */
+  const [guideTip, setGuideTip] = useState<{ axis: "x" | "y"; pos: number; cx: number; cy: number } | null>(null);
+  const lastGuideTap = useRef<{ id: string; t: number } | null>(null);
+  const coarse = useMemo(() => typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches, []);
   const [sb, setSb] = useState<{ regions: Region[]; ids: string[] } | null>(null);
   const [sbHover, setSbHover] = useState(-1);
   const [sbPick, setSbPick] = useState<{ picked: number[]; remove: boolean } | null>(null);
@@ -284,7 +288,15 @@ export function Canvas() {
       return;
     }
     const guideId = t.closest("[data-guide]")?.getAttribute("data-guide");
-    if (guideId && (tool === "select" || tool === "direct")) {
+    if (guideId && !st.ui.guidesLocked && (tool === "select" || tool === "direct")) {
+      // Doble clic o doble toque: posición exacta.
+      const now = performance.now();
+      if (lastGuideTap.current?.id === guideId && now - lastGuideTap.current.t < 380) {
+        lastGuideTap.current = null;
+        st.setUI({ dialog: "guide", guideEdit: guideId });
+        return;
+      }
+      lastGuideTap.current = { id: guideId, t: now };
       st.beginGesture();
       g.current = { k: "guide-move", id: guideId };
       return;
@@ -698,14 +710,19 @@ export function Canvas() {
         return;
       }
       case "guide-new": {
-        setGuideDraft({ axis: gg.axis, pos: gg.axis === "x" ? w.x : w.y });
+        const pos = snapGuide(st.doc, gg.axis, gg.axis === "x" ? w.x : w.y, st.view.zoom);
+        setGuideDraft({ axis: gg.axis, pos });
+        { const vr = vpRef.current!.getBoundingClientRect(); setGuideTip({ axis: gg.axis, pos, cx: e.clientX - vr.left, cy: e.clientY - vr.top }); }
         return;
       }
       case "guide-move": {
+        const axis = st.doc.guides.find((x) => x.id === gg.id)?.axis ?? "x";
+        const pos = snapGuide(st.doc, axis, axis === "x" ? w.x : w.y, st.view.zoom);
         st.updateGesture((d) => {
           const q = d.guides.find((x) => x.id === gg.id);
-          if (q) q.pos = q.axis === "x" ? w.x : w.y;
+          if (q) q.pos = pos;
         });
+        { const vr = vpRef.current!.getBoundingClientRect(); setGuideTip({ axis, pos, cx: e.clientX - vr.left, cy: e.clientY - vr.top }); }
         return;
       }
     }
@@ -735,7 +752,8 @@ export function Canvas() {
     const st = ed();
     const w = toWorld(e.clientX, e.clientY);
     const r = vpRef.current!.getBoundingClientRect();
-    const onRuler = e.clientX - r.left < 20 || e.clientY - r.top < 20;
+    const onRuler = e.clientX - r.left - (st.ui.rulerL ?? 0) < 20 || e.clientY - r.top - (st.ui.rulerT ?? 0) < 20;
+    if (gg.k === "guide-move" || gg.k === "guide-new") setGuideTip(null);
     switch (gg.k) {
       case "textbox": {
         setDraft(null);
@@ -779,7 +797,8 @@ export function Canvas() {
       case "guide-new":
         setGuideDraft(null);
         if (!onRuler) {
-          st.commit("Nueva guía", (d) => { d.guides.push({ id: uid("gd"), axis: gg.axis, pos: Math.round((gg.axis === "x" ? w.x : w.y) * 10) / 10 }); });
+          const pos = snapGuide(st.doc, gg.axis, gg.axis === "x" ? w.x : w.y, st.view.zoom);
+          st.commit("Nueva guía", (d) => { d.guides.push({ id: uid("gd"), axis: gg.axis, pos }); });
           if (!st.ui.guides) st.setUI({ guides: true });
         }
         return;
@@ -1038,13 +1057,13 @@ export function Canvas() {
           {ui.guides && doc.guides.map((q) => {
             const s = q.axis === "x" ? q.pos * z + view.panX : q.pos * z + view.panY;
             return q.axis === "x" ? (
-              <g key={q.id} data-guide={q.id} style={{ cursor: "ew-resize" }}>
-                <line x1={s} x2={s} y1={0} y2="100%" stroke="transparent" strokeWidth={7} />
+              <g key={q.id} data-guide={q.id} style={{ cursor: ui.guidesLocked ? undefined : "ew-resize", pointerEvents: ui.guidesLocked ? "none" : undefined }}>
+                <line x1={s} x2={s} y1={0} y2="100%" stroke="transparent" strokeWidth={coarse ? 22 : 7} />
                 <line x1={s} x2={s} y1={0} y2="100%" stroke="var(--guide)" strokeWidth={1} />
               </g>
             ) : (
-              <g key={q.id} data-guide={q.id} style={{ cursor: "ns-resize" }}>
-                <line y1={s} y2={s} x1={0} x2="100%" stroke="transparent" strokeWidth={7} />
+              <g key={q.id} data-guide={q.id} style={{ cursor: ui.guidesLocked ? undefined : "ns-resize", pointerEvents: ui.guidesLocked ? "none" : undefined }}>
+                <line y1={s} y2={s} x1={0} x2="100%" stroke="transparent" strokeWidth={coarse ? 22 : 7} />
                 <line y1={s} y2={s} x1={0} x2="100%" stroke="var(--guide)" strokeWidth={1} />
               </g>
             );
@@ -1052,6 +1071,18 @@ export function Canvas() {
           {guideDraft && (guideDraft.axis === "x"
             ? <line x1={guideDraft.pos * z + view.panX} x2={guideDraft.pos * z + view.panX} y1={0} y2="100%" stroke="var(--guide)" strokeDasharray="4 3" />
             : <line y1={guideDraft.pos * z + view.panY} y2={guideDraft.pos * z + view.panY} x1={0} x2="100%" stroke="var(--guide)" strokeDasharray="4 3" />)}
+          {guideTip && (() => {
+            const ab = doc.artboards.find((a) => a.id === doc.activeArtboard) ?? doc.artboards[0];
+            const rel = Math.round((guideTip.pos - (ab ? (guideTip.axis === "x" ? ab.x : ab.y) : 0)) * 10) / 10;
+            const label = `${guideTip.axis === "x" ? "X" : "Y"} ${rel}`;
+            const tx = guideTip.cx + (coarse ? 26 : 14), ty = guideTip.cy - (coarse ? 34 : 18);
+            return (
+              <g pointerEvents="none" style={{ fontFamily: "var(--font-mono)" }}>
+                <rect x={tx} y={ty - 13} width={label.length * 7 + 14} height={20} rx={6} fill="var(--guide)" />
+                <text x={tx + 7} y={ty + 1} fontSize={11} fill="white">{label}</text>
+              </g>
+            );
+          })()}
           {smart.x.map((x, i) => <line key={`sx${i}`} x1={x * z + view.panX} x2={x * z + view.panX} y1={0} y2="100%" stroke="var(--smart)" strokeWidth={1} />)}
           {smart.y.map((y, i) => <line key={`sy${i}`} y1={y * z + view.panY} y2={y * z + view.panY} x1={0} x2="100%" stroke="var(--smart)" strokeWidth={1} />)}
 
@@ -1178,7 +1209,7 @@ export function Canvas() {
             return <rect x={p.x} y={p.y} width={marquee.w * z} height={marquee.h * z} fill="var(--selection-fill)" stroke={selColor} strokeDasharray="3 2" />;
           })()}
         </g>
-        {ui.rulers && <Rulers zoom={z} panX={view.panX} panY={view.panY} selBounds={selBounds} />}
+        {ui.rulers && <Rulers zoom={z} panX={view.panX} panY={view.panY} selBounds={selBounds} t={ui.rulerT ?? 0} l={ui.rulerL ?? 0} />}
       </svg>
       {editingText && <TextEditor id={editingText} />}
       {activeLayer?.locked && (tool !== "select" && tool !== "direct" && tool !== "hand" && tool !== "zoom") && (
@@ -1223,7 +1254,19 @@ function shapeRect(a: XY, b: XY, square: boolean, center: boolean): Rect {
   return norm(a, { x: a.x + dx, y: a.y + dy });
 }
 
-function Rulers({ zoom, panX, panY, selBounds }: { zoom: number; panX: number; panY: number; selBounds: Rect | null }) {
+/** Ajusta una guía a los bordes y al centro de las mesas (8 px de pantalla); si no, a unidades enteras. */
+export function snapGuide(doc: Doc, axis: "x" | "y", v: number, zoom: number): number {
+  const tol = 8 / zoom;
+  let best = v, dist = tol;
+  for (const a of doc.artboards) {
+    const o = axis === "x" ? a.x : a.y, len = axis === "x" ? a.w : a.h;
+    for (const c of [o, o + len / 2, o + len]) { const dd = Math.abs(c - v); if (dd < dist) { dist = dd; best = c; } }
+  }
+  if (best !== v) return Math.round(best * 100) / 100;
+  return zoom >= 4 ? Math.round(v * 10) / 10 : Math.round(v);
+}
+
+function Rulers({ zoom, panX, panY, selBounds, t, l }: { zoom: number; panX: number; panY: number; selBounds: Rect | null; t: number; l: number }) {
   const steps = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000];
   const step = steps.find((s) => s * zoom >= 50) ?? 5000;
   const ticks = (pan: number, len: number) => {
@@ -1236,7 +1279,20 @@ function Rulers({ zoom, panX, panY, selBounds }: { zoom: number; panX: number; p
   const H = typeof window !== "undefined" ? window.innerHeight : 2000;
   return (
     <g style={{ fontFamily: "var(--font-mono)" }} fontSize={9}>
-      <g data-ruler="x" style={{ cursor: "s-resize" }}>
+      <clipPath id="vs-ruler-y"><rect x={0} y={t} width={20} height={100000} /></clipPath>
+      <g data-ruler="y" style={{ cursor: "e-resize" }} transform={`translate(${l} 0)`} clipPath="url(#vs-ruler-y)">
+        <rect x={0} y={t} width={20} height="100%" fill="var(--panel)" />
+        {selBounds && <rect y={selBounds.y * zoom + panY} x={0} height={selBounds.h * zoom} width={20} fill="var(--selection-fill)" />}
+        {ticks(panY, H).map((v) => (
+          <g key={v} transform={`translate(0 ${v * zoom + panY})`}>
+            <line x1={8} x2={20} stroke="var(--muted-foreground)" />
+            <text x={10} y={3} fill="var(--muted-foreground)" transform="rotate(-90 10 3)" textAnchor="end">{v}</text>
+            {[1, 2, 3, 4].map((k) => <line key={k} y1={(k * step * zoom) / 5} y2={(k * step * zoom) / 5} x1={15} x2={20} stroke="var(--border-strong)" />)}
+          </g>
+        ))}
+        <line y1={t} y2="100%" x1={20} x2={20} stroke="var(--border)" />
+      </g>
+      <g data-ruler="x" style={{ cursor: "s-resize" }} transform={`translate(0 ${t})`}>
         <rect x={0} y={0} width="100%" height={20} fill="var(--panel)" />
         {selBounds && <rect x={selBounds.x * zoom + panX} y={0} width={selBounds.w * zoom} height={20} fill="var(--selection-fill)" />}
         {ticks(panX, W).map((v) => (
@@ -1248,19 +1304,7 @@ function Rulers({ zoom, panX, panY, selBounds }: { zoom: number; panX: number; p
         ))}
         <line x1={0} x2="100%" y1={20} y2={20} stroke="var(--border)" />
       </g>
-      <g data-ruler="y" style={{ cursor: "e-resize" }}>
-        <rect x={0} y={0} width={20} height="100%" fill="var(--panel)" />
-        {selBounds && <rect y={selBounds.y * zoom + panY} x={0} height={selBounds.h * zoom} width={20} fill="var(--selection-fill)" />}
-        {ticks(panY, H).map((v) => (
-          <g key={v} transform={`translate(0 ${v * zoom + panY})`}>
-            <line x1={8} x2={20} stroke="var(--muted-foreground)" />
-            <text x={10} y={3} fill="var(--muted-foreground)" transform="rotate(-90 10 3)" textAnchor="end">{v}</text>
-            {[1, 2, 3, 4].map((k) => <line key={k} y1={(k * step * zoom) / 5} y2={(k * step * zoom) / 5} x1={15} x2={20} stroke="var(--border-strong)" />)}
-          </g>
-        ))}
-        <line y1={0} y2="100%" x1={20} x2={20} stroke="var(--border)" />
-      </g>
-      <rect x={0} y={0} width={20} height={20} fill="var(--panel)" />
+      <rect x={l} y={t} width={20} height={20} fill="var(--panel)" />
     </g>
   );
 }

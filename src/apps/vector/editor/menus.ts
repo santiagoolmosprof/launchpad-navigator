@@ -157,6 +157,19 @@ export function buildMenus(f: FileCmds, { ui, sel, past, fut, clip, iso }: MenuS
         { label: tt("Reglas"), sc: `${mod}R`, run: tg("rulers"), checked: ui.rulers },
         { label: tt("Cuadrícula"), sc: `${mod}'`, run: tg("grid"), checked: ui.grid },
         { label: tt("Guías"), sc: `${mod};`, run: tg("guides"), checked: ui.guides },
+        { label: tt("Guía nueva…"), sc: `Alt+${mod};`, run: () => ed().setUI({ dialog: "guide", guideEdit: null, guides: true }) },
+        { label: tt("Guías en el centro de la mesa"), run: () => {
+          const d0 = ed().doc, ab = d0.artboards.find((a) => a.id === d0.activeArtboard) ?? d0.artboards[0];
+          if (!ab) return;
+          ed().commit("Guías en el centro", (d) => {
+            const has = (axis: "x" | "y", pos: number) => d.guides.some((g) => g.axis === axis && Math.abs(g.pos - pos) < 0.01);
+            const cx = ab.x + ab.w / 2, cy = ab.y + ab.h / 2;
+            if (!has("x", cx)) d.guides.push({ id: `gd${Date.now().toString(36)}x`, axis: "x", pos: cx });
+            if (!has("y", cy)) d.guides.push({ id: `gd${Date.now().toString(36)}y`, axis: "y", pos: cy });
+          });
+          ed().setUI({ guides: true });
+        } },
+        { label: tt("Bloquear guías"), sc: `Alt+Shift+${mod};`, run: () => ed().setUI({ guidesLocked: !ed().ui.guidesLocked }), checked: !!ui.guidesLocked },
         { label: tt("Borrar guías"), run: () => ed().commit("Borrar guías", (d) => { d.guides = []; }) },
         "-",
         { label: tt("Ajustar a cuadrícula"), sc: `Shift+${mod}'`, run: tg("snapGrid"), checked: ui.snapGrid },

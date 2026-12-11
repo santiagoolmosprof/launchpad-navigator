@@ -10,7 +10,7 @@
   .cj-fx-input:focus { box-shadow: inset 0 -2px 0 var(--app-color); }
   .cj-fx-err { align-self: center; margin-right: 10px; padding: 2px 8px; border-radius: 4px; background: #F7DCDA; color: #A2302A; font-size: 11px; white-space: nowrap; }
 
-  .cj-suggest { position: absolute; left: 8px; top: calc(100% + 2px); z-index: 30; display: flex; flex-direction: column; min-width: 180px; padding: 4px; border: 1px solid var(--border); border-radius: 6px; background: var(--popover, var(--card)); box-shadow: 0 8px 24px rgb(0 0 0 / 0.14); }
+  .cj-suggest { position: absolute; left: 8px; top: calc(100% + 2px); z-index: 30; display: flex; flex-direction: column; min-width: 180px; padding: 4px; border: 1px solid var(--border); border-radius: 6px; background: var(--popover, var(--card)); box-shadow: 0 8px 24px rgb(0 0 0 / 0.08); }
   .cj-suggest.is-floating { position: fixed; left: auto; right: 16px; top: 120px; }
   .cj-suggest button { text-align: left; padding: 4px 8px; border-radius: 4px; font: 12px "JetBrains Mono", ui-monospace, monospace; color: var(--foreground); }
   .cj-suggest button:hover { background: var(--muted); }
@@ -19,7 +19,7 @@
   .cj-canvas { position: absolute; inset: 0; pointer-events: none; }
   .cj-scroller { position: absolute; inset: 0; overflow: auto; cursor: cell; touch-action: pan-x pan-y; overscroll-behavior: contain; }
   .cj-sink { position: absolute; width: 2px; height: 2px; opacity: 0; padding: 0; border: 0; resize: none; overflow: hidden; pointer-events: none; z-index: 1; }
-  .cj-editor { position: absolute; z-index: 5; margin: 0; padding: 3px 5px; resize: none; overflow: hidden; border: 2px solid var(--app-color); border-radius: 0; background: var(--card); color: var(--foreground); font-family: Inter, system-ui, sans-serif; line-height: 1.3; outline: none; box-shadow: 0 4px 14px rgb(0 0 0 / 0.16); white-space: pre; user-select: text; -webkit-user-select: text; }
+  .cj-editor { position: absolute; z-index: 5; margin: 0; padding: 3px 5px; resize: none; overflow: hidden; border: 2px solid var(--app-color); border-radius: 0; background: var(--card); color: var(--foreground); font-family: Inter, system-ui, sans-serif; line-height: 1.3; outline: none; box-shadow: 0 4px 14px rgb(0 0 0 / 0.08); white-space: pre; user-select: text; -webkit-user-select: text; }
 
   .cj-tabs { display: flex; align-items: stretch; gap: 2px; height: 34px; padding: 0 8px; border-top: 1px solid var(--border); background: var(--muted); overflow-x: auto; flex-shrink: 0; scrollbar-width: thin; }
   .cj-tab-add { display: grid; place-items: center; width: 30px; margin: 4px 4px 4px 0; border-radius: 5px; color: var(--muted-foreground); }
@@ -39,14 +39,14 @@
   .cj-color .st-tool { flex-direction: column; gap: 1px; }
   .cj-color .st-tool svg { width: 14px; height: 14px; }
   .cj-color-bar { display: block; width: 16px; height: 3px; border-radius: 1px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.15); }
-  .cj-pop { position: absolute; top: calc(100% + 4px); left: 0; z-index: 40; padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--popover, var(--card)); box-shadow: 0 10px 30px rgb(0 0 0 / 0.16); }
+  .cj-pop { position: absolute; top: calc(100% + 4px); left: 0; z-index: 40; padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--popover, var(--card)); box-shadow: 0 10px 30px rgb(0 0 0 / 0.08); }
   .cj-swatches { display: grid; grid-template-columns: repeat(8, 20px); gap: 5px; }
   .cj-swatches button { width: 20px; height: 20px; border-radius: 4px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.14); }
   .cj-swatches button:hover { transform: scale(1.12); }
   .cj-pop-none { display: flex; align-items: center; gap: 6px; width: 100%; margin-top: 8px; padding: 4px 6px; border-radius: 4px; font-size: 12px; color: var(--foreground); }
   .cj-pop-none:hover { background: var(--muted); }
 
-  .cj-ctx { position: fixed; z-index: 60; min-width: 240px; padding: 4px; border: 1px solid var(--border); border-radius: 8px; background: var(--popover, var(--card)); color: var(--foreground); box-shadow: 0 12px 32px rgb(0 0 0 / 0.18); font-size: 13px; }
+  .cj-ctx { position: fixed; z-index: 60; min-width: 240px; padding: 4px; border: 1px solid var(--border); border-radius: 8px; background: var(--popover, var(--card)); color: var(--foreground); box-shadow: 0 12px 32px rgb(0 0 0 / 0.09); font-size: 13px; }
   .cj-ctx button { display: flex; align-items: center; justify-content: space-between; gap: 18px; width: 100%; padding: 5px 10px; border-radius: 4px; text-align: left; }
   .cj-ctx button:hover { background: var(--muted); }
   .cj-ctx button.is-danger { color: #B23A33; }
@@ -63,13 +63,13 @@
   .cj-overlay { position: absolute; right: 0; bottom: 0; overflow: hidden; pointer-events: none; z-index: 2; }
   .cj-chart { position: absolute; pointer-events: auto; background: var(--card); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 1px 2px oklch(0 0 0 / 0.06), 0 6px 20px oklch(0 0 0 / 0.06); cursor: grab; touch-action: none; overflow: visible; }
   .cj-chart.is-on { outline: 2px solid var(--brand, #1F7A4D); outline-offset: 1px; }
-  .cj-chart.is-drag { cursor: grabbing; box-shadow: 0 12px 36px oklch(0 0 0 / 0.16); }
+  .cj-chart.is-drag { cursor: grabbing; box-shadow: 0 12px 36px oklch(0 0 0 / 0.08); }
   .cj-chart-inner { transform-origin: 0 0; border-radius: 10px; overflow: hidden; }
   .cj-chart-svg { position: relative; width: 100%; height: 100%; }
   .cj-chart-svg svg { display: block; font-family: Inter, system-ui, sans-serif; }
   .cj-chart-empty { display: grid; place-items: center; height: 100%; padding: 16px; text-align: center; font-size: 12.5px; color: var(--muted-foreground); }
   .cj-chart-size { position: absolute; right: -6px; bottom: -6px; width: 14px; height: 14px; border-radius: 4px; background: var(--card); border: 2px solid var(--brand, #1F7A4D); cursor: nwse-resize; }
-  .cj-tip { position: absolute; pointer-events: none; z-index: 3; min-width: 120px; max-width: 200px; padding: 7px 9px; border-radius: 8px; background: var(--popover, var(--card)); color: var(--foreground); border: 1px solid var(--border); box-shadow: 0 6px 20px oklch(0 0 0 / 0.14); font-size: 11.5px; display: flex; flex-direction: column; gap: 3px; }
+  .cj-tip { position: absolute; pointer-events: none; z-index: 3; min-width: 120px; max-width: 200px; padding: 7px 9px; border-radius: 8px; background: var(--popover, var(--card)); color: var(--foreground); border: 1px solid var(--border); box-shadow: 0 6px 20px oklch(0 0 0 / 0.08); font-size: 11.5px; display: flex; flex-direction: column; gap: 3px; }
   .cj-tip strong { font-weight: 600; margin-bottom: 1px; }
   .cj-tip span { display: flex; align-items: center; gap: 6px; color: var(--muted-foreground); }
   .cj-tip span b { margin-left: auto; padding-left: 10px; font-weight: 600; color: var(--foreground); font-variant-numeric: tabular-nums; }
@@ -93,7 +93,7 @@
   .cj-find-note { margin: 8px 0 0; font-size: 11px; line-height: 1.45; color: var(--muted-foreground); }
 
   /* Menús flotantes (filtro y lista) */
-  .cj-menu { position: fixed; z-index: 60; min-width: 200px; padding: 5px; border-radius: 10px; background: var(--popover, var(--card)); color: var(--foreground); border: 1px solid var(--border); box-shadow: 0 12px 36px oklch(0 0 0 / 0.18); font-size: 13px; }
+  .cj-menu { position: fixed; z-index: 60; min-width: 200px; padding: 5px; border-radius: 10px; background: var(--popover, var(--card)); color: var(--foreground); border: 1px solid var(--border); box-shadow: 0 12px 36px oklch(0 0 0 / 0.09); font-size: 13px; }
   .cj-menu-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 9px; border: 0; border-radius: 6px; background: transparent; color: inherit; text-align: left; font-size: 13px; }
   .cj-menu-item:hover, .cj-menu-item:focus-visible { background: var(--muted); outline: none; }
   .cj-menu-item.is-on { color: var(--brand, #1F7A4D); font-weight: 600; }
@@ -146,7 +146,7 @@
 
 /* Notas */
 @layer components {
-  .cj-note-tip { position: absolute; z-index: 6; width: 220px; padding: 8px 10px; border-radius: 6px; background: #FFF8DC; color: #2B2A26; border: 1px solid #E8D9A0; box-shadow: 0 6px 18px rgb(0 0 0 / 0.14); font-size: 12px; line-height: 1.45; white-space: pre-wrap; pointer-events: none; }
+  .cj-note-tip { position: absolute; z-index: 6; width: 220px; padding: 8px 10px; border-radius: 6px; background: #FFF8DC; color: #2B2A26; border: 1px solid #E8D9A0; box-shadow: 0 6px 18px rgb(0 0 0 / 0.08); font-size: 12px; line-height: 1.45; white-space: pre-wrap; pointer-events: none; }
   html[data-theme="dark"] .cj-note-tip { background: #3A3626; color: #F1ECD8; border-color: #5A5236; }
 }
 
@@ -202,7 +202,7 @@
   .cj-fn-detail p { margin-top: 4px; font-size: 12.5px; line-height: 1.5; }
   .cj-fn-detail .cj-hint { margin-top: 4px; }
 
-  .cj-fn-hint { position: absolute; left: 130px; top: calc(100% + 2px); z-index: 30; display: flex; align-items: baseline; gap: 2px; flex-wrap: wrap; max-width: min(640px, calc(100% - 150px)); padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--popover, var(--card)); color: var(--foreground); box-shadow: 0 8px 24px rgb(0 0 0 / 0.12); font: 12px "JetBrains Mono", ui-monospace, monospace; pointer-events: none; }
+  .cj-fn-hint { position: absolute; left: 130px; top: calc(100% + 2px); z-index: 30; display: flex; align-items: baseline; gap: 2px; flex-wrap: wrap; max-width: min(640px, calc(100% - 150px)); padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--popover, var(--card)); color: var(--foreground); box-shadow: 0 8px 24px rgb(0 0 0 / 0.08); font: 12px "JetBrains Mono", ui-monospace, monospace; pointer-events: none; }
   .cj-fn-hint strong { font-weight: 600; }
   .cj-fn-hint span { color: var(--muted-foreground); }
   .cj-fn-hint span.is-on { color: var(--foreground); font-weight: 600; text-decoration: underline; text-decoration-color: var(--app-color); text-underline-offset: 3px; }
@@ -213,7 +213,7 @@
   .cj-row > .st-input, .cj-row > .st-select { flex: 1; min-width: 0; }
   .cj-seg { display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 3px; border-radius: 8px; background: var(--muted); margin-top: 4px; }
   .cj-seg button { padding: 6px 14px; border-radius: 6px; font-size: 12.5px; color: var(--muted-foreground); }
-  .cj-seg button.is-on { background: var(--card); color: var(--foreground); font-weight: 600; box-shadow: 0 1px 3px rgb(0 0 0 / 0.12); }
+  .cj-seg button.is-on { background: var(--card); color: var(--foreground); font-weight: 600; box-shadow: 0 1px 3px rgb(0 0 0 / 0.08); }
   .cj-setup { display: flex; flex-direction: column; }
   .cj-setup .st-field > .st-select { font-weight: 400; color: var(--foreground); }
   .cj-sort-keys { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }

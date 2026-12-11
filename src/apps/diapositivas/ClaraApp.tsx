@@ -187,10 +187,10 @@ function ClaraEditor() {
   useEffect(() => {
     const el = areaRef.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => { const r = el.getBoundingClientRect(); setBox({ w: r.width, h: r.height }); });
+    const ro = new ResizeObserver(() => { const r = el.getBoundingClientRect(); if (r.width > 0 && r.height > 0) setBox({ w: r.width, h: r.height }); });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [view, deck?.id, notesOpen, inspOpen]);
+  }, [view, deck?.id, notesOpen, inspOpen, !!show]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ───────────── Archivos ───────────── */
 
