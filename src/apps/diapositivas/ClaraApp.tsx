@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { toast, Toaster } from "sonner";
 import {
   AlignCenter, AlignLeft, AlignRight, BarChart3, Bold, ChevronDown, Download, Image as ImageIcon, Italic, List, ListOrdered, Minus, MonitorPlay, PanelBottom, Play, Plus, Redo2, Shapes, Strikethrough, Table2, Type, Underline, Undo2,
-  PanelRight, Link as LinkIcon, Paintbrush, Film, LayoutTemplate, PenLine, Smile } from "lucide-react";
+  PanelRight, Link as LinkIcon, Paintbrush, Film, LayoutTemplate, PenLine, Smile, MessageSquareText } from "lucide-react";
 import { ActionButton, AppFrame, AppHeader, StatusBar, ToolButton, ToolGroup, Toolbar, ZoomControl, type SaveState } from "@/suite/shell/AppShell";
 import { Library } from "@/suite/shell/Library";
 import { mod, type MenuDef } from "@/suite/shell/menu";
@@ -17,6 +17,7 @@ import { CollabBadge, CollabDialog } from "@/suite/collab/CollabDialog";
 import { LAYOUTS, MAIN_MASTER, SW, getMaster, putMaster, slideFromMaster, syncPlaceholders, THEMES, frameOf, themeOf, cloneEls, cloneSlide, color, elId, newSlide, plain, slideTitle, type ChartEl, type Deck, type El, type LayoutId, type MediaEl, type Slide, type TableEl, type TextStyle, type ThemeId } from "./lib/model";
 import { SHAPES, fitPoints, union } from "./lib/geom";
 import { IconPicker } from "./components/IconPicker";
+import { ReviewPanel, makeVersion, snapshot, type ReviewTab } from "./components/Review";
 import { FindPanel } from "./components/FindPanel";
 import { expandGroups } from "./lib/model";
 import { fromAtelier, newDeck, saveDeck, store, toAtelier } from "./lib/store";
@@ -149,6 +150,7 @@ function ClaraEditor() {
   useEffect(() => { localStorage.setItem("clara-grid", grid ? "1" : "0"); localStorage.setItem("clara-snap", snapGrid ? "1" : "0"); }, [grid, snapGrid]);
   const [painter, setPainter] = useState<El | null>(null);
   const [drawing, setDrawing] = useState(false);
+  const [review, setReview] = useState<ReviewTab | null>(null);
   const [iconsOpen, setIconsOpen] = useState(false);
   const [masterMode, setMasterMode] = useState<string | false>(false);
   const masterRef = useRef<string | false>(false);
@@ -241,7 +243,15 @@ function ClaraEditor() {
   const commit = useCallback((next: Deck, history = true) => {
     const prev = deckRef.current;
     if (prev && history) { hist.current.past.push(prev); if (hist.current.past.length > 150) hist.current.past.shift(); hist.current.future = []; }
-    const synced = syncPlaceholders(next);
+    let synced = syncPlaceholders(next);
+    // Versión automática cada 30 minutos de trabajo (se guardan las 10 últimas)
+    const vs = synced.versions ?? [];
+    const lastV = vs[vs.length - 1];
+    if (history && (!lastV || Date.now() - new Date(lastV.date).getTime() > 30 * 60_000) && prev && (!lastV || lastV.data !== snapshot(prev))) {
+      const autos = [...vs, makeVersion(prev, tt("Automática"), true)];
+      const keepIds = new Set(autos.filter((v) => v.auto).slice(-10).map((v) => v.id));
+      synced = { ...synced, versions: autos.filter((v) => !v.auto || keepIds.has(v.id)) };
+    }
     const live = synced.sections?.filter((x) => synced.slides.some((s) => s.id === x.start));
     const stamped = { ...synced, ...(synced.sections ? { sections: live?.length ? live : undefined } : {}), updatedAt: new Date().toISOString() };
     deckRef.current = stamped;
@@ -772,6 +782,10 @@ function ClaraEditor() {
     { title: tt("Ver"), items: [
       { label: tt("Notas del orador"), checked: notesOpen, run: () => setNotesOpen((o) => !o) },
       { label: tt("Inspector"), checked: inspOpen, run: () => setInspOpen((o) => !o) },
+      { label: tt("Comentarios"), checked: review === "comments", run: () => setReview((r) => (r === "comments" ? null : "comments")) },
+      { label: tt("Historial de versiones"), checked: review === "versions", run: () => setReview((r) => (r === "versions" ? null : "versions")) },
+      { label: tt("Ortografía"), checked: review === "spell", run: () => setReview((r) => (r === "spell" ? null : "spell")) },
+      { label: tt("Accesibilidad"), checked: review === "a11y", run: () => setReview((r) => (r === "a11y" ? null : "a11y")) },
       { label: tt("Clasificador de diapositivas"), checked: sorter, run: () => setSorter((o) => !o) },
       { label: tt("Patrón de diapositivas"), checked: !!masterMode, run: () => openMaster(masterMode ? false : slideMaster()) },
       "-",
@@ -920,6 +934,7 @@ function ClaraEditor() {
           <ToolButton title={tt("Gráfico")} onClick={addChart}><BarChart3 /></ToolButton>
         </ToolGroup>
         <ToolGroup>
+          <ToolButton title={tt("Revisión: comentarios, versiones, ortografía y accesibilidad")} active={!!review} onClick={() => setReview((r) => (r ? null : "comments"))}><MessageSquareText /></ToolButton>
           <ToolButton title={tt("Copiar formato")} active={!!painter} disabled={!painter && selected.length !== 1} onClick={() => setPainter(painter ? null : selected[0])}><Paintbrush /></ToolButton>
           <LinkPopover deck={deck} disabled={!editing && !selected.length} current={!editing && selected.length === 1 ? selected[0].link : undefined} onOpen={saveRange} onApply={applyLink} />
         </ToolGroup>
@@ -1001,7 +1016,9 @@ function ClaraEditor() {
             </div>
           )}
         </div>
-        {inspOpen && <Inspector
+        {review && <ReviewPanel deck={deck} ci={ci} selEl={selected.length === 1 ? selected[0] : null} tab={review} setTab={setReview} onClose={() => setReview(null)}
+          editDeck={(f) => editDeck(f)} onGo={(i, el) => { setMasterMode(false); go(i); if (el) setTimeout(() => setSel([el]), 0); }} />}
+        {inspOpen && !review && <Inspector
           tab={tab} setTab={setTab} deck={deck} slide={slide} theme={theme} sel={selected}
           setTheme={(id) => commit({ ...deck, theme: id })}
           editDeck={(f) => commit(f(deck))} group={group} ungroup={ungroup}

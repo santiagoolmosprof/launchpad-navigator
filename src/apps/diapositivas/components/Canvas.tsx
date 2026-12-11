@@ -364,6 +364,7 @@ function TextEditor({ el, theme, editorRef, onEdit }: { el: El; theme: Theme; ed
         contentEditable
         suppressContentEditableWarning
         spellCheck
+        lang={document.documentElement.lang || "es"}
         onInput={() => {
           const d = ref.current!;
           const next = d.innerHTML;

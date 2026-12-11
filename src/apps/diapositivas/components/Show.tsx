@@ -8,6 +8,7 @@ import { tt } from "@/suite/i18n";
 import { DEFAULT_FRAME, frameOf, themeOf, type Deck, type Frame, type Slide } from "../lib/model";
 import { MediaSyncContext, SlideStage, buildSteps, type MediaCmd, type MediaSync } from "./SlideView";
 import { morphPairs } from "../lib/morph";
+import { spokenText } from "../lib/a11y";
 
 const CHANNEL = "clara-show";
 type Pos = { i: number; step: number };
@@ -306,6 +307,7 @@ export function Show({ deck, start, presenter, onExit, rehearse, onRehearsed }: 
 
   const total = Object.values(times.current).reduce((a, b) => a + b, 0) + slideClock;
   const overlays = <>
+    {cur && <div className="cl-sr" aria-live="polite" aria-atomic="true">{tt("Diapositiva {0} de {1}", pos.i + 1, slides.length)}. {spokenText(cur)}</div>}
     {caption && <div className="cl-caption" aria-live="polite">{caption}</div>}
     {capErr && <div className="cl-cap-err" role="alert">{capErr}</div>}
     {rehearse && !review && <div className="cl-rehearse" onClick={(e) => e.stopPropagation()}><Timer size={15} /><b>{fmtShort(slideClock)}</b><span>{tt("Total")} {fmtShort(total)}</span><button type="button" onClick={() => { since.current = performance.now(); setSlideClock(0); }}>{tt("Repetir esta")}</button></div>}

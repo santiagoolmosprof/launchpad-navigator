@@ -646,6 +646,13 @@ function FormatPanel({ deck, sel, theme, editEls, arrange, align, remove, duplic
         <label className="cl-check"><input type="checkbox" checked={!one.phLocal} onChange={(ev) => editEls((e) => ({ ...e, phLocal: ev.target.checked ? undefined : true }))} /> {tt("Seguir la posición y el estilo del patrón")}</label>
       </Section>
     )}
+    {one && one.kind !== "line" && (
+      <Section title={tt("Accesibilidad")}>
+        {one.kind !== "image" && one.kind !== "text" && <label className="cl-field"><span>{tt("Descripción para lectores de pantalla")}</span><input className="st-input" value={one.desc ?? ""} onChange={(ev) => editEls((e) => ({ ...e, desc: ev.target.value || undefined }))} /></label>}
+        <label className="cl-check"><input type="checkbox" checked={!!one.decorative} onChange={(ev) => editEls((e) => ({ ...e, decorative: ev.target.checked || undefined }))} /> {tt("Decorativo (los lectores de pantalla lo saltan)")}</label>
+        <label className="cl-field"><span>{tt("Nombre (para Morph y la lista de capas)")}</span><input className="st-input" value={one.name ?? ""} onChange={(ev) => editEls((e) => ({ ...e, name: ev.target.value || undefined }))} /></label>
+      </Section>
+    )}
     {one && <LinkSection deck={deck} link={one.link} set={(l) => editEls((e) => ({ ...e, link: l }))} />}
     {one?.kind === "table" && <TableEditor el={one} set={(f) => editEls((e) => (e.kind === "table" ? f(e) : e))} />}
     {one?.kind === "chart" && <ChartEditor el={one} set={(f) => editEls((e) => (e.kind === "chart" ? f(e) : e))} />}
