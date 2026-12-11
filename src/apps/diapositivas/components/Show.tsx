@@ -3,7 +3,7 @@
  * La vista del orador y la del público se sincronizan con un BroadcastChannel.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Eraser, Monitor, MousePointer2, Pause, PenLine, Play, RotateCcw, X } from "lucide-react";
+import { Captions, ChevronLeft, ChevronRight, Eraser, Monitor, MousePointer2, Pause, PenLine, Play, RotateCcw, Timer, X } from "lucide-react";
 import { tt } from "@/suite/i18n";
 import { DEFAULT_FRAME, frameOf, themeOf, type Deck, type Frame, type Slide } from "../lib/model";
 import { MediaSyncContext, SlideStage, buildSteps, type MediaCmd, type MediaSync } from "./SlideView";
@@ -14,9 +14,45 @@ type Pos = { i: number; step: number };
 type Stroke = { c: string; pts: [number, number][] };
 type Ink = Record<string, Stroke[]>;
 type Msg = { type: "pos"; pos: Pos; deck?: Deck } | { type: "hello" } | { type: "end" } | { type: "black"; on: boolean }
-  | { type: "ink"; ink: Ink } | { type: "laser"; p: [number, number] | null } | { type: "done"; on: boolean } | { type: "media"; cmd: MediaCmd };
+  | { type: "ink"; ink: Ink } | { type: "laser"; p: [number, number] | null } | { type: "done"; on: boolean } | { type: "media"; cmd: MediaCmd } | { type: "cap"; text: string };
 type Tool = "none" | "laser" | "pen";
 const INK = ["#E5484D", "#F5C518", "#2F6BC4", "#111111"];
+
+type SR = { lang: string; continuous: boolean; interimResults: boolean; start: () => void; stop: () => void; onresult: ((e: { resultIndex: number; results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null; onend: (() => void) | null; onerror: ((e: { error: string }) => void) | null };
+const SRCtor = (): (new () => SR) | undefined => (window as unknown as { SpeechRecognition?: new () => SR; webkitSpeechRecognition?: new () => SR }).SpeechRecognition ?? (window as unknown as { webkitSpeechRecognition?: new () => SR }).webkitSpeechRecognition;
+export const captionsSupported = () => typeof window !== "undefined" && !!SRCtor();
+
+/** Subtítulos en directo con el reconocimiento de voz del navegador. */
+function useCaptions(on: boolean, onText: (t: string) => void, onFail: (msg: string) => void) {
+  const cb = useRef(onText); cb.current = onText;
+  const fail = useRef(onFail); fail.current = onFail;
+  useEffect(() => {
+    if (!on) { cb.current(""); return; }
+    const C = SRCtor();
+    if (!C) { fail.current(tt("Este navegador no ofrece reconocimiento de voz. Prueba con Chrome, Edge o Safari.")); return; }
+    let alive = true, finalText = "";
+    const r = new C();
+    r.lang = document.documentElement.lang === "en" ? "en-US" : "es-ES";
+    r.continuous = true; r.interimResults = true;
+    r.onresult = (e) => {
+      let interim = "";
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const res = e.results[i];
+        if (res.isFinal) finalText = `${finalText} ${res[0].transcript}`.trim(); else interim += res[0].transcript;
+      }
+      // Se muestran las dos últimas líneas aproximadas
+      const all = `${finalText} ${interim}`.trim();
+      cb.current(all.length > 140 ? `…${all.slice(-140).replace(/^\S*\s/, "")}` : all);
+      if (finalText.length > 600) finalText = finalText.slice(-300);
+    };
+    r.onerror = (e) => { if (e.error === "not-allowed" || e.error === "service-not-allowed") { alive = false; fail.current(tt("No hay permiso para usar el micrófono.")); } };
+    r.onend = () => { if (alive) { try { r.start(); } catch { /* ya arrancado */ } } };
+    try { r.start(); } catch { /* */ }
+    return () => { alive = false; r.onend = null; try { r.stop(); } catch { /* */ } cb.current(""); };
+  }, [on]);
+}
+
+const fmtShort = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
 function useFit(ref: React.RefObject<HTMLElement | null>, pad = 0, frame: Frame = DEFAULT_FRAME) {
   const [s, setS] = useState(0.5);
@@ -117,7 +153,7 @@ function useNav(slides: Slide[], start: Pos, loop?: boolean) {
 
 const fmtTime = (s: number) => `${Math.floor(s / 60).toString().padStart(2, "0")}:${Math.floor(s % 60).toString().padStart(2, "0")}`;
 
-export function Show({ deck, start, presenter, onExit }: { deck: Deck; start: number; presenter: boolean; onExit: (last: number) => void }) {
+export function Show({ deck, start, presenter, onExit, rehearse, onRehearsed }: { deck: Deck; start: number; presenter: boolean; onExit: (last: number) => void; rehearse?: boolean; onRehearsed?: (times: Record<string, number>) => void }) {
   const slides = useMemo(() => deck.slides.filter((s) => !s.hidden), [deck.slides]);
   const startIdx = Math.max(0, slides.findIndex((s) => s.id === deck.slides[start]?.id));
   const { pos, next: step, prev: back, go } = useNav(slides, { i: startIdx, step: 0 }, deck.loop);
@@ -136,6 +172,17 @@ export function Show({ deck, start, presenter, onExit }: { deck: Deck; start: nu
   const rootRef = useRef<HTMLDivElement>(null);
   const mainRef = useRef<HTMLDivElement>(null);
   const [audience, setAudience] = useState(false);
+  const [capsOn, setCapsOn] = useState(false);
+  const [caption, setCaption] = useState("");
+  const [capErr, setCapErr] = useState("");
+  useCaptions(capsOn, setCaption, (m) => { setCapErr(m); setCapsOn(false); });
+  useEffect(() => { chan.current?.postMessage({ type: "cap", text: caption } satisfies Msg); }, [caption]);
+  useEffect(() => { if (!capErr) return; const t = window.setTimeout(() => setCapErr(""), 5000); return () => window.clearTimeout(t); }, [capErr]);
+  // Ensayo: tiempo pasado en cada diapositiva
+  const times = useRef<Record<string, number>>({});
+  const since = useRef(performance.now());
+  const [slideClock, setSlideClock] = useState(0);
+  const [review, setReview] = useState<Record<string, number> | null>(null);
   const scale = useFit(mainRef, mode ? 24 : 0, frameOf(deck));
   const chan = useRef<BroadcastChannel | null>(null);
   const theme = themeOf(deck);
@@ -153,17 +200,26 @@ export function Show({ deck, start, presenter, onExit }: { deck: Deck; start: nu
     if (l.startsWith("#slide:")) { const i = slides.findIndex((s) => s.id === l.slice(7)); if (i >= 0) { setDone(false); go(i); } return; }
     window.open(l, "_blank", "noopener,noreferrer");
   }, [slides, go]);
+  const lap = useCallback((id: string | undefined) => {
+    const now = performance.now();
+    if (id) times.current[id] = (times.current[id] ?? 0) + (now - since.current) / 1000;
+    since.current = now;
+  }, []);
   const exit = useCallback(() => {
+    if (rehearse && !review) { lap(slides[pos.i]?.id); setReview({ ...times.current }); return; }
     chan.current?.postMessage({ type: "end" } satisfies Msg);
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
     onExit(deck.slides.findIndex((s) => s.id === slides[pos.i]?.id));
-  }, [onExit, deck.slides, slides, pos.i]);
+  }, [onExit, deck.slides, slides, pos.i, rehearse, review, lap]);
   exitRef.current = exit;
+  const lastI = useRef(pos.i);
+  useEffect(() => { if (lastI.current !== pos.i) { lap(slides[lastI.current]?.id); lastI.current = pos.i; setSlideClock(0); } }, [pos.i, slides, lap]);
+  useEffect(() => { if (!rehearse || review) return; const t = window.setInterval(() => setSlideClock((performance.now() - since.current) / 1000), 250); return () => window.clearInterval(t); }, [rehearse, review, pos.i]);
 
   // Avance automático: las animaciones pendientes entran seguidas y luego se espera el tiempo fijado
   useEffect(() => {
     const s = slides[pos.i];
-    if (!s?.auto || done) return;
+    if (!s?.auto || done || rehearse) return;
     const t = window.setTimeout(next, pos.step < buildSteps(s) ? 800 : s.auto * 1000);
     return () => window.clearTimeout(t);
   }, [pos, slides, next, done]);
@@ -213,15 +269,17 @@ export function Show({ deck, start, presenter, onExit }: { deck: Deck; start: nu
       else if (k === "Home") go(0);
       else if (k === "End") go(slides.length - 1);
       else if (k === "Escape") { if (tool !== "none") setTool("none"); else exit(); }
+      else if (k === "c" || k === "C") setCapsOn((v) => !v);
       else if (k === "l" || k === "L") setTool((t) => (t === "laser" ? "none" : "laser"));
       else if (k === "d" || k === "D") setTool((t) => (t === "pen" ? "none" : "pen"));
       else if (k === "e" || k === "E") { const id = slides[pos.i]?.id; if (id) setInk((m) => ({ ...m, [id]: [] })); }
       else if (k === "b" || k === "B" || k === ".") setBlack((b) => (b === "black" ? null : "black"));
       else if (k === "w" || k === "W" || k === ",") setBlack((b) => (b === "white" ? null : "white"));
     };
+    if (review) return;
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [next, prev, go, exit, typed, slides, tool, pos.i]);
+  }, [next, prev, go, exit, typed, slides, tool, pos.i, review]);
 
   // Deslizar el dedo en tabletas
   const touch = useRef<[number, number] | null>(null);
@@ -246,6 +304,22 @@ export function Show({ deck, start, presenter, onExit }: { deck: Deck; start: nu
   const upcoming = cur && pos.step < buildSteps(cur) ? cur : slides[pos.i + 1];
   const steps = cur ? buildSteps(cur) : 0;
 
+  const total = Object.values(times.current).reduce((a, b) => a + b, 0) + slideClock;
+  const overlays = <>
+    {caption && <div className="cl-caption" aria-live="polite">{caption}</div>}
+    {capErr && <div className="cl-cap-err" role="alert">{capErr}</div>}
+    {rehearse && !review && <div className="cl-rehearse" onClick={(e) => e.stopPropagation()}><Timer size={15} /><b>{fmtShort(slideClock)}</b><span>{tt("Total")} {fmtShort(total)}</span><button type="button" onClick={() => { since.current = performance.now(); setSlideClock(0); }}>{tt("Repetir esta")}</button></div>}
+    {review && (
+      <div className="cl-rehearse-done" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={tt("Ensayo terminado")}>
+        <h2>{tt("Ensayo terminado")}</h2>
+        <p>{tt("Duración total: {0}", fmtShort(Object.values(review).reduce((a, b) => a + b, 0)))}</p>
+        <p className="cl-muted">{tt("¿Guardar estos tiempos como avance automático de cada diapositiva?")}</p>
+        <div><button type="button" className="is-primary" onClick={() => { const r: Record<string, number> = {}; for (const [k, v] of Object.entries(review)) if (v >= 1) r[k] = Math.round(v); onRehearsed?.(r); chan.current?.postMessage({ type: "end" } satisfies Msg); if (document.fullscreenElement) void document.exitFullscreen().catch(() => {}); onExit(deck.slides.findIndex((s) => s.id === slides[pos.i]?.id)); }}>{tt("Guardar los tiempos")}</button>
+          <button type="button" onClick={() => { chan.current?.postMessage({ type: "end" } satisfies Msg); if (document.fullscreenElement) void document.exitFullscreen().catch(() => {}); onExit(deck.slides.findIndex((s) => s.id === slides[pos.i]?.id)); }}>{tt("Descartar")}</button></div>
+      </div>
+    )}
+  </>;
+  const capBtn = <button type="button" className={capsOn ? "is-on" : ""} onClick={() => setCapsOn((v) => !v)} title={tt("Subtítulos en directo (C)")} aria-pressed={capsOn}><Captions size={16} /></button>;
   const withSync = (node: React.ReactNode) => (audience ? <MediaSyncContext.Provider value={leader}>{node}</MediaSyncContext.Provider> : node);
   if (!mode) {
     return withSync(
@@ -257,10 +331,12 @@ export function Show({ deck, start, presenter, onExit }: { deck: Deck; start: nu
           <span>{pos.i + 1} / {slides.length}</span>
           <button type="button" onClick={next} aria-label={tt("Siguiente")}><ChevronRight size={18} /></button>
           <ToolsBar tool={tool} setTool={setTool} color={inkColor} setColor={setInkColor} onErase={() => { const id = slides[pos.i]?.id; if (id) setInk((m) => ({ ...m, [id]: [] })); }} />
-          <button type="button" onClick={() => setMode(true)} title={tt("Vista del orador")}><Monitor size={16} /></button>
+          {capBtn}
+          {!rehearse && <button type="button" onClick={() => setMode(true)} title={tt("Vista del orador")}><Monitor size={16} /></button>}
           <button type="button" onClick={exit} aria-label={tt("Salir")}><X size={18} /></button>
         </div>
         {typed && <div className="cl-show-goto">{typed}</div>}
+        {overlays}
       </div>
     );
   }
@@ -276,6 +352,7 @@ export function Show({ deck, start, presenter, onExit }: { deck: Deck; start: nu
         </div>
         <div className="cl-pr-actions">
           <ToolsBar tool={tool} setTool={setTool} color={inkColor} setColor={setInkColor} onErase={() => { const id = slides[pos.i]?.id; if (id) setInk((m) => ({ ...m, [id]: [] })); }} />
+          {capBtn}
           <button type="button" onClick={openAudience}><Monitor size={15} /> {tt("Abrir ventana para el público")}</button>
           <button type="button" onClick={() => { setMode(false); }}>{tt("Pantalla completa")}</button>
           <button type="button" className="is-end" onClick={exit}><X size={15} /> {tt("Terminar")}</button>
@@ -283,6 +360,7 @@ export function Show({ deck, start, presenter, onExit }: { deck: Deck; start: nu
       </header>
       <div className="cl-pr-body">
         <div className="cl-pr-main" ref={mainRef} onClick={next}>
+          {caption && <div className="cl-caption is-inline" aria-live="polite">{caption}</div>}
           <Stage slides={slides} deck={deck} pos={pos} scale={scale} black={black} done={done} tool={tool} inkColor={inkColor} ink={ink[slides[pos.i]?.id ?? ""]} laser={laser} onLaser={setLaser} onLink={onLink} playMedia onInk={(st) => { const id = slides[pos.i]?.id; if (id) setInk((m) => ({ ...m, [id]: st })); }} />
         </div>
         <aside className="cl-pr-side">
@@ -320,6 +398,7 @@ export function Audience() {
   const [ink, setInk] = useState<Ink>({});
   const [laser, setLaser] = useState<[number, number] | null>(null);
   const [done, setDone] = useState(false);
+  const [caption, setCaption] = useState("");
   const ref = useRef<HTMLDivElement>(null);
   const scale = useFit(ref, 0, frameOf(state?.deck));
   const subs = useRef(new Set<(c: MediaCmd) => void>());
@@ -334,6 +413,7 @@ export function Audience() {
       else if (m.type === "laser") setLaser(m.p);
       else if (m.type === "done") setDone(m.on);
       else if (m.type === "media") subs.current.forEach((fn) => fn(m.cmd));
+      else if (m.type === "cap") setCaption(m.text);
       else if (m.type === "end") window.close();
     };
     c.postMessage({ type: "hello" } satisfies Msg);
@@ -345,6 +425,7 @@ export function Audience() {
       <div className="cl-show-main">
         {state ? <MediaSyncContext.Provider value={follower}><Stage slides={slides} deck={state.deck} pos={state.pos} scale={scale} black={black ? "black" : null} ink={ink[slides[state.pos.i]?.id ?? ""]} laser={laser} done={done} playMedia /></MediaSyncContext.Provider> : <p className="cl-show-wait">{tt("Esperando a la vista del orador…")}</p>}
       </div>
+      {caption && <div className="cl-caption" aria-live="polite">{caption}</div>}
     </div>
   );
 }

@@ -2,11 +2,11 @@
 import { useEffect, useRef, useState } from "react";
 import {
   AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter,
-  ArrowDown, ArrowUp, BringToFront, ChevronsDown, ChevronsUp, Copy, EyeOff, Group, ImageUp, LayoutTemplate, Lock, Minus, Plus, RotateCw, SendToBack, TableCellsMerge, TableCellsSplit, Trash2, Type, Ungroup, Unlock, Upload, X,
+  ArrowDown, ArrowUp, BringToFront, ChevronDown, ChevronsDown, ChevronsUp, Copy, EyeOff, Group, ImageUp, LayoutTemplate, Lock, Minus, Plus, RotateCw, SendToBack, TableCellsMerge, TableCellsSplit, Trash2, Type, Ungroup, Unlock, Upload, X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { tt } from "@/suite/i18n";
-import { DEFAULT_FRAME, MAIN_MASTER, MAX_SIDE, MIN_SIDE, UNITS_PER_IN, clampSide, cloneEls, elId, getMaster, sizeDims, type FitMode, FONTS, LAYOUTS, SH, SIZES, SW, THEMES, THEME_COLORS, color, frameOf, layoutEls, layoutBg, newSlide, resizeDeck, resizeEls, type AnimKind, type OutKind, type EmphKind, type FxStart, type Fx, type EnterFx, type Dir, type Border, type ChartEl, type El, type Grad, type Merge, type ShapeEl, type Frame, type LayoutId, type SizeId, type Slide, type TableEl, type TextStyle, type Theme, type ThemeId, type TransKind, type Deck } from "../lib/model";
+import { DEFAULT_FRAME, MAIN_MASTER, MAX_SIDE, MIN_SIDE, UNITS_PER_IN, clampSide, cloneEls, elId, getMaster, sizeDims, type FitMode, FONTS, LAYOUTS, SH, SIZES, SW, THEMES, THEME_COLORS, color, frameOf, layoutEls, layoutBg, newSlide, resizeDeck, resizeEls, type AnimKind, type OutKind, type EmphKind, type FxStart, type Fx, type EnterFx, type Dir, type Border, type Section, type ChartEl, type El, type Grad, type Merge, type ShapeEl, type Frame, type LayoutId, type SizeId, type Slide, type TableEl, type TextStyle, type Theme, type ThemeId, type TransKind, type Deck } from "../lib/model";
 import { SlideStage, tableCells } from "./SlideView";
 import { nextOrder, reorder, sequence, timeline } from "../lib/anim";
 import { fontChoices, googleFont, readFontFile, registerFonts, styleCount } from "../lib/fonts";
@@ -67,17 +67,41 @@ const IconBtn = ({ title, onClick, children, active, disabled }: { title: string
 
 /* ───────────── Miniaturas ───────────── */
 
-export function Thumbs({ deck, theme, current, onPick, onMove, onContext, onAdd, scale = 0.08, grid, onOpen }: {
+export function Thumbs({ deck, theme, current, onPick, onMove, onContext, onAdd, scale = 0.08, grid, onOpen, onSections }: {
   deck: Deck; theme: Theme; current: number; onPick: (i: number) => void; onMove: (from: number, to: number) => void; onContext: (e: React.MouseEvent, i: number) => void; onAdd: () => void;
   scale?: number; grid?: boolean; onOpen?: (i: number) => void;
+  onSections?: (f: (s: Section[]) => Section[]) => void;
 }) {
   const [over, setOver] = useState<number | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const secs = deck.sections ?? [];
+  const secAt = new Map(secs.map((x) => [x.start, x]));
+  // Sección a la que pertenece cada diapositiva (para plegar)
+  let curSec: Section | undefined;
+  const owner = deck.slides.map((s) => { curSec = secAt.get(s.id) ?? curSec; return curSec; });
+  const countIn = (sec: Section) => owner.filter((o) => o?.id === sec.id).length;
   const drag = useRef<number | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   useEffect(() => { listRef.current?.querySelector(`[data-i="${current}"]`)?.scrollIntoView({ block: "nearest" }); }, [current]);
   return (
     <div className={`cl-thumbs${grid ? " is-grid" : ""}`} ref={listRef} role="listbox" aria-label={tt("Diapositivas")}>
-      {deck.slides.map((s, i) => (
+      {deck.slides.map((s, i) => {
+        const sec = secAt.get(s.id);
+        const hiddenBySec = owner[i]?.collapsed && i !== current;
+        return [
+        sec && (
+          <div key={`sec-${sec.id}`} className={`cl-sec-head${sec.collapsed ? " is-collapsed" : ""}`} onContextMenu={(e) => e.preventDefault()}>
+            <button type="button" className="cl-sec-tog" aria-expanded={!sec.collapsed} aria-label={sec.collapsed ? tt("Desplegar la sección") : tt("Plegar la sección")} onClick={() => onSections?.((l) => l.map((x) => (x.id === sec.id ? { ...x, collapsed: !x.collapsed || undefined } : x)))}><ChevronDown size={13} /></button>
+            {renaming === sec.id
+              ? <input className="st-input cl-sec-input" autoFocus defaultValue={sec.name} aria-label={tt("Nombre de la sección")}
+                  onBlur={(e) => { const v = e.target.value.trim(); setRenaming(null); if (v) onSections?.((l) => l.map((x) => (x.id === sec.id ? { ...x, name: v } : x))); }}
+                  onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") setRenaming(null); }} />
+              : <span className="cl-sec-name" onDoubleClick={() => setRenaming(sec.id)} title={tt("Doble clic para cambiar el nombre")}>{sec.name}</span>}
+            <em className="cl-sec-n">{countIn(sec)}</em>
+            <button type="button" className="cl-sec-x" title={tt("Quitar la sección (las diapositivas se quedan)")} aria-label={tt("Quitar la sección")} onClick={() => onSections?.((l) => l.filter((x) => x.id !== sec.id))}><X size={12} /></button>
+          </div>
+        ),
+        hiddenBySec ? null : (
         <div key={s.id} data-i={i} role="option" aria-selected={i === current} tabIndex={-1}
           className={`cl-thumb${i === current ? " is-on" : ""}${over === i ? " is-over" : ""}${s.hidden ? " is-hidden" : ""}`}
           draggable onDragStart={(e) => { drag.current = i; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(i)); }}
@@ -90,7 +114,8 @@ export function Thumbs({ deck, theme, current, onPick, onMove, onContext, onAdd,
           {s.trans?.kind && s.trans.kind !== "none" && <span className="cl-thumb-tr" title={tt("Con transición")} />}
           {grid && <span className="cl-thumb-cap">{slideTitle(s) || tt("Diapositiva {0}", i + 1)}{s.auto ? ` · ${s.auto} s` : ""}</span>}
         </div>
-      ))}
+        )];
+      })}
       <button type="button" className="cl-thumb-add" onClick={onAdd}><Plus size={16} /> {tt("Nueva diapositiva")}</button>
     </div>
   );
@@ -494,7 +519,7 @@ function ChartEditor({ el, set }: { el: ChartEl; set: (f: (e: ChartEl) => ChartE
   );
 }
 
-function FormatPanel({ deck, sel, theme, editEls, arrange, align, remove, duplicate, replaceImage, group, ungroup }: Props) {
+function FormatPanel({ deck, sel, theme, editEls, arrange, align, remove, duplicate, replaceImage, group, ungroup, master }: Props) {
   const grouped = sel.some((e) => e.group);
   const one = sel.length === 1 ? sel[0] : null;
   const same = sel.every((e) => e.kind === sel[0].kind) ? sel[0].kind : null;
@@ -607,6 +632,20 @@ function FormatPanel({ deck, sel, theme, editEls, arrange, align, remove, duplic
       <div className="cl-row"><span className="cl-lbl">{tt("Opacidad")}</span><input type="range" min={0} max={100} value={Math.round((first.opacity ?? 1) * 100)} onChange={(ev) => editEls((e) => ({ ...e, opacity: Number(ev.target.value) >= 100 ? undefined : Number(ev.target.value) / 100 }))} aria-label={tt("Opacidad")} /><em className="cl-pct">{Math.round((first.opacity ?? 1) * 100)} %</em></div>
     </Section>
     {(same === "text" || (same === "shape" && first.kind === "shape" && first.html)) && <TextSection st={(first as { style?: TextStyle }).style ?? {}} theme={theme} set={setT} deck={deck} />}
+    {one?.kind === "text" && master && (
+      <Section title={tt("Marcador de posición")}>
+        <select className="st-input cl-select" aria-label={tt("Marcador de posición")} value={one.ph ?? ""} onChange={(ev) => editEls((e) => ({ ...e, ph: ev.target.value || undefined }))}>
+          <option value="">{tt("No es un marcador")}</option>
+          <option value="title">{tt("Título")}</option><option value="subtitle">{tt("Subtítulo")}</option><option value="body">{tt("Texto")}</option><option value="free">{tt("Texto libre")}</option>
+        </select>
+        <p className="cl-hint">{tt("Los marcadores no se dibujan detrás de las diapositivas: marcan dónde va cada texto. Su texto es la indicación que verás en las diapositivas nuevas (Insertar › Nueva diapositiva › Desde el patrón).")}</p>
+      </Section>
+    )}
+    {one?.ph && !master && (
+      <Section title={tt("Marcador de posición")}>
+        <label className="cl-check"><input type="checkbox" checked={!one.phLocal} onChange={(ev) => editEls((e) => ({ ...e, phLocal: ev.target.checked ? undefined : true }))} /> {tt("Seguir la posición y el estilo del patrón")}</label>
+      </Section>
+    )}
     {one && <LinkSection deck={deck} link={one.link} set={(l) => editEls((e) => ({ ...e, link: l }))} />}
     {one?.kind === "table" && <TableEditor el={one} set={(f) => editEls((e) => (e.kind === "table" ? f(e) : e))} />}
     {one?.kind === "chart" && <ChartEditor el={one} set={(f) => editEls((e) => (e.kind === "chart" ? f(e) : e))} />}

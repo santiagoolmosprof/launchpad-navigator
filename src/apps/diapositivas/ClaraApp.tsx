@@ -14,7 +14,7 @@ import { tt } from "@/suite/i18n";
 import { forgetRoom, newRoomId, rememberRoom, roomDoc, takeRoomParam } from "@/suite/collab/session";
 import { useCollabSession, useCollabStatus } from "@/suite/collab/useCollab";
 import { CollabBadge, CollabDialog } from "@/suite/collab/CollabDialog";
-import { LAYOUTS, MAIN_MASTER, SW, getMaster, putMaster, THEMES, frameOf, themeOf, cloneEls, cloneSlide, color, elId, newSlide, plain, slideTitle, type ChartEl, type Deck, type El, type LayoutId, type MediaEl, type Slide, type TableEl, type TextStyle, type ThemeId } from "./lib/model";
+import { LAYOUTS, MAIN_MASTER, SW, getMaster, putMaster, slideFromMaster, syncPlaceholders, THEMES, frameOf, themeOf, cloneEls, cloneSlide, color, elId, newSlide, plain, slideTitle, type ChartEl, type Deck, type El, type LayoutId, type MediaEl, type Slide, type TableEl, type TextStyle, type ThemeId } from "./lib/model";
 import { SHAPES, fitPoints, union } from "./lib/geom";
 import { IconPicker } from "./components/IconPicker";
 import { FindPanel } from "./components/FindPanel";
@@ -156,7 +156,7 @@ function ClaraEditor() {
   const mediaRef = useRef<HTMLInputElement>(null);
   const [save, setSave] = useState<SaveState>("saved");
   const [ctx, setCtx] = useState<Ctx | null>(null);
-  const [show, setShow] = useState<null | { start: number; presenter: boolean }>(null);
+  const [show, setShow] = useState<null | { start: number; presenter: boolean; rehearse?: boolean }>(null);
   const [printing, setPrinting] = useState<null | "slides" | "notes">(null);
   const [collabOpen, setCollabOpen] = useState(false);
   const [area, setArea] = useState<"canvas" | "thumbs">("canvas");
@@ -241,7 +241,9 @@ function ClaraEditor() {
   const commit = useCallback((next: Deck, history = true) => {
     const prev = deckRef.current;
     if (prev && history) { hist.current.past.push(prev); if (hist.current.past.length > 150) hist.current.past.shift(); hist.current.future = []; }
-    const stamped = { ...next, updatedAt: new Date().toISOString() };
+    const synced = syncPlaceholders(next);
+    const live = synced.sections?.filter((x) => synced.slides.some((s) => s.id === x.start));
+    const stamped = { ...synced, ...(synced.sections ? { sections: live?.length ? live : undefined } : {}), updatedAt: new Date().toISOString() };
     deckRef.current = stamped;
     setDeck(stamped);
     persist(stamped);
@@ -265,6 +267,7 @@ function ClaraEditor() {
     }
     editSlideAt(Math.min(curRef.current, (deckRef.current?.slides.length ?? 1) - 1), f, history);
   }, [editSlideAt, commit]);
+  const editDeck = useCallback((f: (d: Deck) => Deck, history = true) => { const d = deckRef.current; if (d) commit(f(d), history); }, [commit]);
   const editEls = useCallback((f: (els: El[]) => El[], history = true) => editSlide((s) => ({ ...s, els: f(s.els) }), history), [editSlide]);
   const editSel = useCallback((f: (e: El) => El) => editEls((els) => els.map((e) => (sel.includes(e.id) ? f(e) : e))), [editEls, sel]);
 
@@ -358,6 +361,14 @@ function ClaraEditor() {
     if (!deck) return;
     const l = layout ?? (slide?.layout === "title" || slide?.layout === "section" ? "content" : slide?.layout && slide.layout !== "blank" ? slide.layout : "content");
     const s = newSlide(l, undefined, frame);
+    setMasterMode(false);
+    commit({ ...deck, slides: [...deck.slides.slice(0, ci + 1), s, ...deck.slides.slice(ci + 1)] });
+    setCur(ci + 1); setSel([]); setEditing(null);
+  };
+  const masterList = deck ? [{ id: MAIN_MASTER, name: tt("Patrón principal"), m: getMaster(deck, MAIN_MASTER) }, ...(deck.masters ?? []).map((m) => ({ id: m.id, name: m.name, m }))].filter((x) => x.m.els.some((e) => e.ph)) : [];
+  const addFromMaster = (id: string) => {
+    if (!deck) return;
+    const s = slideFromMaster(id, getMaster(deck, id));
     setMasterMode(false);
     commit({ ...deck, slides: [...deck.slides.slice(0, ci + 1), s, ...deck.slides.slice(ci + 1)] });
     setCur(ci + 1); setSel([]); setEditing(null);
@@ -714,6 +725,7 @@ function ClaraEditor() {
     ] },
     { title: tt("Insertar"), items: [
       { sub: tt("Nueva diapositiva"), items: LAYOUTS.map((l) => ({ label: l.name, run: () => addSlide(l.id) })) },
+      ...(masterList.length ? [{ sub: tt("Desde el patrón"), items: masterList.map((x) => ({ label: x.name, run: () => addFromMaster(x.id) })) }] : []),
       { label: tt("Duplicar diapositiva"), run: () => dupSlide() },
       "-",
       { label: tt("Cuadro de texto"), run: addText },
@@ -772,6 +784,9 @@ function ClaraEditor() {
       { label: tt("Desde el principio"), sc: "F5", run: () => present(false) },
       { label: tt("Desde esta diapositiva"), sc: "Mayús+F5", run: () => present(true) },
       { label: tt("Vista del orador"), run: () => present(true, true) },
+      "-",
+      { label: tt("Ensayar los tiempos"), run: () => setShow({ start: 0, presenter: false, rehearse: true }) },
+      { label: tt("Quitar los tiempos"), disabled: !deck?.slides.some((x) => x.auto), run: () => editDeck((d) => ({ ...d, slides: d.slides.map((x) => ({ ...x, auto: undefined })) })) },
     ] },
   ];
 
@@ -808,6 +823,10 @@ function ClaraEditor() {
       { label: deck?.slides[i]?.hidden ? tt("Mostrar diapositiva") : tt("Ocultar diapositiva"), run: () => editSlideAt(i, (s) => ({ ...s, hidden: !s.hidden || undefined })) },
       { label: tt("Presentar desde aquí"), run: () => { setCur(i); setShow({ start: i, presenter: false }); } },
       "-",
+      deck?.sections?.some((x) => x.start === deck.slides[i]?.id)
+        ? { label: tt("Quitar la sección"), run: () => editDeck((d) => ({ ...d, sections: d.sections?.filter((x) => x.start !== d.slides[i]?.id) })) }
+        : { label: tt("Añadir sección aquí"), run: () => editDeck((d) => ({ ...d, sections: [...(d.sections ?? []), { id: elId(), name: tt("Sección {0}", (d.sections?.length ?? 0) + 1), start: d.slides[i].id }] })) },
+      "-",
       { label: tt("Subir"), run: () => moveSlide(i, i - 1) },
       { label: tt("Bajar"), run: () => moveSlide(i, i + 1) },
       "-",
@@ -837,7 +856,9 @@ function ClaraEditor() {
     );
   }
 
-  if (show) return <Show deck={deck} start={show.start} presenter={show.presenter} onExit={(last) => { setShow(null); if (last >= 0) setCur(last); }} />;
+  if (show) return <Show deck={deck} start={show.start} presenter={show.presenter} rehearse={show.rehearse}
+    onRehearsed={(times) => { editDeck((d) => ({ ...d, slides: d.slides.map((x) => (times[x.id] ? { ...x, auto: times[x.id] } : x)) })); toast.success(tt("Tiempos guardados: cada diapositiva avanzará sola.")); }}
+    onExit={(last) => { setShow(null); if (last >= 0) setCur(last); }} />;
 
   const one = selected.length === 1 ? selected[0] : null;
   const hasText = textEls.length > 0 || !!editing;
@@ -929,12 +950,12 @@ function ClaraEditor() {
 
       {sorter ? (
         <div className="cl-body cl-sorter" onPointerDown={() => setArea("thumbs")}>
-          <Thumbs deck={deck} theme={theme} current={ci} scale={0.13} grid onPick={(i) => { setArea("thumbs"); go(i); }} onOpen={(i) => { go(i); setSorter(false); }} onMove={moveSlide} onContext={thumbContext} onAdd={() => addSlide()} />
+          <Thumbs onSections={(f) => editDeck((d) => ({ ...d, sections: f(d.sections ?? []) }))} deck={deck} theme={theme} current={ci} scale={0.13} grid onPick={(i) => { setArea("thumbs"); go(i); }} onOpen={(i) => { go(i); setSorter(false); }} onMove={moveSlide} onContext={thumbContext} onAdd={() => addSlide()} />
         </div>
       ) : (
       <div className="cl-body">
         <div className="cl-side" onPointerDown={() => setArea("thumbs")}>
-          <Thumbs deck={deck} theme={theme} current={masterMode ? -1 : ci} onPick={(i) => { setArea("thumbs"); setMasterMode(false); go(i); }} onMove={moveSlide} onContext={thumbContext} onAdd={() => addSlide()} />
+          <Thumbs onSections={(f) => editDeck((d) => ({ ...d, sections: f(d.sections ?? []) }))} deck={deck} theme={theme} current={masterMode ? -1 : ci} onPick={(i) => { setArea("thumbs"); setMasterMode(false); go(i); }} onMove={moveSlide} onContext={thumbContext} onAdd={() => addSlide()} />
         </div>
         <div className="cl-center">
           <div className="cl-area" ref={areaRef} onPointerDown={(e) => { setArea("canvas"); if (e.target === e.currentTarget) { setSel([]); setEditing(null); } }}
@@ -957,7 +978,13 @@ function ClaraEditor() {
                 frame={masterMode ? { ...frame, master: undefined, masters: undefined } : frame}
                 slide={slide} theme={theme} scale={scale} sel={sel} editing={editing} others={others} editorRef={editorRef}
                 onSelect={pickCanvas} grid={grid} snapGrid={snapGrid} painting={!!painter} footer={!masterMode && deck.footer ? { f: deck.footer, n: ci + 1 } : undefined}
-                onEdit={(f, h) => editEls(f, h)}
+                onEdit={(f, h) => editEls((els) => {
+                  // Un marcador que se mueve o cambia de tamaño a mano deja de seguir al patrón
+                  const next = f(els);
+                  if (masterRef.current) return next;
+                  const old = new Map(els.map((e) => [e.id, e]));
+                  return next.map((e) => { const o = old.get(e.id); return e.ph && !e.phLocal && o && (o.x !== e.x || o.y !== e.y || o.w !== e.w || o.h !== e.h || o.rot !== e.rot) ? { ...e, phLocal: true } : e; });
+                }, h)}
                 onStartEdit={(id) => { setSel([id]); setEditing(id); setTab("format"); }}
                 onEndEdit={() => setEditing(null)}
                 onContext={elContext}

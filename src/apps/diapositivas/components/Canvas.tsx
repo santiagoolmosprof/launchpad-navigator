@@ -48,7 +48,7 @@ const HINT: Record<string, string> = { title: tt("Haz clic para añadir un títu
 /** En el lienzo, los textos vacíos muestran una indicación (no sale al presentar ni al exportar). */
 function placeholder(el: El): El {
   if (el.kind !== "text" || plain(el.html)) return el;
-  const hint = HINT[el.role ?? ""] ?? tt("Escribe aquí");
+  const hint = el.prompt || (HINT[el.role ?? ""] ?? tt("Escribe aquí"));
   const html = /<(ul|ol)/.test(el.html) ? `<ul><li>${hint}</li></ul>` : `<p>${hint}</p>`;
   return { ...el, html, opacity: (el.opacity ?? 1) * 0.42 };
 }

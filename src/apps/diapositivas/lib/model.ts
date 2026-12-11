@@ -55,7 +55,7 @@ interface Base {
   name?: string;
   /** Linaje para Morph: id del elemento del que es copia. */
   mk?: string;
-  /** Marcador del patrón al que sigue (id del elemento del patrón). */
+  /** Marcador de posición: en el patrón, su tipo (title, subtitle, body, free); en la diapositiva, el marcador al que sigue. */
   ph?: string;
   /** El marcador se ha movido o retocado en la diapositiva: ya no sigue al patrón. */
   phLocal?: boolean;
@@ -176,7 +176,49 @@ export function frameOf(d: (Sized & { master?: Master; masters?: NamedMaster[] }
 /** Patrón que corresponde a una diapositiva. */
 export const masterOf = (s: Slide, f: Frame): Master | undefined => (s.noMaster ? undefined : (s.master && f.masters?.find((m) => m.id === s.master)) || f.master);
 /** Elementos del patrón que van detrás de una diapositiva. */
-export const underOf = (s: Slide, f: Frame): El[] => masterOf(s, f)?.els ?? [];
+export const underOf = (s: Slide, f: Frame): El[] => (masterOf(s, f)?.els ?? []).filter((e) => !e.ph);
+
+/** Tipos de marcador de posición de un patrón. */
+export const PH_KINDS = ["title", "subtitle", "body", "free"] as const;
+const PH_ROLE: Record<string, TextEl["role"]> = { title: "title", subtitle: "subtitle", body: "body" };
+
+/**
+ * Lleva a las diapositivas la posición y el estilo de los marcadores de su patrón. Un marcador
+ * de una diapositiva sigue al del patrón salvo que se haya movido a mano (`phLocal`).
+ */
+export function syncPlaceholders<D extends Deck>(d: D): D {
+  const f = frameOf(d);
+  let changed = false;
+  const slides = d.slides.map((s) => {
+    const m = masterOf(s, f);
+    const phs = (m?.els ?? []).filter((e) => e.ph);
+    if (!phs.length || !s.els.some((e) => e.ph)) return s;
+    let touched = false;
+    const els = s.els.map((e) => {
+      if (!e.ph || e.phLocal) return e;
+      const src = phs.find((p) => p.ph === e.ph);
+      if (!src) return e;
+      const geo = { x: src.x, y: src.y, w: src.w, h: src.h, rot: src.rot };
+      const style = src.kind === "text" && e.kind === "text" ? { style: { ...src.style }, fill: src.fill, grad: src.grad, border: src.border, pad: src.pad } : {};
+      const next = { ...e, ...geo, ...style } as El;
+      if (JSON.stringify(next) !== JSON.stringify(e)) { touched = true; return next; }
+      return e;
+    });
+    if (!touched) return s;
+    changed = true;
+    return { ...s, els };
+  });
+  return changed ? { ...d, slides } : d;
+}
+
+/** Diapositiva nueva con los marcadores de un patrón, vacíos y con su indicación. */
+export function slideFromMaster(masterId: string, m: Master): Slide {
+  const els = m.els.filter((e) => e.ph).map((e): El => {
+    if (e.kind === "text") return { ...e, id: elId(), html: /<(ul|ol)/.test(e.html) ? "<ul><li></li></ul>" : "<p></p>", prompt: plain(e.html) || undefined, role: PH_ROLE[e.ph!] ?? e.role, mk: undefined, phLocal: undefined };
+    return { ...e, id: elId(), mk: undefined, phLocal: undefined };
+  });
+  return { id: slideId(), layout: "blank", els, notes: "", master: masterId === MAIN_MASTER ? undefined : masterId };
+}
 /** Fondo de una diapositiva teniendo en cuenta el patrón. */
 export const bgOf = (s: Slide, f: Frame): string => s.bg ?? masterOf(s, f)?.bg ?? "@bg";
 /** Lee un patrón por id («main» es el principal). */
