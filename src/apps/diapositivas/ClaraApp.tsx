@@ -34,6 +34,8 @@ import { shapePath } from "./lib/geom";
 import { LinkPicker } from "./components/LinkPicker";
 import { NarrationDialog, VideoDialog } from "./components/Recording";
 import { exportPdf } from "./lib/export";
+import { MineDialog, type MineTab } from "./components/Mine";
+import { addMyImage, myTemplates, onMineChange, type MyTemplate } from "./lib/mine";
 import { refreshDeck } from "./lib/links";
 import "./clara.css";
 
@@ -157,6 +159,9 @@ function ClaraEditor() {
   const [review, setReview] = useState<ReviewTab | null>(null);
   const [iconsOpen, setIconsOpen] = useState(false);
   const [videoOpen, setVideoOpen] = useState(false);
+  const [mineOpen, setMineOpen] = useState<MineTab | null>(null);
+  const [mineTpl, setMineTpl] = useState<MyTemplate[]>([]);
+  useEffect(() => { const load = () => void myTemplates().then(setMineTpl); load(); return onMineChange(load); }, []);
   const [narrOpen, setNarrOpen] = useState(false);
   const [linkOpen, setLinkOpen] = useState<"cajal" | "vector" | "guion" | null>(null);
   const [masterMode, setMasterMode] = useState<string | false>(false);
@@ -342,6 +347,16 @@ function ClaraEditor() {
   /* ───────────── Crear, abrir y exportar ───────────── */
 
   const create = async (templateId?: string) => {
+    const mine = templateId?.startsWith("mine:") ? mineTpl.find((x) => `mine:${x.id}` === templateId) : undefined;
+    if (mine) {
+      const m = JSON.parse(JSON.stringify(mine.data)) as MyTemplate["data"];
+      const base = newDeck(mine.name, m.slides.map(cloneSlide), m.theme, m.custom);
+      const d: Deck = { ...base, ...(m.footer ? { footer: m.footer } : {}), ...(m.size ? { size: m.size } : {}), ...(m.dims ? { dims: m.dims } : {}), ...(m.master ? { master: m.master } : {}), ...(m.masters ? { masters: m.masters } : {}), ...(m.fonts ? { fonts: m.fonts } : {}) };
+      await registerFonts(d.fonts);
+      await saveDeck(d);
+      open(d);
+      return;
+    }
     const t = TEMPLATES.find((x) => x.id === templateId) ?? TEMPLATES[0];
     const d = newDeck(t.title, t.build(), t.theme);
     await saveDeck(d);
@@ -472,6 +487,7 @@ function ClaraEditor() {
       const w = Math.round(img.w * k), h = Math.round(img.h * k);
       const [cx, cy] = at ?? [frame.w / 2, frame.h / 2];
       insert({ id: elId(), kind: "image", src: img.src, x: Math.round(cx - w / 2), y: Math.round(cy - h / 2), w, h, fit: "cover", alt: file.name.replace(/\.[^.]+$/, "") });
+      void addMyImage({ ...img, name: file.name.replace(/\.[^.]+$/, "") });
     } catch (e) { toast.error((e as Error).message); }
   };
   const addMedia = async (file: File, at?: [number, number]) => {
@@ -740,7 +756,8 @@ function ClaraEditor() {
 
   const menus: MenuDef[] = [
     { title: tt("Archivo"), items: [
-      { sub: tt("Nueva"), items: TEMPLATES.map((t) => ({ label: t.name, run: () => void create(t.id) })) },
+      { sub: tt("Nueva"), items: [...TEMPLATES.map((t) => ({ label: t.name, run: () => void create(t.id) })), ...mineTpl.map((t) => ({ label: `${t.name} · ${tt("Mía")}`, run: () => void create(`mine:${t.id}`) }))] },
+      { label: tt("Guardar como plantilla…"), run: () => setMineOpen("templates") },
       { label: tt("Mis presentaciones…"), run: () => setView("library") },
       { label: tt("Abrir PowerPoint o .gremio…"), sc: `${mod}O`, run: () => fileRef.current?.click() },
       "-",
@@ -782,6 +799,7 @@ function ClaraEditor() {
       { label: tt("Flecha"), run: () => addLine(true) },
       { label: tt("Forma libre"), run: () => { setSel([]); setDrawing(true); } },
       { label: tt("Icono…"), run: () => setIconsOpen(true) },
+      { label: tt("Mis imágenes…"), run: () => setMineOpen("images") },
       { label: tt("Gráfico de Cajal…"), run: () => setLinkOpen("cajal") },
       { label: tt("Dibujo de Gaudí…"), run: () => setLinkOpen("vector") },
       { label: tt("Guion o escena de Lope…"), run: () => setLinkOpen("guion") },
@@ -901,7 +919,7 @@ function ClaraEditor() {
           back={deck ? { label: tt("Volver a la presentación"), onClick: () => setView("editor") } : undefined}
           app="diapositivas" heading={tt("Mis presentaciones")} newLabel={tt("Nueva presentación")}
           items={items.map((e) => ({ id: e.id, title: e.title, updatedAt: e.updatedAt, meta: e.meta, preview: e.preview, thumb: e.thumb }))}
-          templates={TEMPLATES.map((t) => ({ id: t.id, name: t.name, description: t.description, tag: t.tag, kind: t.kind }))}
+          templates={[...TEMPLATES.map((t) => ({ id: t.id, name: t.name, description: t.description, tag: t.tag, kind: t.kind })), ...mineTpl.map((t) => ({ id: `mine:${t.id}`, name: t.name, description: tt("Plantilla guardada por ti"), tag: tt("Mía"), kind: tt("{0} diapositivas", t.data.slides.length), art: "blank" }))]}
           accept={ACCEPT} onImport={(f) => void importFile(f)}
           onOpen={async (id) => { const d = await store.get(id); if (d) open(d); }}
           onCreate={(t) => void create(t)}
@@ -1069,7 +1087,7 @@ function ClaraEditor() {
           editEls={(f) => editSel(f)}
           editAll={(f) => commit({ ...deck, slides: deck.slides.map(f) })}
           arrange={arrange} align={align} remove={remove} duplicate={duplicate} replaceImage={() => replaceRef.current?.click()}
-          master={masterMode || undefined} setMaster={openMaster}
+          master={masterMode || undefined} setMaster={openMaster} openMine={setMineOpen}
         />}
       </div>
       )}
@@ -1097,6 +1115,9 @@ function ClaraEditor() {
           )))}
         </div>
       )}
+      {mineOpen && deck && <MineDialog deck={deck} theme={theme} initial={mineOpen} readImage={readImage} onClose={() => setMineOpen(null)}
+        onApplyTheme={(t) => { commit({ ...deck, theme: "custom", custom: { ...t, id: "custom" } }); toast.success(tt("Tema «{0}» aplicado", t.name)); }}
+        onInsertImage={(m) => { setMineOpen(null); const k = Math.min(1, 1200 / m.w, 800 / m.h); const w = Math.round(m.w * k), h = Math.round(m.h * k); insert({ id: elId(), kind: "image", src: m.src, x: Math.round((frame.w - w) / 2), y: Math.round((frame.h - h) / 2), w, h, fit: "cover", alt: m.name }); void addMyImage(m); }} />}
       {videoOpen && deck && <VideoDialog deck={deck} onClose={() => setVideoOpen(false)} onDone={(b, ext) => { setVideoOpen(false); download(b, `${fileSlug(deck.title || "presentacion")}.${ext}`); toast.success(tt("Vídeo listo")); }} />}
       {narrOpen && deck && <NarrationDialog deck={deck} theme={theme} start={ci} onClose={() => setNarrOpen(false)} onSave={(id, n) => editDeck((d) => ({ ...d, slides: d.slides.map((s) => (s.id === id ? { ...s, narration: n } : s)) }))} />}
       {linkOpen && <LinkPicker initial={linkOpen} onClose={() => setLinkOpen(null)} onPick={(o) => { setLinkOpen(null); addLinked(o); }} />}

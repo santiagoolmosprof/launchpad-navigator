@@ -514,3 +514,22 @@
 .cl-narr-bar { flex-wrap: wrap; gap: 6px; }
 .cl-narr-rec { color: #C6413A; font-weight: 600; font-variant-numeric: tabular-nums; animation: cl-blink 1.2s steps(2) infinite; }
 @keyframes cl-blink { 50% { opacity: 0.45; } }
+
+/* Mi biblioteca y editor de tema */
+.cl-mine-dlg { width: min(640px, 95vw); display: flex; flex-direction: column; gap: 10px; }
+.cl-mine-dlg form.cl-row .st-input { flex: 1; }
+.cl-mine-list { display: flex; flex-direction: column; gap: 4px; max-height: 46vh; overflow: auto; }
+.cl-link-row.is-static { position: relative; padding-right: 40px; }
+.cl-mine-del { position: absolute; top: 6px; right: 6px; }
+.cl-mine-theme { position: relative; }
+.cl-mine-theme .cl-mine-del { top: 2px; right: 2px; background: var(--background); }
+.cl-img-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; max-height: 50vh; overflow: auto; }
+.cl-img-cell { position: relative; aspect-ratio: 1; border-radius: 8px; overflow: hidden; box-shadow: 0 0 0 1px var(--border); }
+.cl-img-cell > button:first-child { width: 100%; height: 100%; display: block; }
+.cl-img-cell img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cl-img-cell .cl-mine-del { opacity: 0; background: var(--background); }
+.cl-img-cell:hover .cl-mine-del, .cl-img-cell:focus-within .cl-mine-del { opacity: 1; }
+.cl-theme-edit { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; padding: 10px; border-radius: 8px; background: var(--muted); }
+.cl-theme-colors { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 6px; }
+.cl-theme-color { display: flex; align-items: center; gap: 6px; font-size: 11.5px; }
+.cl-theme-color input { width: 26px; height: 26px; padding: 0; border: 1px solid var(--border); border-radius: 6px; background: none; flex: none; }

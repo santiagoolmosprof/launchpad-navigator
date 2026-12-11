@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { tt } from "@/suite/i18n";
 import { openPath } from "@/suite/storage/registry";
 import { linkAlive, refreshEl } from "../lib/links";
+import { ThemeEditor, type MineTab } from "./Mine";
 import { DEFAULT_FRAME, MAIN_MASTER, MAX_SIDE, MIN_SIDE, UNITS_PER_IN, clampSide, cloneEls, elId, getMaster, sizeDims, type FitMode, FONTS, LAYOUTS, SH, SIZES, SW, THEMES, THEME_COLORS, color, frameOf, layoutEls, layoutBg, newSlide, resizeDeck, resizeEls, type AnimKind, type OutKind, type EmphKind, type FxStart, type Fx, type EnterFx, type Dir, type Border, type Section, type ChartEl, type El, type Grad, type Merge, type ShapeEl, type Frame, type LayoutId, type SizeId, type Slide, type TableEl, type TextStyle, type Theme, type ThemeId, type TransKind, type Deck } from "../lib/model";
 import { SlideStage, tableCells } from "./SlideView";
 import { nextOrder, reorder, sequence, timeline } from "../lib/anim";
@@ -142,6 +143,8 @@ type Props = {
   /** Id del patrón que se está editando («main» es el principal). */
   master?: string;
   setMaster: (id: string | false) => void;
+  /** Abre «Mi biblioteca» (temas, plantillas, imágenes). */
+  openMine?: (tab: MineTab) => void;
 };
 
 const TRANS: { id: TransKind; label: string }[] = [
@@ -331,7 +334,8 @@ function FontsSection({ deck, editDeck }: Pick<Props, "deck" | "editDeck">) {
   );
 }
 
-function SlideOptions({ deck, slide, theme, setTheme, editSlide, editAll, editDeck, setMaster }: Props) {
+function SlideOptions({ deck, slide, theme, setTheme, editSlide, editAll, editDeck, setMaster, openMine }: Props) {
+  const [customize, setCustomize] = useState(false);
   const ids: (ThemeId | "custom")[] = [...(deck.custom ? ["custom" as const] : []), ...(Object.keys(THEMES) as ThemeId[])];
   const ft = deck.footer ?? {};
   const setF = (p: Partial<NonNullable<Deck["footer"]>>) => editDeck((d) => ({ ...d, footer: { ...d.footer, ...p } }));
@@ -351,6 +355,11 @@ function SlideOptions({ deck, slide, theme, setTheme, editSlide, editAll, editDe
           );
         })}
       </div>
+      <div className="cl-row">
+        <button type="button" className="st-action" aria-expanded={customize} onClick={() => setCustomize(!customize)}>{customize ? tt("Cerrar el editor") : tt("Personalizar…")}</button>
+        {openMine && <button type="button" className="st-action" onClick={() => openMine("themes")}>{tt("Mis temas…")}</button>}
+      </div>
+      {customize && <ThemeEditor theme={theme} onChange={(t) => editDeck((d) => ({ ...d, theme: "custom", custom: t }))} />}
     </Section>
     <Section title={tt("Diseño")}>
       <div className="cl-layouts">
