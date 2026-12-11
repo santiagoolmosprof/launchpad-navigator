@@ -5,8 +5,8 @@
 import JSZip from "jszip";
 import { tt } from "@/suite/i18n";
 import { SIZES, THEMES, clampSide, type Master, bgOf, frameOf, underOf, themeOf, color, elId, fontName, slideId, type AnimKind, type ChartEl, type Deck, type El, type Fx, type FxStart, type Footer, type ThemeId, type ShapeKind, type Slide, type TextStyle, type Theme, type TransKind } from "./model";
-import { footerDate, footerOn } from "../components/SlideView";
-import { clean } from "./sanitize";
+import { footerDate, footerOn, tableCells } from "../components/SlideView";
+import { clean, cleanIcon } from "./sanitize";
 import { timeline, type Entry } from "./anim";
 import { morphPairs } from "./morph";
 
@@ -80,6 +80,36 @@ function textOpts(st: TextStyle | undefined, t: Theme) {
 const PRESET: Partial<Record<ShapeKind, string>> = { rect: "rect", round: "roundRect", pill: "roundRect", ellipse: "ellipse", triangle: "triangle", diamond: "diamond", arrow: "rightArrow", star: "star5" };
 
 /** Cuartos de círculo y semicírculos como geometría propia con arcos. */
+/** Mezcla de dos colores hexadecimales (k = proporción del primero). */
+function mixHex(a: string, b: string, k: number): string {
+  const p = (h: string) => { const x = h.replace("#", ""); const f = x.length === 3 ? x.split("").map((c) => c + c).join("") : x.slice(0, 6); return [0, 2, 4].map((i) => parseInt(f.slice(i, i + 2), 16) || 0); };
+  const [A, B] = [p(a), p(b)];
+  return `#${A.map((v, i) => Math.round(v * k + B[i] * (1 - k)).toString(16).padStart(2, "0")).join("")}`;
+}
+
+/** Forma libre en puntos de pptxgenjs (las curvas suaves se muestrean). */
+function freePoints(el: { pts?: { x: number; y: number }[]; w: number; h: number; closed?: boolean; smooth?: boolean }) {
+  const P = el.pts ?? [];
+  let pts = P.map((p) => ({ x: p.x * el.w, y: p.y * el.h }));
+  if (el.smooth && P.length > 2) {
+    const n = pts.length, closed = el.closed !== false, at = (i: number) => (closed ? pts[(i + n) % n] : pts[Math.max(0, Math.min(n - 1, i))]);
+    const out: { x: number; y: number }[] = [];
+    for (let i = 0; i < (closed ? n : n - 1); i++) {
+      const p0 = at(i - 1), p1 = at(i), p2 = at(i + 1), p3 = at(i + 2);
+      for (let k = 0; k < 8; k++) {
+        const u = k / 8, u2 = u * u, u3 = u2 * u;
+        const f = (a: number, b: number, c: number, d: number) => 0.5 * (2 * b + (-a + c) * u + (2 * a - 5 * b + 4 * c - d) * u2 + (-a + 3 * b - 3 * c + d) * u3);
+        out.push({ x: f(p0.x, p1.x, p2.x, p3.x), y: f(p0.y, p1.y, p2.y, p3.y) });
+      }
+    }
+    if (!closed) out.push(pts[n - 1]);
+    pts = out;
+  }
+  const res: { x: number; y: number; moveTo?: boolean; close?: boolean }[] = pts.map((p, i) => ({ x: p.x / IN, y: p.y / IN, ...(i === 0 ? { moveTo: true } : {}) }));
+  if (el.closed !== false) res.push({ x: 0, y: 0, close: true });
+  return res;
+}
+
 function arcPoints(kind: "quarter" | "half", w: number, h: number, flip = 0) {
   const P = (x: number, y: number) => ({ x: x / IN, y: y / IN });
   const A = (x: number, y: number, wR: number, hR: number, stAng: number, swAng: number) => ({ ...P(x, y), curve: { type: "arc" as const, wR: wR / IN, hR: hR / IN, stAng, swAng } });
@@ -131,22 +161,35 @@ export async function exportPptx(deck: Deck): Promise<Blob> {
       if (el.kind === "text") {
         const base = textOpts(el.style, t);
         const r = runs(el.html, el.style, t, {}, link);
-        sl.addText(r.length ? r as never : "", { ...pos, ...base, margin: (el.pad ?? 0) / IN * 72, fit: "none", ...(el.fill ? { fill: { color: hex(color(el.fill, t)) } } : {}), ...(el.style.upper ? {} : {}) });
+        const tf = el.grad ? el.grad.from : el.fill;
+        sl.addText(r.length ? r as never : "", { ...pos, ...base, margin: (el.pad ?? 0) / IN * 72, fit: "none", ...(tf ? { fill: { color: hex(color(tf, t)) } } : {}),
+          ...(el.border?.w ? { line: { color: hex(color(el.border.color, t)), width: el.border.w * PT, dashType: el.border.dash === "dash" ? "dash" : el.border.dash === "dot" ? "sysDot" : "solid" } } : {}) });
       } else if (el.kind === "shape") {
-        const fill = el.fill === "@none" ? { type: "none" as const } : { color: hex(color(el.fill, t)), transparency };
-        const line = el.stroke && el.strokeW ? { color: hex(color(el.stroke, t)), width: el.strokeW * PT } : { type: "none" as const };
+        if (el.icon) {
+          const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="${Math.round(el.w)}" height="${Math.round(el.h)}" fill="none" stroke="${color(el.fill, t)}" stroke-width="${el.strokeW || 2}" stroke-linecap="round" stroke-linejoin="round">${cleanIcon(el.icon)}</svg>`;
+          sl.addImage({ data: `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(svg)))}`, ...pos, transparency, altText: el.desc ?? el.name });
+          continue;
+        }
+        const fill = el.fill === "@none" || (el.pts && el.closed === false) ? { type: "none" as const } : { color: hex(color(el.grad ? el.grad.from : el.fill, t)), transparency };
+        const line = el.stroke && el.strokeW ? { color: hex(color(el.stroke, t)), width: el.strokeW * PT, dashType: el.dash === "dash" ? "dash" as const : el.dash === "dot" ? "sysDot" as const : "solid" as const } : { type: "none" as const };
         const textPart = el.html ? runs(el.html, { align: "center", ...el.style }, t, {}, link) : "";
         const opts = { ...pos, fill, line, ...textOpts({ align: "center", valign: "middle", color: "@altInk", ...el.style }, t) };
-        if (el.shape === "quarter" || el.shape === "half") sl.addText(textPart as never, { ...opts, shape: "custGeom", points: arcPoints(el.shape, el.w, el.h, el.flip) } as never);
+        if (el.pts) sl.addText(textPart as never, { ...opts, shape: "custGeom", points: freePoints(el) } as never);
+        else if (el.shape === "quarter" || el.shape === "half") sl.addText(textPart as never, { ...opts, shape: "custGeom", points: arcPoints(el.shape, el.w, el.h, el.flip) } as never);
         else sl.addText(textPart as never, { ...opts, shape: PRESET[el.shape] as never, ...(el.shape === "pill" ? { rectRadius: 1 } : el.shape === "round" ? { rectRadius: 0.14 } : {}) });
       } else if (el.kind === "image") {
-        sl.addImage({ data: el.src, ...pos, ...(el.crop ? {} : { sizing: { type: el.fit === "contain" ? "contain" : "cover", w: pos.w, h: pos.h } }), rounding: false, transparency, altText: el.alt });
+        sl.addImage({ data: el.src, ...pos, ...(el.crop ? {} : { sizing: { type: el.fit === "contain" ? "contain" : "cover", w: pos.w, h: pos.h } }), rounding: false, transparency, altText: el.alt ?? el.desc });
       } else if (el.kind === "line") {
         sl.addShape(pptx.ShapeType.line, { ...pos, flipV: !!el.flip, line: { color: hex(color(el.stroke, t)), width: el.strokeW * PT, dashType: el.dash ? "dash" : "solid", endArrowType: el.arrow ? "triangle" : undefined } });
       } else if (el.kind === "table") {
         const acc = hex(color(el.accent ?? "@a1", t));
         const fs = (el.size ?? 28) * PT;
-        const rows = el.rows.map((r, i) => r.map((c) => ({ text: c, options: i === 0 && el.header !== false ? { bold: true, color: "FFFFFF", fill: { color: acc } } : { color: hex(t.ink) } })));
+        const cells = tableCells(el);
+        const band = (i: number) => (el.tstyle ?? "banded") === "banded" && i % 2 === 0 ? { fill: { color: hex(mixHex(color(el.accent ?? "@a1", t), t.bg, 0.07)) } } : (el.tstyle === "accent" ? { fill: { color: hex(mixHex(color(el.accent ?? "@a1", t), t.bg, i % 2 ? 0.12 : 0.22)) } } : {});
+        const rows = cells.map((row, i) => row.map((c) => ({ text: el.rows[c.r]?.[c.c] ?? "", options: {
+          ...(c.rs > 1 ? { rowspan: c.rs } : {}), ...(c.cs > 1 ? { colspan: c.cs } : {}),
+          ...(i === 0 && el.header !== false ? (el.tstyle === "minimal" ? { bold: true, color: hex(t.ink) } : { bold: true, color: "FFFFFF", fill: { color: acc } }) : { color: hex(t.ink), ...band(i), ...(el.firstCol && c.c === 0 ? { bold: true } : {}) }),
+        } })));
         sl.addTable(rows, { ...pos, fontFace: t.body, fontSize: fs, border: { type: "solid", pt: 0.75, color: hex(t.muted) }, rowH: pos.h / Math.max(1, el.rows.length), margin: 0.08 });
       } else if (el.kind === "media") {
         const mime = (el.mime ?? (/^data:([^;,]+)/.exec(el.src)?.[1] ?? "")).toLowerCase();
@@ -361,6 +404,20 @@ async function finishPptx(buf: ArrayBuffer, deck: Deck): Promise<Blob> {
         pic = pic.replace(/<a:srcRect[^>]*\/>/, "").replace(/<\/a:blip>|(<a:blip[^>]*\/>)/, (m) => `${m}<a:srcRect l="${v(c.l)}" t="${v(c.t)}" r="${v(c.r)}" b="${v(c.b)}"/>`);
       }
       xml = xml.slice(0, at) + pic + xml.slice(end);
+    }
+    // Degradados: pptxgenjs solo pone color liso; se sustituye por <a:gradFill>
+    const t = themeOf(deck);
+    for (const el of s.els) {
+      const g = (el.kind === "shape" || el.kind === "text") && !(el.kind === "shape" && el.icon) ? el.grad : undefined;
+      if (!g) continue;
+      const at = xml.indexOf(`name="${el.id}"`);
+      if (at < 0) continue;
+      const a = xml.indexOf("<p:spPr", at), b = xml.indexOf("</p:spPr>", a);
+      if (a < 0 || b < 0) continue;
+      const stop = (pos: number, c: string) => `<a:gs pos="${pos}"><a:srgbClr val="${hex(color(c, t))}"/></a:gs>`;
+      const gf = `<a:gradFill rotWithShape="1"><a:gsLst>${stop(0, g.from)}${stop(100000, g.to)}</a:gsLst>${g.type === "radial" ? '<a:path path="circle"><a:fillToRect l="50000" t="50000" r="50000" b="50000"/></a:path>' : `<a:lin ang="${Math.round(((g.angle % 360) + 360) % 360 * 60000)}" scaled="0"/>`}</a:gradFill>`;
+      const sp = xml.slice(a, b).replace(/<a:solidFill>[\s\S]*?<\/a:solidFill>/, gf);
+      xml = xml.slice(0, a) + sp + xml.slice(b);
     }
     // Transición, avance automático y animaciones
     const effs: Eff[] = [];

@@ -387,3 +387,51 @@
   .cl-fx-body .st-select { height: 26px; font-size: 12px; }
 }
 .cl-paths { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; z-index: 12; }
+
+/* Tablas: estilos */
+.cl-table td[rowspan], .cl-table td[colspan] { vertical-align: middle; }
+.cl-table.is-lines tr:not(.is-head) td { background: none !important; }
+.cl-table.is-grid td { border: 2px solid var(--cl-line); }
+.cl-table.is-grid tr:not(.is-head):nth-child(even) td { background: none; }
+.cl-table.is-minimal td { border-bottom: 1px solid var(--cl-line); background: none !important; }
+.cl-table.is-minimal tr.is-head td { background: none; color: inherit; border-bottom: 3px solid var(--cl-acc); font-weight: 700; }
+.cl-table.is-accent tr:not(.is-head) td { background: color-mix(in srgb, var(--cl-acc) 12%, transparent); border-bottom: 3px solid transparent; }
+.cl-table.is-accent tr:not(.is-head):nth-child(even) td { background: color-mix(in srgb, var(--cl-acc) 22%, transparent); }
+.cl-table.has-first td.is-first { font-weight: 700; }
+.cl-table.has-first tr:not(.is-head) td.is-first { background: color-mix(in srgb, var(--cl-acc) 16%, transparent); }
+/* Incrustaciones */
+.cl-embed { width: 100%; height: 100%; overflow: hidden; }
+.cl-embed.is-img img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.cl-embed.is-doc { background: #fff; color: #111; font-family: "Courier Prime", "Courier New", monospace; font-size: 22px; line-height: 1.25; padding: 28px 40px; box-sizing: border-box; }
+.cl-embed.is-doc p { margin: 0 0 0.8em; }
+.cl-grid-edit input.is-cur { outline: 2px solid var(--cl-accent, #c94a3a); outline-offset: -2px; }
+.cl-cell-covered { background: repeating-linear-gradient(45deg, transparent 0 4px, rgb(0 0 0 / 0.06) 4px 8px); border-radius: 4px; }
+.cl-select { height: 30px; font-size: 12px; padding: 0 6px; }
+.cl-tstyles { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 4px 0 6px; }
+.cl-tstyle { display: grid; grid-template-rows: 8px 8px 8px auto; gap: 2px; padding: 5px; border: 1px solid var(--st-line, #ddd); border-radius: 6px; background: transparent; cursor: pointer; }
+.cl-tstyle.is-on { border-color: var(--cl-acc); box-shadow: 0 0 0 1px var(--cl-acc); }
+.cl-tstyle i { display: block; border-radius: 1px; }
+.cl-tstyle i:first-child { background: var(--cl-acc); }
+.cl-tstyle span { font-size: 9.5px; line-height: 1.1; margin-top: 3px; color: var(--st-muted, #777); text-align: center; }
+.cl-tstyle.is-banded i:nth-child(2) { background: color-mix(in srgb, var(--cl-acc) 10%, transparent); } .cl-tstyle.is-banded i:nth-child(3) { background: color-mix(in srgb, var(--cl-acc) 24%, transparent); }
+.cl-tstyle.is-lines i:nth-child(n+2) { border-bottom: 1px solid currentColor; opacity: 0.4; }
+.cl-tstyle.is-grid i:nth-child(n+2) { border: 1px solid currentColor; opacity: 0.4; }
+.cl-tstyle.is-minimal i:first-child { background: none; border-bottom: 2px solid var(--cl-acc); } .cl-tstyle.is-minimal i:nth-child(n+2) { border-bottom: 1px solid currentColor; opacity: 0.25; }
+.cl-tstyle.is-accent i:nth-child(2) { background: color-mix(in srgb, var(--cl-acc) 22%, transparent); } .cl-tstyle.is-accent i:nth-child(3) { background: color-mix(in srgb, var(--cl-acc) 40%, transparent); }
+.cl-canvas.is-drawing, .cl-canvas.is-drawing * { cursor: crosshair !important; }
+.cl-pts { pointer-events: none; }
+.cl-pt { position: absolute; pointer-events: auto; background: #fff; border: 2px solid #2F5DA8; border-radius: 50%; cursor: move; touch-action: none; box-sizing: border-box; }
+.cl-pt.is-mid { background: #2F5DA8; opacity: 0.55; cursor: copy; }
+.cl-pt.is-mid:hover { opacity: 1; }
+@media (pointer: coarse) { .cl-pt { transform: scale(1.6); } }
+/* Diálogos modales de Clara */
+.cl-modal-back { position: fixed; inset: 0; z-index: 80; background: rgb(20 18 14 / 0.32); display: grid; place-items: center; padding: 20px; }
+.cl-modal { width: min(640px, 100%); max-height: min(86vh, 760px); display: flex; flex-direction: column; gap: 10px; background: var(--st-surface, #fffdf8); color: var(--st-ink, #222); border: 1px solid var(--st-line, #e2ddd2); border-radius: 14px; padding: 16px 18px; box-shadow: 0 18px 48px -18px rgb(0 0 0 / 0.22); overflow: hidden; }
+.cl-modal header { display: flex; align-items: center; justify-content: space-between; }
+.cl-modal h2 { font-size: 16px; font-weight: 650; margin: 0; }
+.cl-modal .cl-x { border: 0; background: none; font-size: 22px; line-height: 1; cursor: pointer; color: inherit; opacity: 0.6; }
+.cl-modal-body { overflow: auto; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.cl-modal footer { display: flex; justify-content: flex-end; gap: 8px; }
+.cl-icon-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(48px, 1fr)); gap: 4px; overflow: auto; min-height: 120px; }
+.cl-icon-grid button { aspect-ratio: 1; display: grid; place-items: center; border: 1px solid transparent; border-radius: 8px; background: none; color: inherit; cursor: pointer; }
+.cl-icon-grid button:hover { border-color: var(--st-line, #ddd); background: var(--st-hover, rgb(0 0 0 / 0.04)); }

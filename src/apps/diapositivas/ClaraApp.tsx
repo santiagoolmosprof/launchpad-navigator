@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { toast, Toaster } from "sonner";
 import {
   AlignCenter, AlignLeft, AlignRight, BarChart3, Bold, ChevronDown, Download, Image as ImageIcon, Italic, List, ListOrdered, Minus, MonitorPlay, PanelBottom, Play, Plus, Redo2, Shapes, Strikethrough, Table2, Type, Underline, Undo2,
-  PanelRight, Link as LinkIcon, Paintbrush, Film, LayoutTemplate } from "lucide-react";
+  PanelRight, Link as LinkIcon, Paintbrush, Film, LayoutTemplate, PenLine, Smile } from "lucide-react";
 import { ActionButton, AppFrame, AppHeader, StatusBar, ToolButton, ToolGroup, Toolbar, ZoomControl, type SaveState } from "@/suite/shell/AppShell";
 import { Library } from "@/suite/shell/Library";
 import { mod, type MenuDef } from "@/suite/shell/menu";
@@ -15,7 +15,8 @@ import { forgetRoom, newRoomId, rememberRoom, roomDoc, takeRoomParam } from "@/s
 import { useCollabSession, useCollabStatus } from "@/suite/collab/useCollab";
 import { CollabBadge, CollabDialog } from "@/suite/collab/CollabDialog";
 import { LAYOUTS, MAIN_MASTER, SW, getMaster, putMaster, THEMES, frameOf, themeOf, cloneEls, cloneSlide, color, elId, newSlide, plain, slideTitle, type ChartEl, type Deck, type El, type LayoutId, type MediaEl, type Slide, type TableEl, type TextStyle, type ThemeId } from "./lib/model";
-import { SHAPES, union } from "./lib/geom";
+import { SHAPES, fitPoints, union } from "./lib/geom";
+import { IconPicker } from "./components/IconPicker";
 import { FindPanel } from "./components/FindPanel";
 import { expandGroups } from "./lib/model";
 import { fromAtelier, newDeck, saveDeck, store, toAtelier } from "./lib/store";
@@ -147,6 +148,8 @@ function ClaraEditor() {
   const [snapGrid, setSnapGrid] = useState(() => localStorage.getItem("clara-snap") === "1");
   useEffect(() => { localStorage.setItem("clara-grid", grid ? "1" : "0"); localStorage.setItem("clara-snap", snapGrid ? "1" : "0"); }, [grid, snapGrid]);
   const [painter, setPainter] = useState<El | null>(null);
+  const [drawing, setDrawing] = useState(false);
+  const [iconsOpen, setIconsOpen] = useState(false);
   const [masterMode, setMasterMode] = useState<string | false>(false);
   const masterRef = useRef<string | false>(false);
   masterRef.current = masterMode;
@@ -391,6 +394,17 @@ function ClaraEditor() {
   };
   const addText = () => insert({ id: elId(), kind: "text", x: 560, y: 470, w: 800, h: 120, html: "<p></p>", style: { font: "@body", size: 44, color: "@ink" } }, true);
   const addShape = (shape: (typeof SHAPES)[number]["id"]) => insert({ id: elId(), kind: "shape", shape, x: 760, y: 340, w: shape === "arrow" || shape === "pill" ? 520 : 400, h: shape === "arrow" || shape === "pill" ? 220 : 400, fill: "@a1", flip: shape === "quarter" ? 0 : undefined });
+  const addIcon = (icon: string, name: string) => insert({ id: elId(), kind: "shape", shape: "rect", x: 860, y: 440, w: 200, h: 200, fill: "@a1", strokeW: 2, icon, name } as El);
+  const addFree = (raw: { x: number; y: number }[]) => {
+    setDrawing(false);
+    const b0 = fitPoints(raw).box;
+    const first = raw[0], last = raw[raw.length - 1];
+    const closed = raw.length > 2 && Math.hypot(first.x - last.x, first.y - last.y) < Math.max(40, Math.max(b0.w, b0.h) * 0.12);
+    const abs = closed ? raw.slice(0, -1) : raw;
+    if (abs.length < 2) return;
+    const { box, pts } = fitPoints(abs);
+    insert({ id: elId(), kind: "shape", shape: "rect", ...box, x: Math.round(box.x), y: Math.round(box.y), w: Math.round(box.w), h: Math.round(box.h), fill: closed ? "@a1" : "@none", stroke: closed ? undefined : "@ink", strokeW: closed ? 0 : 6, pts, closed: closed ? undefined : false, smooth: true } as El);
+  };
   const addLine = (arrow = false) => insert({ id: elId(), kind: "line", x: 660, y: 540, w: 600, h: 0, stroke: "@ink", strokeW: 6, arrow: arrow || undefined });
   const addTable = () => insert({ id: elId(), kind: "table", x: 260, y: 330, w: 1400, h: 420, header: true, rows: [[tt("Columna 1"), tt("Columna 2"), tt("Columna 3")], ["", "", ""], ["", "", ""], ["", "", ""]] } as TableEl);
   const addChart = () => insert({ id: elId(), kind: "chart", chart: "bar", x: 360, y: 280, w: 1200, h: 640, labels: ["T1", "T2", "T3", "T4"], series: [{ name: tt("Serie 1"), values: [12, 19, 15, 24] }, { name: tt("Serie 2"), values: [8, 11, 14, 17] }] } as ChartEl);
@@ -582,6 +596,7 @@ function ClaraEditor() {
       if (m && e.key === "Enter") { e.preventDefault(); present(false); return; }
       if (m && (e.key === "f" || e.key === "h") && !e.altKey) { e.preventDefault(); setFindOpen(true); return; }
       if (e.key === "Escape" && painter) { setPainter(null); return; }
+      if (e.key === "Escape" && drawing) { setDrawing(false); return; }
       if (editing) {
         if (e.key === "Escape") { e.preventDefault(); setEditing(null); }
         return;
@@ -705,6 +720,8 @@ function ClaraEditor() {
       { sub: tt("Forma"), items: SHAPES.map((s) => ({ label: tt(s.label), run: () => addShape(s.id) })) },
       { label: tt("Línea"), run: () => addLine() },
       { label: tt("Flecha"), run: () => addLine(true) },
+      { label: tt("Forma libre"), run: () => { setSel([]); setDrawing(true); } },
+      { label: tt("Icono…"), run: () => setIconsOpen(true) },
       { label: tt("Imagen…"), run: () => imgRef.current?.click() },
       { label: tt("Vídeo o audio…"), run: () => mediaRef.current?.click() },
       { label: tt("Tabla"), run: addTable },
@@ -872,6 +889,8 @@ function ClaraEditor() {
               {SHAPES.map((s) => <button key={s.id} type="button" title={tt(s.label)} aria-label={tt(s.label)} onClick={() => { addShape(s.id); close(); }}><svg viewBox="-2 -2 36 36" width="30" height="30"><path d={shapePath(s.id, 32, s.id === "arrow" || s.id === "pill" ? 18 : 32)} transform={s.id === "arrow" || s.id === "pill" ? "translate(0 7)" : undefined} /></svg></button>)}
               <button type="button" title={tt("Línea")} aria-label={tt("Línea")} onClick={() => { addLine(); close(); }}><Minus /></button>
               <button type="button" title={tt("Flecha")} aria-label={tt("Flecha")} onClick={() => { addLine(true); close(); }}><svg viewBox="0 0 32 32" width="30" height="30"><path d="M4 16h20M18 10l7 6-7 6" fill="none" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" /></svg></button>
+              <button type="button" title={tt("Forma libre")} aria-label={tt("Forma libre")} onClick={() => { setSel([]); setDrawing(true); close(); }}><PenLine /></button>
+              <button type="button" title={tt("Icono…")} aria-label={tt("Icono…")} onClick={() => { setIconsOpen(true); close(); }}><Smile /></button>
             </div>}
           </Popover>
           <ToolButton title={tt("Imagen")} onClick={() => imgRef.current?.click()}><ImageIcon /></ToolButton>
@@ -942,7 +961,9 @@ function ClaraEditor() {
                 onStartEdit={(id) => { setSel([id]); setEditing(id); setTab("format"); }}
                 onEndEdit={() => setEditing(null)}
                 onContext={elContext}
+                drawing={drawing} onDrawn={addFree}
               />
+              {drawing && <div className="cl-master-bar is-draw"><PenLine size={14} /> {tt("Dibuja la forma con el dedo, el lápiz o el ratón. Si terminas cerca del inicio, se cierra.")}<button type="button" className="st-action" onClick={() => setDrawing(false)}>{tt("Cancelar")}</button></div>}
             </div>
           </div>
           {notesOpen && !masterMode && (
@@ -989,6 +1010,7 @@ function ClaraEditor() {
           )))}
         </div>
       )}
+      {iconsOpen && <IconPicker onClose={() => setIconsOpen(false)} onPick={(nodes, name) => { setIconsOpen(false); addIcon(nodes, name); }} />}
       {findOpen && <FindPanel deck={deck} onClose={() => setFindOpen(false)} onChange={(d) => commit(d)}
         onGo={(h) => { setSorter(false); setCur(h.si); setEditing(null); setSel(h.el ? [h.el] : []); if (h.notes) setNotesOpen(true); if (h.el) setTab("format"); }} />}
       {collabOpen && <CollabDialog kind="diapositivas" shared={deck.collab} session={openRoom} onShare={shareDeck} onStop={stopSharing} onClose={() => setCollabOpen(false)} />}

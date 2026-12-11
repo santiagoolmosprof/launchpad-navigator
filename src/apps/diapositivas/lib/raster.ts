@@ -1,7 +1,9 @@
 /** Dibujo de una diapositiva en un lienzo (miniaturas de los recientes y exportar a PNG). */
 import { DEFAULT_FRAME, bgOf, color, fontName, frameOf, plain, underOf, type Deck, type El, type Frame, type Slide, type Theme, themeOf } from "./model";
 import { registerFonts } from "./fonts";
-import { shapePath } from "./geom";
+import { freePath, shapePath } from "./geom";
+import { cleanEmbed, cleanIcon } from "./sanitize";
+import type { Border, Grad } from "./model";
 import { seriesColor } from "./chart";
 import { footerDate, footerOn, imgFilter, type FooterInfo } from "../components/SlideView";
 import { layoutBg } from "./model";
@@ -97,6 +99,22 @@ function drawText(ctx: CanvasRenderingContext2D, el: El, html: string, t: Theme,
   }
 }
 
+function gradient(ctx: CanvasRenderingContext2D, g: Grad, w: number, h: number, t: Theme): CanvasGradient {
+  let gr: CanvasGradient;
+  if (g.type === "radial") gr = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, Math.hypot(w, h) / 2);
+  else { const a = (g.angle * Math.PI) / 180, dx = (Math.cos(a) * w) / 2, dy = (Math.sin(a) * h) / 2; gr = ctx.createLinearGradient(w / 2 - dx, h / 2 - dy, w / 2 + dx, h / 2 + dy); }
+  gr.addColorStop(0, color(g.from, t)); gr.addColorStop(1, color(g.to, t));
+  return gr;
+}
+function strokeBorder(ctx: CanvasRenderingContext2D, b: Border | undefined, w: number, h: number, t: Theme) {
+  if (!b?.w) return;
+  ctx.save(); ctx.shadowColor = "transparent";
+  ctx.strokeStyle = color(b.color, t); ctx.lineWidth = b.w;
+  if (b.dash === "dash") ctx.setLineDash([b.w * 3, b.w * 2]); else if (b.dash === "dot") { ctx.setLineDash([0.1, b.w * 2]); ctx.lineCap = "round"; }
+  ctx.beginPath(); ctx.roundRect(b.w / 2, b.w / 2, w - b.w, h - b.w, b.radius ?? 0); ctx.stroke();
+  ctx.restore();
+}
+
 async function drawEl(ctx: CanvasRenderingContext2D, el: El, t: Theme) {
   ctx.save();
   ctx.translate(el.x + el.w / 2, el.y + el.h / 2);
@@ -106,14 +124,25 @@ async function drawEl(ctx: CanvasRenderingContext2D, el: El, t: Theme) {
   if (el.shadow) { ctx.shadowColor = "rgba(0,0,0,0.28)"; ctx.shadowBlur = 22; ctx.shadowOffsetY = 14; }
   switch (el.kind) {
     case "shape": {
-      const p = new Path2D(shapePath(el.shape, el.w, el.h, el.flip));
-      ctx.fillStyle = color(el.fill, t, "transparent"); ctx.fill(p);
-      if (el.stroke && el.strokeW) { ctx.strokeStyle = color(el.stroke, t); ctx.lineWidth = el.strokeW; ctx.stroke(p); }
+      if (el.icon) {
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${color(el.fill, t)}" stroke-width="${el.strokeW || 2}" stroke-linecap="round" stroke-linejoin="round">${cleanIcon(el.icon)}</svg>`;
+        const img = await loadImg(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
+        if (img) { const k = Math.min(el.w, el.h); ctx.drawImage(img, (el.w - k) / 2, (el.h - k) / 2, k, k); }
+        break;
+      }
+      const p = new Path2D(el.pts ? freePath(el.pts, el.w, el.h, el.closed !== false, el.smooth) : shapePath(el.shape, el.w, el.h, el.flip));
+      if (!(el.pts && el.closed === false)) { ctx.fillStyle = el.grad ? gradient(ctx, el.grad, el.w, el.h, t) : color(el.fill, t, "transparent"); ctx.fill(p); }
+      if (el.stroke && el.strokeW) {
+        ctx.strokeStyle = color(el.stroke, t); ctx.lineWidth = el.strokeW; ctx.lineCap = "round"; ctx.lineJoin = "round";
+        if (el.dash === "dash") ctx.setLineDash([el.strokeW * 3, el.strokeW * 2]); else if (el.dash === "dot") ctx.setLineDash([0.1, el.strokeW * 2]);
+        ctx.stroke(p); ctx.setLineDash([]);
+      }
       if (el.html) drawText(ctx, el, el.html, t, { align: "center", valign: "middle", color: "@altInk", ...el.style }, 24);
       break;
     }
     case "text":
-      if (el.fill) { ctx.fillStyle = color(el.fill, t); ctx.fillRect(0, 0, el.w, el.h); }
+      if (el.grad || el.fill) { ctx.fillStyle = el.grad ? gradient(ctx, el.grad, el.w, el.h, t) : color(el.fill!, t); ctx.beginPath(); ctx.roundRect(0, 0, el.w, el.h, el.border?.radius ?? 0); ctx.fill(); }
+      strokeBorder(ctx, el.border, el.w, el.h, t);
       drawText(ctx, el, el.html, t, el.style, el.pad ?? 0);
       break;
     case "image": {
@@ -133,6 +162,8 @@ async function drawEl(ctx: CanvasRenderingContext2D, el: El, t: Theme) {
         ctx.drawImage(img, (el.w - dw) / 2, (el.h - dh) / 2, dw, dh);
       }
       ctx.restore();
+      ctx.filter = "none";
+      strokeBorder(ctx, el.border ? { ...el.border, radius: el.radius } : undefined, el.w, el.h, t);
       break;
     }
     case "line":
@@ -149,8 +180,23 @@ async function drawEl(ctx: CanvasRenderingContext2D, el: El, t: Theme) {
         ctx.fillStyle = `${t.muted}55`; ctx.fillRect(0, (i + 1) * rh - 1.5, el.w, 1.5);
         ctx.font = `${i === 0 ? 600 : 400} ${fs}px '${t.body}', system-ui, sans-serif`;
         ctx.fillStyle = i === 0 && el.header !== false ? "#fff" : t.ink;
-        r.forEach((c, j) => ctx.fillText(c, j * cw + 20, i * rh + rh / 2 + fs * 0.35, cw - 30));
+        const covered = (j: number) => (el.merges ?? []).some((m) => i >= m.r && i < m.r + m.rs && j >= m.c && j < m.c + m.cs && (i !== m.r || j !== m.c));
+        r.forEach((c, j) => { if (!covered(j)) { const m = el.merges?.find((x) => x.r === i && x.c === j); ctx.fillText(c, j * cw + 20, i * rh + (rh * (m?.rs ?? 1)) / 2 + fs * 0.35, cw * (m?.cs ?? 1) - 30); } });
       });
+      strokeBorder(ctx, el.border, el.w, el.h, t);
+      break;
+    }
+    case "embed": {
+      const safe = cleanEmbed(el.html);
+      const m = /<img[^>]+src="([^"]+)"/i.exec(safe);
+      if (m) {
+        const img = await loadImg(m[1].replace(/&amp;/g, "&"));
+        if (img) { const k = Math.min(el.w / img.width, el.h / img.height); ctx.drawImage(img, (el.w - img.width * k) / 2, (el.h - img.height * k) / 2, img.width * k, img.height * k); }
+      } else {
+        ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, el.w, el.h);
+        ctx.fillStyle = "#111"; ctx.font = "22px 'Courier Prime', 'Courier New', monospace";
+        plain(safe).split("\n").filter(Boolean).slice(0, Math.floor((el.h - 56) / 30)).forEach((l, i) => ctx.fillText(l, 40, 50 + i * 30, el.w - 80));
+      }
       break;
     }
     case "media": {

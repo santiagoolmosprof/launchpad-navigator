@@ -3,9 +3,9 @@
  * selección por recuadro y edición de texto en el sitio.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { DEFAULT_FRAME, GRID, expandGroups, plain, type El, type Frame, type Slide, type Theme } from "../lib/model";
+import { DEFAULT_FRAME, GRID, expandGroups, plain, type El, type Frame, type ShapeEl, type Slide, type Theme } from "../lib/model";
 import { tt } from "@/suite/i18n";
-import { hit, union, type Box } from "../lib/geom";
+import { fitPoints, hit, simplify, union, type Box } from "../lib/geom";
 import { ElBody, FooterLayer, MasterLayer, elStyle, slideBg, textCss, type FooterInfo } from "./SlideView";
 import { clean } from "../lib/sanitize";
 
@@ -17,7 +17,9 @@ type Drag =
   | { kind: "resize"; h: Handle; start: [number, number]; orig: El[]; box: Box }
   | { kind: "rotate"; orig: El; c: [number, number] }
   | { kind: "marquee"; start: [number, number]; cur: [number, number]; base: string[] }
-  | { kind: "line"; end: 0 | 1; orig: El };
+  | { kind: "line"; end: 0 | 1; orig: El }
+  | { kind: "draw"; pts: [number, number][] }
+  | { kind: "pt"; i: number; orig: ShapeEl; abs: { x: number; y: number }[] };
 
 export interface CanvasProps {
   slide: Slide;
@@ -37,6 +39,9 @@ export interface CanvasProps {
   painting?: boolean;
   footer?: FooterInfo;
   frame?: Frame;
+  /** Herramienta de forma libre: el trazo terminado se entrega en unidades de diseño. */
+  drawing?: boolean;
+  onDrawn?: (pts: { x: number; y: number }[]) => void;
 }
 
 const HINT: Record<string, string> = { title: tt("Haz clic para añadir un título"), subtitle: tt("Haz clic para añadir un subtítulo"), body: tt("Haz clic para añadir texto"), number: "00" };
@@ -50,7 +55,7 @@ function placeholder(el: El): El {
 
 const rotPt = (x: number, y: number, deg: number): [number, number] => { const a = (deg * Math.PI) / 180; return [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)]; };
 
-export function Canvas({ slide, theme, scale, sel, editing, others, onSelect, onEdit, onStartEdit, onEndEdit, onContext, editorRef, grid, snapGrid, painting, footer, frame = DEFAULT_FRAME }: CanvasProps) {
+export function Canvas({ slide, theme, scale, sel, editing, others, onSelect, onEdit, onStartEdit, onEndEdit, onContext, editorRef, grid, snapGrid, painting, footer, frame = DEFAULT_FRAME, drawing, onDrawn }: CanvasProps) {
   const stageRef = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const dragRef = useRef<Drag | null>(null);
@@ -90,6 +95,22 @@ export function Canvas({ slide, theme, scale, sel, editing, others, onSelect, on
       const d = dragRef.current;
       if (!d) return;
       const [x, y] = pt(ev);
+      if (d.kind === "draw") {
+        const last = d.pts[d.pts.length - 1];
+        if (Math.hypot(x - last[0], y - last[1]) * scale < 2) return;
+        set({ ...d, pts: [...d.pts, [x, y]] });
+        return;
+      }
+      if (d.kind === "pt") {
+        const o = d.orig, cx = o.x + o.w / 2, cy = o.y + o.h / 2;
+        const [lx, ly] = rotPt(x - cx, y - cy, -(o.rot ?? 0));
+        const abs = d.abs.map((p, i) => (i === d.i ? { x: cx + lx, y: cy + ly } : p));
+        const { box, pts } = fitPoints(abs);
+        const first = !("moved" in d);
+        dragRef.current = { ...d, moved: true } as Drag;
+        onEdit((els) => els.map((el) => (el.id === o.id ? { ...el, x: Math.round(box.x), y: Math.round(box.y), w: Math.round(box.w), h: Math.round(box.h), pts } as El : el)), first);
+        return;
+      }
       if (d.kind === "marquee") {
         const nd = { ...d, cur: [x, y] as [number, number] };
         set(nd);
@@ -170,6 +191,7 @@ export function Canvas({ slide, theme, scale, sel, editing, others, onSelect, on
     };
     const up = () => {
       const d = dragRef.current;
+      if (d?.kind === "draw" && d.pts.length > 2) onDrawn?.(simplify(d.pts.map(([x, y]) => ({ x, y })), 7));
       if (d?.kind === "move" && !d.moved && d.child) onSelect([d.child]);
       set(null); setGuides([]);
     };
@@ -207,12 +229,12 @@ export function Canvas({ slide, theme, scale, sel, editing, others, onSelect, on
   const inv = 1 / scale;
 
   return (
-    <div className={`cl-stage-box cl-canvas${painting ? " is-painting" : ""}`} style={{ width: frame.w * scale, height: frame.h * scale }} onContextMenu={(e) => { e.preventDefault(); const t = (e.target as HTMLElement).closest("[data-el]"); onContext(e, t ? t.getAttribute("data-el") : null); }}>
-      <div ref={stageRef} className="cl-stage" style={{ width: frame.w, height: frame.h, transform: `scale(${scale})`, background: slideBg(slide, theme, frame) }} onPointerDown={(e) => { if (e.button === 0) startMarquee(e); }}>
+    <div className={`cl-stage-box cl-canvas${painting ? " is-painting" : ""}${drawing ? " is-drawing" : ""}`} style={{ width: frame.w * scale, height: frame.h * scale }} onContextMenu={(e) => { e.preventDefault(); const t = (e.target as HTMLElement).closest("[data-el]"); onContext(e, t ? t.getAttribute("data-el") : null); }}>
+      <div ref={stageRef} className="cl-stage" style={{ width: frame.w, height: frame.h, transform: `scale(${scale})`, background: slideBg(slide, theme, frame) }} onPointerDown={(e) => { if (e.button !== 0) return; if (drawing) { e.stopPropagation(); (e.target as Element).setPointerCapture?.(e.pointerId); set({ kind: "draw", pts: [pt(e)] }); return; } startMarquee(e); }}>
         <MasterLayer slide={slide} theme={theme} frame={frame} />
         {slide.els.map((el) => (
           <div key={el.id} data-el={el.id} className={`cl-el is-${el.kind}${el.locked ? " is-locked" : ""}${editing === el.id ? " is-editing" : ""}`} style={elStyle(el)}
-            onPointerDown={(e) => downEl(e, el)}
+            onPointerDown={(e) => { if (drawing) return; downEl(e, el); }}
             onDoubleClick={(e) => { e.stopPropagation(); if (el.kind === "text" || el.kind === "shape") onStartEdit(el.id); }}>
             {editing === el.id && (el.kind === "text" || el.kind === "shape")
               ? <>
@@ -284,6 +306,31 @@ export function Canvas({ slide, theme, scale, sel, editing, others, onSelect, on
         {guides.map((g, i) => (g.v !== undefined
           ? <div key={i} className="cl-guide is-v" style={{ left: g.v, width: 1.5 * inv }} />
           : <div key={i} className="cl-guide is-h" style={{ top: g.h, height: 1.5 * inv }} />))}
+        {/* Puntos de una forma libre */}
+        {!editing && single?.kind === "shape" && single.pts && !single.locked && (() => {
+          const o = single, n = o.pts!.length, closed = o.closed !== false;
+          const abs = o.pts!.map((p) => ({ x: o.x + p.x * o.w, y: o.y + p.y * o.h }));
+          const local = (p: { x: number; y: number }) => ({ left: p.x - o.x, top: p.y - o.y });
+          return (
+            <div className="cl-handles cl-pts" style={{ left: o.x, top: o.y, width: o.w, height: o.h, transform: o.rot ? `rotate(${o.rot}deg)` : undefined }}>
+              {abs.map((p, i) => {
+                const q = abs[(i + 1) % n];
+                if (!closed && i === n - 1) return null;
+                return <div key={`m${i}`} className="cl-pt is-mid" title={tt("Añadir un punto")} style={{ ...local({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }), width: 10 * inv, height: 10 * inv, margin: -5 * inv, borderWidth: 1.5 * inv }}
+                  onPointerDown={(e) => { const a = [...abs.slice(0, i + 1), { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }, ...abs.slice(i + 1)]; begin(e, { kind: "pt", i: i + 1, orig: o, abs: a }); }} />;
+              })}
+              {abs.map((p, i) => <div key={i} className="cl-pt" title={tt("Doble clic para eliminar el punto")} style={{ ...local(p), width: 13 * inv, height: 13 * inv, margin: -6.5 * inv, borderWidth: 2 * inv }}
+                onPointerDown={(e) => begin(e, { kind: "pt", i, orig: o, abs })}
+                onDoubleClick={(e) => {
+                  e.stopPropagation();
+                  if (n <= (closed ? 3 : 2)) return;
+                  const { box, pts } = fitPoints(abs.filter((_, j) => j !== i));
+                  onEdit((els) => els.map((el) => (el.id === o.id ? { ...el, x: Math.round(box.x), y: Math.round(box.y), w: Math.round(box.w), h: Math.round(box.h), pts } as El : el)), true);
+                }} />)}
+            </div>
+          );
+        })()}
+        {drag?.kind === "draw" && <svg className="cl-paths" width={frame.w} height={frame.h} aria-hidden><polyline points={drag.pts.map((p) => p.join(",")).join(" ")} fill="none" stroke="#2F5DA8" strokeWidth={3 * inv} strokeLinecap="round" strokeLinejoin="round" /></svg>}
         {marquee && <div className="cl-marquee" style={{ left: marquee.x, top: marquee.y, width: marquee.w, height: marquee.h, borderWidth: 1.5 * inv }} />}
       </div>
     </div>

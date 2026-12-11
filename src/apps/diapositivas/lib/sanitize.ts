@@ -42,3 +42,39 @@ export function clean(html: string): string {
   cache.set(html, res);
   return res;
 }
+
+/**
+ * Limpieza para incrustaciones (dibujos de Gaudí y escenas de Lope generados por la propia suite):
+ * conserva estilos en línea e imágenes SVG en data URL, y quita scripts, eventos y enlaces activos.
+ */
+export function cleanEmbed(html: string): string {
+  if (typeof DOMParser === "undefined" || !html) return html ?? "";
+  const doc = new DOMParser().parseFromString(`<body>${html}</body>`, "text/html");
+  doc.body.querySelectorAll("script,style,iframe,object,embed,link,meta,form,input,button,svg foreignObject").forEach((n) => n.remove());
+  doc.body.querySelectorAll("*").forEach((n) => {
+    for (const a of Array.from(n.attributes)) {
+      const v = a.value.trim().toLowerCase();
+      if (a.name.startsWith("on") || a.name === "href" || a.name === "srcset" || a.name === "xlink:href") n.removeAttribute(a.name);
+      else if (a.name === "src" && !/^data:image\/(svg\+xml|png|jpeg|webp)/.test(v)) n.removeAttribute(a.name);
+      else if (a.name === "style" && /url\(|expression/.test(v)) n.removeAttribute(a.name);
+    }
+  });
+  return doc.body.innerHTML;
+}
+
+const ICON_TAGS = new Set(["path", "circle", "rect", "line", "polyline", "polygon", "ellipse", "g"]);
+const ICON_ATTRS = new Set(["d", "cx", "cy", "r", "rx", "ry", "x", "y", "x1", "y1", "x2", "y2", "width", "height", "points", "transform", "fill", "stroke-width", "opacity"]);
+/** Nodos de un icono: solo figuras SVG con atributos geométricos. */
+export function cleanIcon(svg: string): string {
+  if (typeof DOMParser === "undefined" || !svg) return "";
+  const doc = new DOMParser().parseFromString(`<svg xmlns="http://www.w3.org/2000/svg">${svg}</svg>`, "image/svg+xml");
+  const out: string[] = [];
+  const walk = (n: Element): string => {
+    const tag = n.tagName.toLowerCase();
+    if (!ICON_TAGS.has(tag)) return "";
+    const attrs = Array.from(n.attributes).filter((a) => ICON_ATTRS.has(a.name) && !/[<>"]|url\(/i.test(a.value)).map((a) => ` ${a.name}="${a.value}"`).join("");
+    return `<${tag}${attrs}>${Array.from(n.children).map(walk).join("")}</${tag}>`;
+  };
+  Array.from(doc.documentElement.children).forEach((c) => out.push(walk(c)));
+  return out.join("");
+}

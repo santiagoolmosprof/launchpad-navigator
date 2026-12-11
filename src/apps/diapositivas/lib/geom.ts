@@ -52,3 +52,40 @@ export const union = (bs: Box[]): Box => {
   return { x, y, w: Math.max(...bs.map((b) => b.x + b.w)) - x, h: Math.max(...bs.map((b) => b.y + b.h)) - y };
 };
 export const hit = (a: Box, b: Box) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+
+/** Trazado de una forma libre: puntos en fracciones del cuadro, rectos o suavizados (Catmull-Rom). */
+export function freePath(pts: { x: number; y: number }[], w: number, h: number, closed = true, smooth = false): string {
+  if (pts.length < 2) return "";
+  const P = pts.map((p) => [p.x * w, p.y * h] as const);
+  if (!smooth || P.length < 3) return `M${P.map(([x, y]) => `${f(x)} ${f(y)}`).join("L")}${closed ? "Z" : ""}`;
+  const n = P.length, at = (i: number) => (closed ? P[(i + n) % n] : P[Math.max(0, Math.min(n - 1, i))]);
+  let d = `M${f(P[0][0])} ${f(P[0][1])}`;
+  const segs = closed ? n : n - 1;
+  for (let i = 0; i < segs; i++) {
+    const p0 = at(i - 1), p1 = at(i), p2 = at(i + 1), p3 = at(i + 2);
+    const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6], c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
+    d += `C${f(c1[0])} ${f(c1[1])} ${f(c2[0])} ${f(c2[1])} ${f(p2[0])} ${f(p2[1])}`;
+  }
+  return d + (closed ? "Z" : "");
+}
+
+/** Normaliza puntos absolutos (unidades de diseño) a su caja: devuelve la caja y los puntos en fracciones. */
+export function fitPoints(abs: { x: number; y: number }[]): { box: Box; pts: { x: number; y: number }[] } {
+  const xs = abs.map((p) => p.x), ys = abs.map((p) => p.y);
+  const x = Math.min(...xs), y = Math.min(...ys), w = Math.max(1, Math.max(...xs) - x), h = Math.max(1, Math.max(...ys) - y);
+  return { box: { x, y, w, h }, pts: abs.map((p) => ({ x: (p.x - x) / w, y: (p.y - y) / h })) };
+}
+
+/** Simplifica un trazo a mano (Ramer-Douglas-Peucker). */
+export function simplify(pts: { x: number; y: number }[], eps = 4): { x: number; y: number }[] {
+  if (pts.length < 3) return pts;
+  const [a, b] = [pts[0], pts[pts.length - 1]];
+  let idx = 0, max = 0;
+  const L = Math.hypot(b.x - a.x, b.y - a.y);
+  for (let i = 1; i < pts.length - 1; i++) {
+    const p = pts[i], d = L < 1e-6 ? Math.hypot(p.x - a.x, p.y - a.y) : Math.abs((b.y - a.y) * p.x - (b.x - a.x) * p.y + b.x * a.y - b.y * a.x) / L;
+    if (d > max) { max = d; idx = i; }
+  }
+  if (max <= eps) return [a, b];
+  return [...simplify(pts.slice(0, idx + 1), eps).slice(0, -1), ...simplify(pts.slice(idx), eps)];
+}

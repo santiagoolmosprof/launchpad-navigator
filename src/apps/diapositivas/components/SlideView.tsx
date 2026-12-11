@@ -1,12 +1,12 @@
 /** Dibujo de una diapositiva y de sus elementos (lienzo, miniaturas, presentación e impresión). */
-import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, memo, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { EASE, keyframes, play, stateAt, stepsOf, timeline } from "../lib/anim";
 import { morphPairs } from "../lib/morph";
 import { Music, Pause, Play } from "lucide-react";
-import { DEFAULT_FRAME, bgOf, color, fontCss, layoutBg, underOf, type El, type Footer, type Frame, type ImageEl, type MediaEl, type Slide, type TextStyle, type Theme } from "../lib/model";
-import { shapePath } from "../lib/geom";
+import { DEFAULT_FRAME, bgOf, color, fontCss, layoutBg, underOf, type Border, type El, type Footer, type Grad, type TableEl, type Frame, type ImageEl, type MediaEl, type Slide, type TextStyle, type Theme } from "../lib/model";
+import { freePath, shapePath } from "../lib/geom";
 import { ChartSvg } from "../lib/chart";
-import { clean } from "../lib/sanitize";
+import { clean, cleanEmbed, cleanIcon } from "../lib/sanitize";
 
 /**
  * Sincronía de vídeo y audio entre la vista del orador y la ventana del público. El orador
@@ -33,29 +33,75 @@ export function textCss(st: TextStyle | undefined, t: Theme, pad = 0): React.CSS
   };
 }
 
+/** Degradado como fondo CSS. */
+export function gradCss(g: Grad, t: Theme): string {
+  const a = color(g.from, t), b = color(g.to, t);
+  return g.type === "radial" ? `radial-gradient(circle at center, ${a}, ${b})` : `linear-gradient(${g.angle + 90}deg, ${a}, ${b})`;
+}
+/** Borde como CSS. */
+export function borderCss(b: Border | undefined, t: Theme): React.CSSProperties {
+  if (!b || !b.w) return b?.radius ? { borderRadius: b.radius } : {};
+  return { border: `${b.w}px ${b.dash === "dash" ? "dashed" : b.dash === "dot" ? "dotted" : "solid"} ${color(b.color, t)}`, borderRadius: b.radius, boxSizing: "border-box" };
+}
+const dashArray = (d: string | undefined, w: number) => (d === "dash" ? `${w * 3} ${w * 2}` : d === "dot" ? `0 ${w * 2}` : undefined);
+
+/** Degradado SVG (en el sistema de la caja del objeto). */
+function SvgGrad({ id, g, t }: { id: string; g: Grad; t: Theme }) {
+  if (g.type === "radial") return <radialGradient id={id}><stop offset="0" stopColor={color(g.from, t)} /><stop offset="1" stopColor={color(g.to, t)} /></radialGradient>;
+  const a = (g.angle * Math.PI) / 180, dx = Math.cos(a) / 2, dy = Math.sin(a) / 2;
+  return <linearGradient id={id} x1={0.5 - dx} y1={0.5 - dy} x2={0.5 + dx} y2={0.5 + dy}><stop offset="0" stopColor={color(g.from, t)} /><stop offset="1" stopColor={color(g.to, t)} /></linearGradient>;
+}
+
+/** Celdas de una tabla con combinaciones: qué celdas se dibujan y con qué extensión. */
+export function tableCells(el: TableEl): { r: number; c: number; rs: number; cs: number }[][] {
+  const covered = new Set<string>(), out: { r: number; c: number; rs: number; cs: number }[][] = [];
+  const nr = el.rows.length, nc = Math.max(0, ...el.rows.map((r) => r.length));
+  for (const m of el.merges ?? []) for (let i = m.r; i < Math.min(nr, m.r + m.rs); i++) for (let j = m.c; j < Math.min(nc, m.c + m.cs); j++) if (i !== m.r || j !== m.c) covered.add(`${i},${j}`);
+  for (let i = 0; i < nr; i++) {
+    const row: { r: number; c: number; rs: number; cs: number }[] = [];
+    for (let j = 0; j < nc; j++) {
+      if (covered.has(`${i},${j}`)) continue;
+      const m = el.merges?.find((x) => x.r === i && x.c === j);
+      row.push({ r: i, c: j, rs: m ? Math.min(m.rs, nr - i) : 1, cs: m ? Math.min(m.cs, nc - j) : 1 });
+    }
+    out.push(row);
+  }
+  return out;
+}
+
 /** Contenido de un elemento, sin posición (la pone quien lo envuelve). */
 export const ElBody = memo(function ElBody({ el, theme, hideText, live }: { el: El; theme: Theme; hideText?: boolean; live?: boolean }) {
-  const html = useMemo(() => ("html" in el && el.html ? clean(el.html) : ""), [el]);
+  const html = useMemo(() => ("html" in el && el.html && el.kind !== "embed" ? clean(el.html) : ""), [el]);
+  const gid = useId().replace(/:/g, "");
   switch (el.kind) {
     case "text": return (
-      <div className="cl-text" style={{ ...textCss(el.style, theme, el.pad ?? 0), background: el.fill ? color(el.fill, theme) : undefined }}>
+      <div className="cl-text" style={{ ...textCss(el.style, theme, el.pad ?? 0), background: el.grad ? gradCss(el.grad, theme) : el.fill ? color(el.fill, theme) : undefined, ...borderCss(el.border, theme) }}>
         {!hideText && <div className="cl-rich" dangerouslySetInnerHTML={{ __html: html }} />}
       </div>
     );
-    case "shape": return (
+    case "shape": {
+      if (el.icon) return (
+        <svg className="cl-svg" viewBox="0 0 24 24" fill="none" stroke={color(el.fill, theme)} strokeWidth={el.strokeW || 2} strokeLinecap="round" strokeLinejoin="round" dangerouslySetInnerHTML={{ __html: cleanIcon(el.icon) }} />
+      );
+      const fill = el.grad ? `url(#g${gid})` : color(el.fill, theme, "transparent");
+      const sw = el.strokeW ?? 0;
+      const d = el.pts ? freePath(el.pts, el.w, el.h, el.closed !== false, el.smooth) : shapePath(el.shape, el.w, el.h, el.flip);
+      return (
       <>
-        <svg className="cl-svg" width={el.w} height={el.h} viewBox={`0 0 ${el.w} ${el.h}`} preserveAspectRatio="none">
-          <path d={shapePath(el.shape, el.w, el.h, el.flip)} fill={color(el.fill, theme, "transparent")} stroke={el.stroke ? color(el.stroke, theme) : "none"} strokeWidth={el.strokeW ?? 0} vectorEffect="non-scaling-stroke" />
+        <svg className="cl-svg" width={el.w} height={el.h} viewBox={`0 0 ${el.w} ${el.h}`} preserveAspectRatio="none" style={{ overflow: "visible" }}>
+          {el.grad && <defs><SvgGrad id={`g${gid}`} g={el.grad} t={theme} /></defs>}
+          <path d={d} fill={el.pts && el.closed === false ? "none" : fill} stroke={el.stroke ? color(el.stroke, theme) : "none"} strokeWidth={sw} strokeDasharray={dashArray(el.dash, sw)} strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
         </svg>
         {html && !hideText && <div className="cl-text cl-shape-text" style={textCss({ align: "center", valign: "middle", color: "@altInk", ...el.style }, theme, 24)}><div className="cl-rich" dangerouslySetInnerHTML={{ __html: html }} /></div>}
       </>
-    );
+    ); }
     case "image": {
       const c = el.crop, filter = imgFilter(el);
-      if (!c) return <img className="cl-img" src={el.src} alt={el.alt ?? ""} draggable={false} style={{ objectFit: el.fit ?? "cover", borderRadius: el.radius ?? 0, filter }} />;
+      const bd = borderCss(el.border, theme);
+      if (!c) return <img className="cl-img" src={el.src} alt={el.alt ?? ""} draggable={false} style={{ objectFit: el.fit ?? "cover", borderRadius: el.radius ?? 0, filter, ...bd }} />;
       const fw = 1 / Math.max(0.05, 1 - c.l - c.r), fh = 1 / Math.max(0.05, 1 - c.t - c.b);
       return (
-        <div className="cl-img-crop" style={{ borderRadius: el.radius ?? 0 }}>
+        <div className="cl-img-crop" style={{ borderRadius: el.radius ?? 0, ...bd }}>
           <img src={el.src} alt={el.alt ?? ""} draggable={false} style={{ width: `${fw * 100}%`, height: `${fh * 100}%`, left: `${-c.l * fw * 100}%`, top: `${-c.t * fh * 100}%`, filter }} />
         </div>
       );
@@ -75,15 +121,23 @@ export const ElBody = memo(function ElBody({ el, theme, hideText, live }: { el: 
       const acc = color(el.accent ?? "@a1", theme);
       const fs = el.size ?? 28;
       return (
-        <table className="cl-table" style={{ fontFamily: fontCss("@body", theme), fontSize: fs, color: theme.ink, "--cl-acc": acc, "--cl-line": `${theme.muted}55` } as React.CSSProperties}>
-          <tbody>{el.rows.map((r, i) => <tr key={i} className={i === 0 && el.header !== false ? "is-head" : undefined}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>)}</tbody>
+        <table className={`cl-table is-${el.tstyle ?? "banded"}${el.firstCol ? " has-first" : ""}`} style={{ fontFamily: fontCss("@body", theme), fontSize: fs, color: theme.ink, "--cl-acc": acc, "--cl-line": `${theme.muted}55`, ...borderCss(el.border, theme) } as React.CSSProperties}>
+          <tbody>{tableCells(el).map((row, i) => <tr key={i} style={{ height: `${100 / Math.max(1, el.rows.length)}%` }} className={i === 0 && el.header !== false ? "is-head" : undefined}>{row.map((c) => <td key={c.c} rowSpan={c.rs > 1 ? c.rs : undefined} colSpan={c.cs > 1 ? c.cs : undefined} className={c.c === 0 ? "is-first" : undefined}>{el.rows[c.r]?.[c.c] ?? ""}</td>)}</tr>)}</tbody>
         </table>
       );
     }
     case "chart": return <ChartSvg el={el} theme={theme} />;
     case "media": return live ? <LiveMedia el={el} theme={theme} /> : <MediaStill el={el} theme={theme} />;
+    case "embed": return <EmbedBody html={el.html} title={el.title} />;
   }
 });
+
+/** Incrustación de Gaudí o Lope: la copia guardada (SVG o HTML ya saneado al crearla). */
+function EmbedBody({ html, title }: { html: string; title: string }) {
+  const safe = useMemo(() => cleanEmbed(html), [html]);
+  const img = /^\s*<img\b/i.test(safe);
+  return <div className={`cl-embed${img ? " is-img" : " is-doc"}`} aria-label={title} dangerouslySetInnerHTML={{ __html: safe }} />;
+}
 
 /** Vídeo o audio en reposo (lienzo, miniaturas e impresión): el fotograma o un icono. */
 function MediaStill({ el, theme }: { el: MediaEl; theme: Theme }) {

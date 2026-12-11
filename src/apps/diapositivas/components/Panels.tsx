@@ -2,12 +2,12 @@
 import { useEffect, useRef, useState } from "react";
 import {
   AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter,
-  ArrowDown, ArrowUp, BringToFront, ChevronsDown, ChevronsUp, Copy, EyeOff, Group, ImageUp, LayoutTemplate, Lock, Minus, Plus, RotateCw, SendToBack, Trash2, Type, Ungroup, Unlock, Upload, X,
+  ArrowDown, ArrowUp, BringToFront, ChevronsDown, ChevronsUp, Copy, EyeOff, Group, ImageUp, LayoutTemplate, Lock, Minus, Plus, RotateCw, SendToBack, TableCellsMerge, TableCellsSplit, Trash2, Type, Ungroup, Unlock, Upload, X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { tt } from "@/suite/i18n";
-import { DEFAULT_FRAME, MAIN_MASTER, MAX_SIDE, MIN_SIDE, UNITS_PER_IN, clampSide, cloneEls, elId, getMaster, sizeDims, type FitMode, FONTS, LAYOUTS, SH, SIZES, SW, THEMES, THEME_COLORS, color, frameOf, layoutEls, layoutBg, newSlide, resizeDeck, resizeEls, type AnimKind, type OutKind, type EmphKind, type FxStart, type Fx, type EnterFx, type Dir, type ChartEl, type El, type Frame, type LayoutId, type SizeId, type Slide, type TableEl, type TextStyle, type Theme, type ThemeId, type TransKind, type Deck } from "../lib/model";
-import { SlideStage } from "./SlideView";
+import { DEFAULT_FRAME, MAIN_MASTER, MAX_SIDE, MIN_SIDE, UNITS_PER_IN, clampSide, cloneEls, elId, getMaster, sizeDims, type FitMode, FONTS, LAYOUTS, SH, SIZES, SW, THEMES, THEME_COLORS, color, frameOf, layoutEls, layoutBg, newSlide, resizeDeck, resizeEls, type AnimKind, type OutKind, type EmphKind, type FxStart, type Fx, type EnterFx, type Dir, type Border, type ChartEl, type El, type Grad, type Merge, type ShapeEl, type Frame, type LayoutId, type SizeId, type Slide, type TableEl, type TextStyle, type Theme, type ThemeId, type TransKind, type Deck } from "../lib/model";
+import { SlideStage, tableCells } from "./SlideView";
 import { nextOrder, reorder, sequence, timeline } from "../lib/anim";
 import { fontChoices, googleFont, readFontFile, registerFonts, styleCount } from "../lib/fonts";
 
@@ -408,6 +408,20 @@ function TextSection({ st, theme, set, deck }: { st: TextStyle; theme: Theme; se
 
 function TableEditor({ el, set }: { el: TableEl; set: (f: (e: TableEl) => TableEl) => void }) {
   const cols = Math.max(1, ...el.rows.map((r) => r.length));
+  const [cur, setCur] = useState<{ r: number; c: number } | null>(null);
+  const cells = tableCells(el);
+  const covered = new Set<string>();
+  cells.flat().forEach((c) => { for (let i = c.r; i < c.r + c.rs; i++) for (let j = c.c; j < c.c + c.cs; j++) if (i !== c.r || j !== c.c) covered.add(`${i},${j}`); });
+  const mergeAt = cur ? cells.flat().find((c) => c.r === cur.r && c.c === cur.c) : undefined;
+  const grow = (dr: number, dc: number) => cur && mergeAt && set((e) => {
+    const rs = mergeAt.rs + dr, cs = mergeAt.cs + dc;
+    if (cur.r + rs > e.rows.length || cur.c + cs > cols) return e;
+    // Absorbe las combinaciones que caigan dentro del nuevo bloque
+    const inside = (m: Merge) => m.r >= cur.r && m.c >= cur.c && m.r < cur.r + rs && m.c < cur.c + cs;
+    const rest = (e.merges ?? []).filter((m) => !(m.r === cur.r && m.c === cur.c) && !inside(m));
+    return { ...e, merges: [...rest, { r: cur.r, c: cur.c, rs, cs }] };
+  });
+  const split = () => cur && set((e) => ({ ...e, merges: (e.merges ?? []).filter((m) => !(m.r === cur.r && m.c === cur.c)) || undefined }));
   const setCell = (i: number, j: number, v: string) => set((e) => ({ ...e, rows: e.rows.map((r, a) => (a === i ? Array.from({ length: cols }, (_, b) => (b === j ? v : r[b] ?? "")) : r)) }));
   const paste = (i: number, j: number, ev: React.ClipboardEvent) => {
     const txt = ev.clipboardData.getData("text/plain");
@@ -424,13 +438,18 @@ function TableEditor({ el, set }: { el: TableEl; set: (f: (e: TableEl) => TableE
   return (
     <Section title={tt("Datos de la tabla")}>
       <div className="cl-grid-edit" style={{ gridTemplateColumns: `repeat(${cols}, minmax(70px, 1fr))` }}>
-        {el.rows.map((r, i) => Array.from({ length: cols }, (_, j) => <input key={`${i}-${j}`} className={i === 0 && el.header !== false ? "is-head" : ""} value={r[j] ?? ""} onChange={(e) => setCell(i, j, e.target.value)} onPaste={(e) => paste(i, j, e)} aria-label={tt("Fila {0}, columna {1}", i + 1, j + 1)} />))}
+        {el.rows.map((r, i) => Array.from({ length: cols }, (_, j) => covered.has(`${i},${j}`) ? <span key={`${i}-${j}`} className="cl-cell-covered" aria-hidden /> : <input key={`${i}-${j}`} className={`${i === 0 && el.header !== false ? "is-head" : ""}${cur?.r === i && cur?.c === j ? " is-cur" : ""}`} onFocus={() => setCur({ r: i, c: j })} value={r[j] ?? ""} onChange={(e) => setCell(i, j, e.target.value)} onPaste={(e) => paste(i, j, e)} aria-label={tt("Fila {0}, columna {1}", i + 1, j + 1)} />))}
       </div>
       <div className="cl-row">
         <button type="button" className="cl-small" onClick={() => set((e) => ({ ...e, rows: [...e.rows, Array(cols).fill("")], h: e.h + e.h / Math.max(1, e.rows.length) }))}><Plus size={12} /> {tt("Fila")}</button>
         <button type="button" className="cl-small" disabled={el.rows.length < 2} onClick={() => set((e) => ({ ...e, rows: e.rows.slice(0, -1), h: e.h - e.h / e.rows.length }))}><Minus size={12} /> {tt("Fila")}</button>
         <button type="button" className="cl-small" onClick={() => set((e) => ({ ...e, rows: e.rows.map((r) => [...r, ""]) }))}><Plus size={12} /> {tt("Columna")}</button>
         <button type="button" className="cl-small" disabled={cols < 2} onClick={() => set((e) => ({ ...e, rows: e.rows.map((r) => r.slice(0, cols - 1)) }))}><Minus size={12} /> {tt("Columna")}</button>
+      </div>
+      <div className="cl-row">
+        <button type="button" className="cl-small" disabled={!mergeAt || cur!.c + mergeAt.cs >= cols} onClick={() => grow(0, 1)}><TableCellsMerge size={12} /> {tt("Combinar a la derecha")}</button>
+        <button type="button" className="cl-small" disabled={!mergeAt || cur!.r + mergeAt.rs >= el.rows.length} onClick={() => grow(1, 0)}><TableCellsMerge size={12} /> {tt("Combinar abajo")}</button>
+        <button type="button" className="cl-small" disabled={!mergeAt || (mergeAt.rs === 1 && mergeAt.cs === 1)} onClick={split}><TableCellsSplit size={12} /> {tt("Separar")}</button>
       </div>
       <label className="cl-check"><input type="checkbox" checked={el.header !== false} onChange={(e) => set((x) => ({ ...x, header: e.target.checked }))} /> {tt("Primera fila como encabezado")}</label>
       <p className="cl-hint">{tt("Puedes pegar aquí un rango copiado de Cajal o de Excel.")}</p>
@@ -520,12 +539,24 @@ function FormatPanel({ deck, sel, theme, editEls, arrange, align, remove, duplic
           <ColorField label={tt("Relleno")} none value={first.kind === "shape" ? first.fill : first.kind === "text" ? first.fill ?? "@none" : undefined} theme={theme} onChange={(c) => editEls((e) => (e.kind === "shape" ? { ...e, fill: c ?? "@none" } : e.kind === "text" ? { ...e, fill: c === "@none" ? undefined : c } : e))} />
         </div>
       )}
+      {same === "text" && first.kind === "text" && <>
+        <GradEditor g={first.grad} base={first.fill} theme={theme} set={(g) => editEls((e) => (e.kind === "text" ? { ...e, grad: g } : e))} />
+        <BorderEditor b={first.border} theme={theme} set={(b) => editEls((e) => (e.kind === "text" ? { ...e, border: b } : e))} />
+      </>}
       {same === "shape" && first.kind === "shape" && <>
         <div className="cl-row"><span className="cl-lbl">{tt("Borde")}</span>
           <ColorField label={tt("Color del borde")} none value={first.stroke ?? "@none"} theme={theme} onChange={(c) => editEls((e) => (e.kind === "shape" ? { ...e, stroke: c === "@none" ? undefined : c, strokeW: e.strokeW || 4 } : e))} />
           <Num label={tt("Grosor")} value={first.strokeW ?? 0} min={0} max={60} onChange={(n) => editEls((e) => (e.kind === "shape" ? { ...e, strokeW: n } : e))} />
         </div>
-        {(first.shape === "quarter" || first.shape === "half") && <button type="button" className="cl-small" onClick={() => editEls((e) => (e.kind === "shape" ? { ...e, flip: (((e.flip ?? 0) + 1) % 4) as 0 | 1 | 2 | 3 } : e))}><RotateCw size={12} /> {tt("Girar orientación")}</button>}
+        {!first.icon && <div className="cl-row"><select className="st-input cl-select" aria-label={tt("Estilo del borde")} value={first.dash ?? "solid"} onChange={(ev) => editEls((e) => (e.kind === "shape" ? { ...e, dash: ev.target.value === "solid" ? undefined : ev.target.value as ShapeEl["dash"] } : e))}>{DASHES.map(([id, l]) => <option key={id} value={id}>{tt(l)}</option>)}</select></div>}
+        {!first.icon && <GradEditor g={first.grad} base={first.fill} theme={theme} set={(g) => editEls((e) => (e.kind === "shape" ? { ...e, grad: g } : e))} />}
+        {first.pts && <>
+          <label className="cl-check"><input type="checkbox" checked={!!first.smooth} onChange={(ev) => editEls((e) => (e.kind === "shape" ? { ...e, smooth: ev.target.checked || undefined } : e))} /> {tt("Curvas suaves")}</label>
+          <label className="cl-check"><input type="checkbox" checked={first.closed !== false} onChange={(ev) => editEls((e) => (e.kind === "shape" ? { ...e, closed: ev.target.checked ? undefined : false } : e))} /> {tt("Forma cerrada")}</label>
+          <p className="cl-hint">{tt("Arrastra los puntos para editar la forma. Doble clic en un punto lo elimina; doble clic en un lado añade uno.")}</p>
+        </>}
+        {first.icon && <p className="cl-hint">{tt("El color de relleno pinta el icono; el grosor del borde cambia el trazo.")}</p>}
+        {(first.shape === "quarter" || first.shape === "half") && !first.pts && !first.icon && <button type="button" className="cl-small" onClick={() => editEls((e) => (e.kind === "shape" ? { ...e, flip: (((e.flip ?? 0) + 1) % 4) as 0 | 1 | 2 | 3 } : e))}><RotateCw size={12} /> {tt("Girar orientación")}</button>}
       </>}
       {same === "line" && first.kind === "line" && <>
         <div className="cl-row"><span className="cl-lbl">{tt("Color")}</span><ColorField label={tt("Color de la línea")} value={first.stroke} theme={theme} onChange={(c) => editEls((e) => (e.kind === "line" ? { ...e, stroke: c ?? "@ink" } : e))} />
@@ -539,6 +570,7 @@ function FormatPanel({ deck, sel, theme, editEls, arrange, align, remove, duplic
           <button type="button" className={first.fit === "contain" ? "is-on" : ""} onClick={() => editEls((e) => (e.kind === "image" ? { ...e, fit: "contain" } : e))}>{tt("Encajar")}</button>
         </div>
         <div className="cl-row"><Num label={tt("Esquinas")} value={first.radius ?? 0} min={0} max={540} onChange={(n) => editEls((e) => (e.kind === "image" ? { ...e, radius: n || undefined } : e))} /></div>
+        <BorderEditor b={first.border ? { ...first.border, radius: undefined } : undefined} theme={theme} set={(b) => editEls((e) => (e.kind === "image" ? { ...e, border: b ? { ...b, radius: e.radius } : undefined } : e))} />
         {one && <button type="button" className="cl-small" onClick={replaceImage}><ImageUp size={12} /> {tt("Cambiar imagen…")}</button>}
         {one && <CropEditor crop={first.crop} set={(c) => editEls((e) => {
           if (e.kind !== "image") return e;
@@ -565,6 +597,11 @@ function FormatPanel({ deck, sel, theme, editEls, arrange, align, remove, duplic
       {same === "table" && first.kind === "table" && <>
         <div className="cl-row"><span className="cl-lbl">{tt("Encabezado")}</span><ColorField label={tt("Color del encabezado")} value={first.accent ?? "@a1"} theme={theme} onChange={(c) => editEls((e) => (e.kind === "table" ? { ...e, accent: c } : e))} />
           <Num label={tt("Tamaño")} value={first.size ?? 28} min={10} max={80} onChange={(n) => editEls((e) => (e.kind === "table" ? { ...e, size: n } : e))} /></div>
+        <div className="cl-tstyles" role="radiogroup" aria-label={tt("Estilo de tabla")}>
+          {TSTYLES.map(([id, l]) => <button key={id} type="button" role="radio" aria-checked={(first.tstyle ?? "banded") === id} className={`cl-tstyle is-${id}${(first.tstyle ?? "banded") === id ? " is-on" : ""}`} style={{ "--cl-acc": color(first.accent ?? "@a1", theme) } as React.CSSProperties} onClick={() => editEls((e) => (e.kind === "table" ? { ...e, tstyle: id } : e))} title={tt(l)}><i /><i /><i /><span>{tt(l)}</span></button>)}
+        </div>
+        <label className="cl-check"><input type="checkbox" checked={!!first.firstCol} onChange={(ev) => editEls((e) => (e.kind === "table" ? { ...e, firstCol: ev.target.checked || undefined } : e))} /> {tt("Resaltar la primera columna")}</label>
+        <BorderEditor b={first.border} theme={theme} set={(b) => editEls((e) => (e.kind === "table" ? { ...e, border: b } : e))} />
       </>}
       {same !== "line" && <label className="cl-check"><input type="checkbox" checked={!!first.shadow} onChange={(ev) => editEls((e) => ({ ...e, shadow: ev.target.checked || undefined }))} /> {tt("Sombra")}</label>}
       <div className="cl-row"><span className="cl-lbl">{tt("Opacidad")}</span><input type="range" min={0} max={100} value={Math.round((first.opacity ?? 1) * 100)} onChange={(ev) => editEls((e) => ({ ...e, opacity: Number(ev.target.value) >= 100 ? undefined : Number(ev.target.value) / 100 }))} aria-label={tt("Opacidad")} /><em className="cl-pct">{Math.round((first.opacity ?? 1) * 100)} %</em></div>
@@ -573,6 +610,39 @@ function FormatPanel({ deck, sel, theme, editEls, arrange, align, remove, duplic
     {one && <LinkSection deck={deck} link={one.link} set={(l) => editEls((e) => ({ ...e, link: l }))} />}
     {one?.kind === "table" && <TableEditor el={one} set={(f) => editEls((e) => (e.kind === "table" ? f(e) : e))} />}
     {one?.kind === "chart" && <ChartEditor el={one} set={(f) => editEls((e) => (e.kind === "chart" ? f(e) : e))} />}
+  </>;
+}
+
+/** Degradado de relleno (formas y textos). */
+function GradEditor({ g, theme, base, set }: { g?: Grad; theme: Theme; base?: string; set: (g: Grad | undefined) => void }) {
+  return <>
+    <label className="cl-check"><input type="checkbox" checked={!!g} onChange={(ev) => set(ev.target.checked ? { type: "linear", angle: 90, from: base && base !== "@none" ? base : "@a1", to: "@a2" } : undefined)} /> {tt("Degradado")}</label>
+    {g && <>
+      <div className="cl-row cl-seg" role="group" aria-label={tt("Tipo de degradado")}>
+        <button type="button" className={g.type === "linear" ? "is-on" : ""} onClick={() => set({ ...g, type: "linear" })}>{tt("Lineal")}</button>
+        <button type="button" className={g.type === "radial" ? "is-on" : ""} onClick={() => set({ ...g, type: "radial" })}>{tt("Radial")}</button>
+      </div>
+      <div className="cl-row"><span className="cl-lbl">{tt("De")}</span><ColorField label={tt("Color inicial")} value={g.from} theme={theme} onChange={(c) => set({ ...g, from: c ?? g.from })} />
+        <span className="cl-lbl">{tt("a")}</span><ColorField label={tt("Color final")} value={g.to} theme={theme} onChange={(c) => set({ ...g, to: c ?? g.to })} /></div>
+      {g.type === "linear" && <div className="cl-row"><Num label={tt("Ángulo")} value={g.angle} min={0} max={360} suffix="°" onChange={(n) => set({ ...g, angle: n })} />
+        <button type="button" className="cl-small" onClick={() => set({ ...g, from: g.to, to: g.from })}>{tt("Invertir")}</button></div>}
+    </>}
+  </>;
+}
+
+const TSTYLES = [["banded", "Bandas"], ["lines", "Líneas"], ["grid", "Cuadrícula"], ["minimal", "Mínimo"], ["accent", "Color"]] as const;
+const DASHES = [["solid", "Continuo"], ["dash", "Rayas"], ["dot", "Puntos"]] as const;
+/** Borde de imágenes, textos y tablas. */
+function BorderEditor({ b, theme, set }: { b?: Border; theme: Theme; set: (b: Border | undefined) => void }) {
+  const v = b ?? { color: "@ink", w: 0 };
+  const put = (n: Partial<Border>) => { const x = { ...v, ...n }; set(x.w || x.radius ? x : undefined); };
+  return <>
+    <div className="cl-row"><span className="cl-lbl">{tt("Borde")}</span><ColorField label={tt("Color del borde")} value={v.color} theme={theme} onChange={(c) => put({ color: c ?? "@ink", w: v.w || 4 })} />
+      <Num label={tt("Grosor")} value={v.w} min={0} max={60} onChange={(n) => put({ w: n })} /></div>
+    <div className="cl-row">
+      <select className="st-input cl-select" aria-label={tt("Estilo del borde")} value={v.dash ?? "solid"} onChange={(ev) => put({ dash: ev.target.value === "solid" ? undefined : ev.target.value as Border["dash"] })}>{DASHES.map(([id, l]) => <option key={id} value={id}>{tt(l)}</option>)}</select>
+      <Num label={tt("Esquinas")} value={v.radius ?? 0} min={0} max={540} onChange={(n) => put({ radius: n || undefined })} />
+    </div>
   </>;
 }
 
