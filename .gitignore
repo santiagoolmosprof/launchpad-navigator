@@ -27,3 +27,5 @@ backup/
 /atelier-netlify.zip
 /gremio-netlify.zip
 /preview-banner-*.mp4
+test-results/
+playwright-report/

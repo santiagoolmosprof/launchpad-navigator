@@ -87,9 +87,11 @@ export const SUITE_APPS: SuiteApp[] = [
   {
     id: "foto",
     name: "Goya",
-    kind: tt("Edición de imagen"),
-    description: tt("Retoque de fotos por capas, ajustes y filtros."),
+    kind: tt("Pintura digital"),
+    description: tt("Pintura e imagen por capas, con presión, máscaras y ajustes."),
     icon: Image,
+    path: "/foto",
+    files: tt("Mis cuadros"),
     color: PALETTES.foto.main,
   },
 ];

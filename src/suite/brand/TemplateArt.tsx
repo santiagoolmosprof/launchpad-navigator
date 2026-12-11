@@ -44,6 +44,15 @@ const ARTS: Partial<Record<PaletteId, Record<string, Art>>> = {
     portfolio: (t) => <><rect width="56" height="56" fill={t.dark} /><rect x="8" y="8" width="19" height="19" fill={CREAM} /><rect x="29" y="8" width="19" height="19" fill={t.light} /><rect x="8" y="29" width="19" height="19" fill={t.medium} /><circle cx="38.5" cy="38.5" r="9.5" fill={CREAM} /></>,
     sample: (t) => <><rect width="56" height="56" fill={t.medium} /><path d="M8 48V8a40 40 0 0 1 40 40z" fill={CREAM} /><path d="M8 48V28a20 20 0 0 1 20 20z" fill={t.dark} /></>,
   },
+  foto: {
+    blank: (t) => <><rect width="56" height="56" fill={t.sel} /><rect x="9" y="12" width="38" height="32" fill={CREAM} /><circle cx="47" cy="44" r="12" fill={t.main} /></>,
+    a4: (t) => <><rect width="56" height="56" fill={t.light} /><rect x="15" y="6" width="26" height="44" fill={CREAM} /><path d="M15 50V32a14 14 0 0 1 26 0v18z" fill={t.dark} /></>,
+    square: (t) => <><rect width="56" height="56" fill={t.sel} /><rect x="10" y="10" width="36" height="36" fill={t.dark} /><circle cx="28" cy="28" r="11" fill={CREAM} /></>,
+    hd: (t) => <><rect width="56" height="56" fill={t.dark} /><rect x="6" y="15" width="44" height="26" fill={t.light} /><path d="M6 41l14-14 10 10 6-6 14 10z" fill={t.main} /><circle cx="40" cy="23" r="4" fill={CREAM} /></>,
+    portrait: (t) => <><rect width="56" height="56" fill={t.sel} /><rect x="13" y="6" width="30" height="44" fill={t.medium} /><circle cx="28" cy="22" r="7" fill={CREAM} /><path d="M17 50a11 11 0 0 1 22 0z" fill={t.dark} /></>,
+    texture: (t) => <><rect width="56" height="56" fill={t.light} />{[[8, 8], [28, 8], [8, 28], [28, 28]].map(([x, y], i) => <rect key={i} x={x} y={y} width="20" height="20" fill={i % 3 ? CREAM : t.dark} />)}</>,
+    sample: (t) => <><rect width="56" height="56" fill={t.medium} /><path d="M0 44l18-22 12 14 8-8 18 16v12H0z" fill={t.dark} /><circle cx="40" cy="16" r="7" fill={CREAM} /></>,
+  },
   vector: {
     illustration: (t) => <><rect width="56" height="56" fill={t.sel} /><circle cx="37" cy="21" r="12" fill={t.main} /><path d="M8 46L24 16l16 30z" fill={t.dark} /></>,
     poster: (t) => <><rect width="56" height="56" fill={t.medium} /><rect x="14" y="5" width="28" height="46" fill={CREAM} /><circle cx="28" cy="22" r="9" fill={t.main} /><rect x="19" y="38" width="18" height="3" fill={t.dark} /></>,

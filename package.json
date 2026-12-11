@@ -11,7 +11,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "collab-server": "node server/collab-server.mjs"
+    "collab-server": "node server/collab-server.mjs",
+    "test:goya": "playwright test -c e2e/goya/playwright.config.ts"
   },
   "dependencies": {
     "@fontsource/arimo": "^5.3.0",
@@ -88,6 +89,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.32.0",
+    "@playwright/test": "^1.65.2",
     "@testing-library/jest-dom": "^6.6.0",
     "@testing-library/react": "^16.0.0",
     "@types/node": "^22.16.5",

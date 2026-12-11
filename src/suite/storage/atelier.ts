@@ -12,8 +12,8 @@ export const ATELIER_MIME = "application/vnd.gremio+json";
 export const ATELIER_ACCEPT = ".gremio,.atelier";
 export const ATELIER_FORMAT_VERSION = 1;
 
-export type AtelierKind = "folio" | "guion" | "vector" | "hojas" | "diapositivas";
-export const ATELIER_KINDS: AtelierKind[] = ["folio", "guion", "vector", "hojas", "diapositivas"];
+export type AtelierKind = "folio" | "guion" | "vector" | "hojas" | "diapositivas" | "foto";
+export const ATELIER_KINDS: AtelierKind[] = ["folio", "guion", "vector", "hojas", "diapositivas", "foto"];
 
 export interface AtelierMeta {
   id: string;

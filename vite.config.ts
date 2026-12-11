@@ -39,17 +39,20 @@ export default defineConfig({
           { name: "Gaudí", url: "/vector", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
           { name: "Pardo", url: "/folio", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
           { name: "Lope", url: "/guion", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
+          { name: "Goya", url: "/foto", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
         ],
         file_handlers: [
           { action: "/", accept: { "application/vnd.gremio+json": [".gremio"], "application/vnd.atelier+json": [".atelier"] } },
         ],
       },
       workbox: {
-        globPatterns: ["**/*.{js,css,html,svg,png,ico,woff,woff2,ttf,json}"],
+        globPatterns: ["**/*.{js,css,html,svg,png,jpg,ico,woff,woff2,ttf,json}"],
         maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
         navigateFallback: "/index.html",
         navigateFallbackDenylist: [/^\/api\//],
         cleanupOutdatedCaches: true,
+        // La primera instalación controla ya la pestaña abierta (sin conexión desde la primera visita).
+        clientsClaim: true,
         runtimeCaching: [
           {
             urlPattern: ({ url }) => url.origin === "https://fonts.googleapis.com",
