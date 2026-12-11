@@ -6,16 +6,20 @@
  * se siguen abriendo. Cada guardado se refleja además en el registro común de la suite,
  * con su miniatura, para que aparezca en Recientes de la portada.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AppFrame } from "@/suite/shell/AppShell";
 import { Library } from "@/suite/shell/Library";
 import { listEntries, menuRequested, clearMenuParam, onRegistryChange, removeEntry, takeDocParam, upsertEntry, type SuiteEntry } from "@/suite/storage/registry";
-import { tt } from "@/suite/i18n";
+import { locale, tt } from "@/suite/i18n";
+import { ES_NAMES } from "./es";
+import { setNamer } from "./engine/names";
+import { translateTree } from "./translate";
 import { GoyaEditor, type GoyaIntent } from "./GoyaEditor";
 import { blank } from "./workspace";
-import { importImage, onSaved, paperLayer, recent, removeLocal, restore, saveLocal } from "./engine/files";
+import { importImage, onSaved, openNative, paperLayer, recent, removeLocal, restore, saveLocal } from "./engine/files";
 import type { PaintDocument } from "./engine/document";
+import { importOpenRaster } from "./engine/openraster";
 
 type Preset = { id: string; name: string; description: string; tag: string; w: number; h: number; dpi: number; paper: string | null };
 
@@ -28,6 +32,9 @@ const PRESETS: Preset[] = [
   { id: "texture", name: tt("Textura"), description: tt("1024 × 1024 px transparente para patrones."), tag: tt("TEXTURA"), w: 1024, h: 1024, dpi: 72, paper: null },
   { id: "sample", name: tt("Estudio alpino"), description: tt("Fotografía de ejemplo con una capa para pintar."), tag: tt("EJEMPLO"), w: 0, h: 0, dpi: 0, paper: null },
 ];
+
+// En español, los nombres que crea el motor («Capa 2», «Sin título»…) también
+if (locale() === "es") setNamer((t) => ES_NAMES[t] ?? t);
 
 const fmt = (p: Preset) => (p.w ? `${p.w} × ${p.h} px` : tt("Imagen de ejemplo"));
 
@@ -75,6 +82,11 @@ export default function GoyaApp() {
     return doc ? { doc } : undefined;
   });
   const [items, setItems] = useState<SuiteEntry[]>([]);
+  const editorRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (view !== "editor" || locale() !== "es" || !editorRef.current) return;
+    return translateTree(editorRef.current);
+  }, [view]);
 
   useEffect(() => { clearMenuParam(); }, []);
   useEffect(() => {
@@ -109,7 +121,8 @@ export default function GoyaApp() {
 
   const importFile = async (file: File) => {
     try {
-      const doc = await importImage(file, file.name.replace(/\.[^.]+$/, ""));
+      const name = file.name.replace(/\.[^.]+$/, "");
+      const doc = /\.ora$/i.test(file.name) ? await importOpenRaster(file, name) : /\.(goya|gremio)$/i.test(file.name) ? await openNative(file) : await importImage(file, name);
       await saveLocal(doc);
       openEditor({ doc: doc.id });
     } catch { /* el editor informa de los formatos que no puede abrir */ }
@@ -124,7 +137,7 @@ export default function GoyaApp() {
           thumb="doc"
           items={items.map((e) => ({ id: e.id, title: e.title, updatedAt: e.updatedAt, meta: e.meta, thumb: e.thumb }))}
           templates={PRESETS.map((p) => ({ id: p.id, name: p.name, description: p.description, tag: p.tag, kind: fmt(p) }))}
-          accept="image/png,image/jpeg,image/webp,image/avif,image/bmp,image/gif"
+          accept=".ora,.goya,image/png,image/jpeg,image/webp,image/avif,image/bmp,image/gif"
           onImport={(f) => void importFile(f)}
           onOpen={(id) => openEditor({ doc: id })}
           onCreate={create}
@@ -149,7 +162,7 @@ export default function GoyaApp() {
   }
 
   return (
-    <div className="fixed inset-0">
+    <div ref={editorRef} className="fixed inset-0">
       <GoyaEditor intent={intent} onHome={() => setView("library")} onGremio={() => nav("/")} />
     </div>
   );

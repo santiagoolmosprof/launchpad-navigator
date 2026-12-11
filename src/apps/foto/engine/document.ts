@@ -1,3 +1,4 @@
+import {nm} from './names'
 import type {PerspectiveCrop} from './perspective-crop'
 import {offsetGuide,type PerspectiveGuide} from './perspective-guide'
 import {applyPointAdjustment,pointAdjustments,validAdjustment,type AdjustmentConfig} from './point-adjustments'
@@ -147,9 +148,9 @@ export class PaintDocument {
     layers.splice(insertAfter?layers.indexOf(insertAfter)+1:layers.length,0,layer)
     this.replaceLayers(layers,layer.id,name)
   }
-  addLayer(){this.insert(makeLayer(`Layer ${this.layers.length+1}`),'Add layer')}
+  addLayer(){this.insert(makeLayer(nm('Layer {0}').replace('{0}',String(this.layers.length+1))),'Add layer')}
   addGroup(){
-    const group={...makeLayer(`Group ${this.layers.filter(layer=>layer.group).length+1}`),group:true as const}
+    const group={...makeLayer(nm('Group {0}').replace('{0}',String(this.layers.filter(layer=>layer.group).length+1))),group:true as const}
     this.insert(group,'Add group')
   }
   addAdjustment(config:AdjustmentConfig){
@@ -217,7 +218,7 @@ export class PaintDocument {
   groupLayer(){
     const layer=this.layer
     if(!layer||this.lineageHeight(layer)+this.subtreeDepth(layer)>=MAX_GROUP_DEPTH)return
-    const group={...makeLayer(`Group ${this.layers.filter(item=>item.group).length+1}`),group:true as const,parentId:layer.parentId}
+    const group={...makeLayer(nm('Group {0}').replace('{0}',String(this.layers.filter(item=>item.group).length+1))),group:true as const,parentId:layer.parentId}
     const before=this.layers,oldParent=layer.parentId,previousMask=this.maskTarget
     const layers=[...before]
     layers.splice(layers.indexOf(layer),0,group)

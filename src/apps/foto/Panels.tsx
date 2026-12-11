@@ -1,3 +1,4 @@
+import {nm} from './engine/names'
 import {useEffect,useRef,useState,type PointerEvent} from 'react'
 import {Circle,Grid2X2,Network,Square,Blend,ChevronDown,ChevronUp,Copy,Eye,EyeOff,Folder,FolderOpen,FolderPlus,Grip,Layers2,Lock,MoreHorizontal,Plus,RectangleEllipsis,SlidersHorizontal,Trash2,Unlock} from 'lucide-react'
 import {BRUSHES,stamp,type Brush} from './engine/brush'
@@ -251,7 +252,7 @@ export function LayerPanel({doc,revision,onEditAdjustment}:{doc:PaintDocument;re
           <button className={`layer-swatch ${l.adjustment?'group-toggle':''}`} aria-label={`Select ${l.name}`} onClick={()=>doc.focus(l.id)}>{l.adjustment?<SlidersHorizontal size={16}/>:<Thumb doc={doc} layer={l} revision={revision}/>}</button>}
           {l.mask&&<button className={`mask-thumb ${l.id===doc.active&&doc.maskTarget?'mask-active':''}`} aria-label={`Edit mask for ${l.name}`} onClick={()=>doc.focus(l.id,true)}><MaskThumb doc={doc} layer={l} revision={revision}/></button>}
           {renaming===l.id?<input className="rename" autoFocus aria-label="Layer name" value={name} onChange={e=>setName(e.target.value)} onBlur={()=>rename(l)} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();if(e.key==='Escape'){setName(l.name);setRenaming('')}}}/>:
-          <button className="layer-name" title="Double-click to rename" onClick={()=>doc.focus(l.id)} onDoubleClick={()=>{setName(l.name);setRenaming(l.id)}}>{l.clip?'↳ ':''}{l.name}<small>{l.group?'Layer group':l.adjustment?'Adjustment layer':l.alphaLocked?'Alpha locked':'Raster layer'}</small></button>}
+          <button className="layer-name" title="Double-click to rename" onClick={()=>doc.focus(l.id)} onDoubleClick={()=>{setName(l.name);setRenaming(l.id)}}>{l.clip?'↳ ':''}{l.name}<small>{l.group?'Layer group':l.adjustment?nm('Adjustment layer'):l.alphaLocked?'Alpha locked':'Raster layer'}</small></button>}
           <span className="layer-lock"><IconButton label={`${l.locked?'Unlock':'Lock'} ${l.name}`} onClick={()=>doc.props(l,{locked:!l.locked},'Lock layer')}>{l.locked?<Lock size={12}/>:<Unlock size={12}/>}</IconButton></span>
         </div>)}
         {!doc.layers.length&&<p className="empty-panel">Add a layer to start painting.</p>}

@@ -1,3 +1,4 @@
+import {nm} from './engine/names'
 import {create} from 'zustand'
 import {PaintDocument,makeLayer} from './engine/document'
 import type {GradientStops,GradientStyle} from './engine/gradient'
@@ -17,8 +18,8 @@ export function changeInterfaceLayout(layout:InterfaceLayout){
   useWorkspace.setState({layout})
   try{localStorage.setItem('gremio-interface-layout',layout)}catch{/* Keep the in-session preference. */}
 }
-export function blank(name='Untitled',w=1600,h=1100,dpi=300){
-  const doc=new PaintDocument(name,w,h,dpi),layer=makeLayer('Paint layer')
+export function blank(name=nm('Untitled'),w=1600,h=1100,dpi=300){
+  const doc=new PaintDocument(name,w,h,dpi),layer=makeLayer(nm('Paint layer'))
   doc.layers=[layer];doc.active=layer.id
   return doc
 }

@@ -1,3 +1,5 @@
+import {exportOpenRaster,importOpenRaster} from './engine/openraster'
+import {nm} from './engine/names'
 import {regularMesh} from './engine/mesh'
 import {cropDimensions,cropPreview,preparePerspectiveCrop,type PerspectiveCrop} from './engine/perspective-crop'
 import {guidePreset} from './engine/perspective-guide'
@@ -38,9 +40,9 @@ function loadSample(){
   return fetch('/goya/alpine-study.jpg').then(response=>{
     if(!response.ok)throw Error('Sample image unavailable.')
     return response.blob()
-  }).then(blob=>importImage(blob,'Alpine Reverie')).then(doc=>{
-    doc.layers[0].name='Alpine study';doc.layers[0].locked=true
-    doc.addLayer();doc.layer!.name='Paint layer';doc.history=[];doc.cursor=0;doc.dirty=false
+  }).then(blob=>importImage(blob,nm('Alpine Reverie'))).then(doc=>{
+    doc.layers[0].name=nm('Alpine study');doc.layers[0].locked=true
+    doc.addLayer();doc.layer!.name=nm('Paint layer');doc.history=[];doc.cursor=0;doc.dirty=false
     return doc
   })
 }
@@ -75,7 +77,7 @@ function App({intent,onHome}:{intent?:GoyaIntent;onHome?:()=>void;onGremio?:()=>
   const [layerAdjustment,setLayerAdjustment]=useState<AdjustmentConfig>({kind:'brightness',value:20})
   const [adjustmentTarget,setAdjustmentTarget]=useState<string|null>(null)
   const [adjustment,setAdjustment]=useState<Adjustment>('brightness'),[amount,setAmount]=useState(20)
-  const [draftName,setDraftName]=useState('Untitled'),[width,setWidth]=useState(1600),[height,setHeight]=useState(1100),[dpi,setDpi]=useState(300)
+  const [draftName,setDraftName]=useState(nm('Untitled')),[width,setWidth]=useState(1600),[height,setHeight]=useState(1100),[dpi,setDpi]=useState(300)
   const [exportError,setExportError]=useState('')
   const [paper,setPaper]=useState('transparent'),[format,setFormat]=useState('image/png'),[quality,setQuality]=useState(92)
   const [files,setFiles]=useState<Saved[]>([])
@@ -151,6 +153,15 @@ function App({intent,onHome}:{intent?:GoyaIntent;onHome?:()=>void;onGremio?:()=>
       await saveLocal(doc);setStatus('Layered document downloaded')
     }catch(error){report(error)}finally{setBusy(false)}
   }
+  async function saveOpenRaster(){
+    if(!doc||busy)return
+    setBusy(true);setStatus('Encoding OpenRaster file…')
+    try{
+      const {blob,skipped}=await exportOpenRaster(doc)
+      download(blob,doc.name+'.ora')
+      setStatus(skipped?`OpenRaster file downloaded. ${skipped} adjustment layer(s) omitted.`:'OpenRaster file downloaded')
+    }catch(error){report(error)}finally{setBusy(false)}
+  }
   async function exportImage(event:FormEvent){
     event.preventDefault()
     if(!doc||busy)return
@@ -169,7 +180,7 @@ function App({intent,onHome}:{intent?:GoyaIntent;onHome?:()=>void;onGremio?:()=>
     if(!items?.length)return
     for(const file of Array.from(items)){
       try{
-        const document=/\.(goya|gremio)$/i.test(file.name)?await openNative(file):await importImage(file,file.name.replace(/\.[^.]+$/,''))
+        const document=/\.(goya|gremio)$/i.test(file.name)?await openNative(file):/\.ora$/i.test(file.name)?await importOpenRaster(file,file.name.replace(/\.[^.]+$/,'')):await importImage(file,file.name.replace(/\.[^.]+$/,''))
         if(useWorkspace.getState().docs.some(item=>item.id===document.id))document.id=crypto.randomUUID()
         open(document);document.dirty=true;document.notify();setStatus(/\.(gif|webp|avif)$/i.test(file.name)?'Imported as a still image. Animation and source metadata are excluded.':`Opened ${file.name}`)
       }catch(error){report(error)}
@@ -178,14 +189,14 @@ function App({intent,onHome}:{intent?:GoyaIntent;onHome?:()=>void;onGremio?:()=>
   function newDocument(event:FormEvent){
     event.preventDefault()
     try{
-      const document=blank(draftName.trim()||'Untitled',width,height,dpi)
+      const document=blank(draftName.trim()||nm('Untitled'),width,height,dpi)
       if(paper!=='transparent')document.layers.unshift(paperLayer(width,height,paper))
       open(document);document.dirty=true;document.notify();setModal(null);setStatus('')
     }catch(error){report(error)}
   }
   function duplicate(){
     if(!doc)return
-    const document=new PaintDocument(doc.name+' copy',doc.width,doc.height,doc.dpi)
+    const document=new PaintDocument(doc.name+nm(' copy'),doc.width,doc.height,doc.dpi)
     document.guide=doc.guide
     document.layers=doc.layers.map(layer=>({...layer,pixels:new Map(layer.pixels),mask:layer.mask&&new Map(layer.mask)}))
     document.active=doc.active;open(document);document.dirty=true;document.notify()
@@ -226,8 +237,8 @@ function App({intent,onHome}:{intent?:GoyaIntent;onHome?:()=>void;onGremio?:()=>
   }
   const flattenCopy=()=>{
     if(!doc)return
-    const result=new PaintDocument(doc.name+' flattened',doc.width,doc.height,doc.dpi)
-    const layer=makeLayer('Flattened artwork')
+    const result=new PaintDocument(doc.name+nm(' flattened'),doc.width,doc.height,doc.dpi)
+    const layer=makeLayer(nm('Flattened artwork'))
     for(const key of doc.keys())layer.pixels.set(key,copy(doc.composite(key)))
     result.layers=[layer];result.active=layer.id
     open(result);result.touch()
@@ -414,7 +425,7 @@ function App({intent,onHome}:{intent?:GoyaIntent;onHome?:()=>void;onGremio?:()=>
     setGuideEditor(doc.id)
   }
   const menuItems:Record<string,Item[]>={
-    File:[{label:'New document…',key:'Ctrl N',run:()=>setModal('new')},{label:'Open file…',key:'Ctrl O',run:()=>fileInput.current?.click()},{label:'Recent local documents…',run:showRecent},{label:'Open Alpine sample',run:()=>{loadSample().then(open).catch(report)}},{label:'Duplicate document',run:duplicate,disabled:!doc},{label:'Save on this device',key:'Ctrl S',run:localSave,disabled:!doc},{label:'Save as GOYA file…',key:'Ctrl Shift S',run:saveNative,disabled:!doc||busy},{label:'Export image…',run:()=>{setExportError('');setModal('export')},disabled:!doc},{label:'Close document',run:()=>{if(doc)void closeDocument(doc)},disabled:!doc}],
+    File:[...(onHome?[{label:'My paintings',run:onHome}]:[]),{label:'New document…',key:'Ctrl N',run:()=>setModal('new')},{label:'Open file…',key:'Ctrl O',run:()=>fileInput.current?.click()},{label:'Recent local documents…',run:showRecent},{label:'Open Alpine sample',run:()=>{loadSample().then(open).catch(report)}},{label:'Duplicate document',run:duplicate,disabled:!doc},{label:'Save on this device',key:'Ctrl S',run:localSave,disabled:!doc},{label:'Save as GOYA file…',key:'Ctrl Shift S',run:saveNative,disabled:!doc||busy},{label:'Export OpenRaster (.ora)…',run:saveOpenRaster,disabled:!doc||busy},{label:'Export image…',run:()=>{setExportError('');setModal('export')},disabled:!doc},{label:'Close document',run:()=>{if(doc)void closeDocument(doc)},disabled:!doc}],
     Edit:[{label:'Undo',key:'Ctrl Z',run:()=>doc?.undo(),disabled:!doc?.cursor},{label:'Redo',key:'Ctrl Shift Z',run:()=>doc?.redo(),disabled:!doc||doc.cursor===doc.history.length},{label:'Free transform…',key:'Ctrl T',run:openTransform,disabled:!canTransform},{label:'Transform on canvas',run:()=>openCanvasTransform(),disabled:!canTransform},{label:'Perspective on canvas',run:()=>openCanvasTransform(true),disabled:!canTransform},{label:'Mesh warp on canvas',run:openMeshWarp,disabled:!canTransform},{label:'Liquify on canvas',run:openLiquify,disabled:!doc?.canEdit(doc.layer,doc.maskTarget)},{label:'Fill with foreground',run:()=>paint(foreground),disabled:!editable||busy},{label:'Clear pixels',key:'Delete',run:()=>paint(null),disabled:!editable||busy||doc?.layer?.alphaLocked}],
     Image:[{label:'Perspective crop on canvas',run:openPerspectiveCrop,disabled:!doc},{label:'Crop to rectangular selection',run:()=>{if(doc?.cropToSelection())changeView('fit')},disabled:!doc?.selection||'mask' in doc.selection},{label:'Duplicate document',run:duplicate,disabled:!doc},{label:'Flatten visible to new document',run:flattenCopy,disabled:!doc},{label:'Export image…',run:()=>{setExportError('');setModal('export')},disabled:!doc}],
     Layer:[{label:'Add raster layer',run:()=>doc?.addLayer(),disabled:!doc},{label:'Add layer group',run:()=>doc?.addGroup(),disabled:!doc},{label:'Group selected layer',run:()=>doc?.groupLayer(),disabled:!doc?.layer},{label:'Move layer out of group',run:()=>doc?.moveOutOfGroup(),disabled:!doc?.layer?.parentId},{label:'Move into group…',run:()=>setModal('moveIntoGroup'),disabled:!doc?.layer||!doc.layers.some(layer=>layer.group&&doc.canPlaceInside(doc.active,layer.id))},{label:'Edit adjustment layer…',run:()=>openAdjustmentLayer(doc?.layer),disabled:!doc?.layer?.adjustment||doc.layer.locked},{label:'Duplicate layer',key:'Ctrl J',run:()=>doc?.duplicate(),disabled:!doc?.layer},{label:'Add layer mask',run:addMask,disabled:!doc?.layer},{label:doc?.layer?.alphaLocked?'Unlock alpha':'Lock alpha',run:()=>{const layer=doc?.layer;if(layer)doc.props(layer,{alphaLocked:layer.alphaLocked?undefined:true},'Alpha lock')},disabled:!doc?.layer||doc.layer.group||!!doc.layer.adjustment},{label:'Toggle clipping mask',run:clip,disabled:!doc?.layer},{label:'Move layer up',run:()=>stepLayer(1),disabled:!doc?.layer},{label:'Move layer down',run:()=>stepLayer(-1),disabled:!doc?.layer},{label:'Delete layer',run:()=>doc?.removeLayer(),disabled:!doc?.layer}],
@@ -490,7 +501,7 @@ function App({intent,onHome}:{intent?:GoyaIntent;onHome?:()=>void;onGremio?:()=>
     else if(event.currentTarget.hasPointerCapture(event.pointerId))setDock(Math.max(238,Math.min(450,window.innerWidth-event.clientX)))
   }
   return <main className={`app theme-${theme} ${tablet?`layout-tablet ${leftHanded?'tablet-controls-right':''}`:'layout-desktop'} ${zen?'zen':''}`} style={{'--dock':`${dock}px`} as React.CSSProperties}>
-    <input type="file" ref={fileInput} hidden multiple accept=".goya,.gremio,image/png,image/jpeg,image/webp,image/avif,image/bmp,image/gif" onChange={e=>{void openFiles(e.currentTarget.files);e.currentTarget.value=''}}/>
+    <input type="file" ref={fileInput} hidden multiple accept=".goya,.gremio,.ora,image/png,image/jpeg,image/webp,image/avif,image/bmp,image/gif" onChange={e=>{void openFiles(e.currentTarget.files);e.currentTarget.value=''}}/>
     <header className="app-header">
       <button type="button" className="brand" onClick={onHome} title="Mis cuadros" aria-label="Mis cuadros"><span className="brand-mark" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="#fff"><path fillRule="evenodd" d="M2 4h20v16H2zm14.5 3a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM4 18h16l-5-6-3.5 4-2.5-2.5z"/></svg></span><span>Goya</span></button>
       <div className={`menu-bar ${tabletMenus?'expanded':''}`} ref={menuBar}>
