@@ -1,5 +1,6 @@
 /** Interfaz de Goya en español (el código del paquete original está escrito en inglés). */
 export const ES: Record<string, string> = {
+  'Saved':'Guardado',
   // Menús
   File: "Archivo", Edit: "Edición", Image: "Imagen", Layer: "Capa", Type: "Texto", Select: "Selección", Filter: "Filtro", View: "Ver", Window: "Ventana", Help: "Ayuda",
   "New document…": "Nuevo documento…", "New document": "Nuevo documento", "Open file…": "Abrir archivo…", "Open file": "Abrir archivo",

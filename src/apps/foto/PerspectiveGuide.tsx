@@ -49,8 +49,9 @@ export function PerspectiveGuide({doc,camera,width,height,tablet,editing,onClose
   }
   const handleRadius=tablet?24:16
   const projectedPoints=points.map(({point,index})=>{
-    const p=project(point), inset=handleRadius+2
-    const x=Math.max(inset,Math.min(width-inset,p.x)),y=Math.max(inset,Math.min(height-inset,p.y))
+    // En tableta, la barra lateral flotante ocupa ~80 px en un borde: los puntos fuera de vista no se esconden debajo.
+    const p=project(point), inset=handleRadius+2, side=tablet?inset+80:inset
+    const x=Math.max(side,Math.min(width-side,p.x)),y=Math.max(inset,Math.min(height-inset,p.y))
     return {x,y,index,offscreen:p.x<0||p.x>width||p.y<0||p.y>height}
   })
   function down(event:PointerEvent<SVGElement>){

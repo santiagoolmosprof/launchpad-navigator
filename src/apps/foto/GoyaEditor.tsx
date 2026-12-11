@@ -1,11 +1,13 @@
 import {exportOpenRaster,importOpenRaster} from './engine/openraster'
+import {MENU_CATEGORY_ICONS,MENU_ICONS,Monitor} from './menuIcons'
+import {Wordmark} from '@/suite/brand/AppGlyph'
 import {nm} from './engine/names'
 import {regularMesh} from './engine/mesh'
 import {cropDimensions,cropPreview,preparePerspectiveCrop,type PerspectiveCrop} from './engine/perspective-crop'
 import {guidePreset} from './engine/perspective-guide'
 import {rectCorners,type Quad} from './engine/perspective'
 import {useCallback,useEffect,useRef,useState,useSyncExternalStore,type FormEvent,type PointerEvent} from 'react'
-import {Activity,ArrowDownToLine,ArrowLeftRight,Brush as BrushIcon,ChevronDown,ChevronRight,CircleHelp,CloudCheck,Focus,FolderOpen,Grid2X2,Hand,Image,Layers2,Maximize,Menu,MousePointer2,Pencil,Pipette,Plus,Redo2,RotateCcw,Scan,SlidersHorizontal,SquareDashed,Undo2,X,ZoomIn,Eraser,Lasso,WandSparkles,PaintBucket,CircleDashed as Ellipse,Blend} from 'lucide-react'
+import {Activity,ArrowDownToLine,ArrowLeftRight,Brush as BrushIcon,ChevronDown,ChevronRight,CircleHelp,CloudCheck,Focus,FolderOpen,Grid2X2,Hand,Image,Layers2,Maximize,Menu,MousePointer2,Pencil,Pipette,Plus,Redo2,RotateCcw,Scan,SlidersHorizontal,SquareDashed,Undo2,X,ZoomIn,Eraser,Lasso,WandSparkles,PaintBucket,CircleDashed as Ellipse,Blend,CircleDot,Droplet,Check} from 'lucide-react'
 import {applyTransform,defaultTransform,previewTransform,transformLayer,transformScene,perspectiveBounds,type AffineSettings,type TransformResult} from './engine/transform'
 import {featherSelection} from './engine/refine-selection'
 import {invertSelection,type SelectionMode} from './engine/selection'
@@ -46,8 +48,9 @@ function loadSample(){
     return doc
   })
 }
-function RangeField({label,value,min=1,max,suffix,onChange}:{label:string;value:number;min?:number;max:number;suffix:string;onChange:(n:number)=>void}){
-  return <label className="range-field"><span>{label}</span><input aria-label={label} type="range" min={min} max={max} value={value} onChange={event=>onChange(Number(event.target.value))}/><b>{value}{suffix}</b></label>
+function RangeField({label,value,min=1,max,suffix,onChange,icon}:{label:string;value:number;min?:number;max:number;suffix:string;onChange:(n:number)=>void;icon?:React.ReactNode}){
+  const fill=`${Math.round((value-min)/Math.max(1,max-min)*100)}%`
+  return <label className="range-field">{icon&&<i className="range-icon" aria-hidden="true">{icon}</i>}<span>{label}</span><input aria-label={label} type="range" min={min} max={max} value={value} style={{'--fill':fill} as React.CSSProperties} onChange={event=>onChange(Number(event.target.value))}/><b>{value}{suffix}</b></label>
 }
 const tabletQuery=window.matchMedia('(pointer: coarse), (max-width: 630px)')
 function subscribeTabletMedia(listener:()=>void){
@@ -59,7 +62,7 @@ type TabletTray='documents'|'brushes'|'layers'|'colour'|'tools'|'options'
 const tabletPanels={brushes:'Brushes',layers:'Layers',colour:'Colour'} as const
 
 export type GoyaIntent={doc?:string;create?:()=>PaintDocument;sample?:boolean}
-function App({intent,onHome}:{intent?:GoyaIntent;onHome?:()=>void;onGremio?:()=>void}){
+function App({intent,onHome,onGremio}:{intent?:GoyaIntent;onHome?:()=>void;onGremio?:()=>void}){
   const {docs,id,tool,foreground,background,size,opacity,brush,symmetry,radialCopies,tolerance,selectionMode,gradientStyle,gradientStops,zen,theme,stylus,layout,open,close}=useWorkspace()
   const autoTablet=useSyncExternalStore(subscribeTabletMedia,()=>tabletQuery.matches)
   const tablet=layout==='tablet'||(layout==='auto'&&autoTablet)
@@ -503,30 +506,38 @@ function App({intent,onHome}:{intent?:GoyaIntent;onHome?:()=>void;onGremio?:()=>
   return <main className={`app theme-${theme} ${tablet?`layout-tablet ${leftHanded?'tablet-controls-right':''}`:'layout-desktop'} ${zen?'zen':''}`} style={{'--dock':`${dock}px`} as React.CSSProperties}>
     <input type="file" ref={fileInput} hidden multiple accept=".goya,.gremio,.ora,image/png,image/jpeg,image/webp,image/avif,image/bmp,image/gif" onChange={e=>{void openFiles(e.currentTarget.files);e.currentTarget.value=''}}/>
     <header className="app-header">
+      {!tablet&&onGremio&&<><button type="button" className="st-home goya-gremio" onClick={onGremio} title="Portada de Gremio" aria-label="Volver a la portada de Gremio">
+        <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" className="st-home-grid">{[[0,0],[7,0],[0,7],[7,7]].map(([x,y])=><rect key={`${x}${y}`} x={x} y={y} width="5" height="5" rx="1" fill="currentColor"/>)}</svg><Wordmark text="gremio"/></button>
+        <span className="st-home-sep" aria-hidden="true"/></>}
       <button type="button" className="brand" onClick={onHome} title="Mis cuadros" aria-label="Mis cuadros"><span className="brand-mark" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="#fff"><path fillRule="evenodd" d="M2 4h20v16H2zm14.5 3a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM4 18h16l-5-6-3.5 4-2.5-2.5z"/></svg></span><span>Goya</span></button>
+      <div className="goya-header-main">
+      {!tablet&&<div className="goya-title-row"><span className="st-app-name">Goya</span>{doc&&<><span className="goya-title-sep">/</span><span className="goya-doc-title">{doc.name}</span>
+        <span className={`goya-save ${doc.dirty?'is-dirty':''}`}>{doc.dirty?<i aria-hidden="true"/>:<Check size={12} aria-hidden/>}<span>{doc.dirty?'Unsaved changes':'Saved'}</span></span></>}</div>}
       <div className={`menu-bar ${tabletMenus?'expanded':''}`} ref={menuBar}>
         {tablet&&<button className="tablet-menu-button" aria-label="Application menus" aria-expanded={tabletMenus}
           onClick={()=>{setTabletMenus(!tabletMenus);setMenu('');setTabletTray(null)}}><Menu size={20}/></button>}
         <div className="menu-categories" aria-hidden={tablet&&!tabletMenus} inert={tablet&&!tabletMenus}>
         {Object.entries(menuItems).map(([name,items])=><div className="menu-item" key={name}>
-          <button className={menu===name?'menu-open':''} aria-expanded={menu===name} onClick={()=>setMenu(menu===name?'':name)}>{name}</button>
-          {menu===name&&<div className="dropdown">{items.map(item=><button key={item.label} disabled={item.disabled} onClick={()=>{item.run();setMenu('');setTabletMenus(false)}}>{item.label}<kbd>{item.key}</kbd></button>)}</div>}
+          <button className={menu===name?'menu-open':''} aria-expanded={menu===name} onClick={()=>setMenu(menu===name?'':name)}>{(()=>{const Icon=MENU_CATEGORY_ICONS[name];return Icon&&<Icon className="menu-category-icon" size={17} strokeWidth={1.8} aria-hidden/>})()}{name}{tablet&&<ChevronRight className="menu-category-chevron" size={15} aria-hidden/>}</button>
+          {menu===name&&<div className="dropdown">{items.map(item=>{const Icon=MENU_ICONS[item.label];return <button key={item.label} disabled={item.disabled} onClick={()=>{item.run();setMenu('');setTabletMenus(false)}}><i className="menu-icon" aria-hidden="true">{Icon&&<Icon size={15} strokeWidth={1.8}/>}</i><span className="menu-label">{item.label}</span><kbd>{item.key}</kbd></button>})}</div>}
         </div>)}
         </div>
+      </div>
       </div>
       {tablet&&<button type="button" className="tablet-documents-button" data-tablet-tray
         aria-label="Documents" aria-expanded={tabletTray==='documents'} onClick={()=>toggleTray('documents')}>
         <FolderOpen size={19}/><span>{doc?.name??'Documents'}</span><ChevronDown size={12}/>
       </button>}
       <div className="grow"/>
-      <select className="interface-layout" aria-label="Interface layout" value={layout}
+      <label className="layout-picker" title="Interface layout"><Monitor size={tablet?19:15} aria-hidden/><select className="interface-layout" aria-label="Interface layout" value={layout}
         onChange={event=>setLayout(event.target.value as InterfaceLayout)}>
         {interfaceLayouts.map(([value,label])=><option key={value} value={value}>{label}</option>)}
-      </select>
+      </select></label>
       {tablet?<nav className="tablet-actions" aria-label="Tablet tools" data-tablet-tray>
         <button type="button" title="More tools" aria-label="More tools" aria-expanded={tabletTray==='tools'} onClick={()=>toggleTray('tools')}><Grid2X2 size={19}/></button>
         <button type="button" title="Tool options" aria-label="Tool options" aria-expanded={tabletTray==='options'} onClick={()=>toggleTray('options')}><SlidersHorizontal size={19}/></button>
-        <button type="button" title="Brush library" aria-label="Brush library" aria-expanded={tabletTray==='brushes'} onClick={()=>{settings({tool:'brush'});toggleTray('brushes')}}><BrushIcon size={20}/><span>Brushes</span></button>
+        <i className="tablet-divider" aria-hidden="true"/>
+        <button type="button" title="Brush library" aria-label="Brush library" data-active={tool==='brush'||undefined} aria-expanded={tabletTray==='brushes'} onClick={()=>{settings({tool:'brush'});toggleTray('brushes')}}><BrushIcon size={20}/><span>Brushes</span></button>
         <button type="button" title="Eraser" aria-label="Eraser" aria-pressed={tool==='eraser'} onClick={()=>{settings({tool:'eraser'});setTabletTray(null)}}><Eraser size={20}/><span>Eraser</span></button>
         <button type="button" title="Layers" aria-label="Layers" aria-expanded={tabletTray==='layers'} disabled={!doc} onClick={()=>toggleTray('layers')}><Layers2 size={20}/><span>Layers</span></button>
         <button type="button" title="Colour" aria-label="Colour" aria-expanded={tabletTray==='colour'} onClick={()=>toggleTray('colour')}>
@@ -580,8 +591,8 @@ function App({intent,onHome}:{intent?:GoyaIntent;onHome?:()=>void;onGremio?:()=>
     <div className="work-area">
       {tablet&&doc&&<aside className="tablet-thumb-controls" aria-label="Tablet brush and history controls">
         {brushTool&&<div className="tablet-sliders">
-          <RangeField label="Size" value={size} max={256} suffix=" px" onChange={n=>settings({size:n})}/>
-          <RangeField label="Opacity" value={Math.round(opacity*100)} min={0} max={100} suffix="%" onChange={n=>settings({opacity:n/100})}/>
+          <RangeField label="Size" icon={<CircleDot size={15}/>} value={size} max={256} suffix=" px" onChange={n=>settings({size:n})}/>
+          <RangeField label="Opacity" icon={<Droplet size={15}/>} value={Math.round(opacity*100)} min={0} max={100} suffix="%" onChange={n=>settings({opacity:n/100})}/>
         </div>}
         <div className="tablet-history">
           <IconButton label="Undo" disabled={!doc.cursor} onClick={()=>doc.undo()}><Undo2 size={20}/></IconButton>

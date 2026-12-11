@@ -24,3 +24,217 @@
 .goya-root .brand{gap:9px}
 .goya-root .brand .brand-mark{width:27px;height:27px;border-radius:7px;background:#7A6A9E;display:grid;place-items:center}
 .goya-root .brand>span:last-child{font-family:var(--font-brand);font-weight:800;letter-spacing:-.04em;font-size:19px}
+
+/* ═══════════ Rediseño 2026: menús con iconos (escritorio y tableta) ═══════════ */
+.goya-root .dropdown{border-radius:12px;padding:6px;min-width:250px;background:var(--panel);border-color:color-mix(in srgb,var(--border) 80%,transparent);
+  box-shadow:0 1px 2px rgb(30 24 18/.08),0 14px 34px rgb(30 24 18/.16)}
+.goya-root .dropdown button{display:grid;grid-template-columns:22px minmax(0,1fr) auto;align-items:center;gap:8px;padding:7px 8px;border-radius:8px;font-size:12.5px;color:var(--text)}
+.goya-root .dropdown button:not(:disabled):hover{background:var(--hover)}
+.goya-root .dropdown button:disabled{opacity:.45}
+.goya-root .dropdown .menu-icon{display:grid;place-items:center;color:var(--muted)}
+.goya-root .dropdown button:not(:disabled):hover .menu-icon{color:var(--accent)}
+.goya-root .dropdown .menu-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.goya-root .dropdown kbd{font:10.5px Inter,sans-serif;color:var(--dim);background:none;border:0;padding:0;letter-spacing:.02em}
+.goya-root .layout-desktop .menu-category-icon,.goya-root .layout-desktop .menu-category-chevron{display:none}
+.goya-root .layout-desktop .menu-item>button{border-radius:7px;padding:6px 9px;color:var(--muted);font-weight:500}
+.goya-root .layout-desktop .menu-item>button:hover,.goya-root .layout-desktop .menu-item>button.menu-open{background:var(--hover);color:var(--text)}
+.goya-root .layout-picker{position:relative;display:inline-flex;align-items:center}
+.goya-root .range-icon{display:none}
+
+/* ═══════════ Tableta: lienzo a sangre y controles flotantes (lenguaje de Gaudí, gesto de Procreate) ═══════════ */
+.goya-root .layout-tablet{--tablet-header:78px;--glass:color-mix(in srgb,var(--title) 90%,transparent);
+  --float-border:color-mix(in srgb,var(--border) 75%,transparent);
+  --float-shadow:0 1px 2px rgb(30 24 18/.07),0 10px 30px rgb(30 24 18/.13);
+  background:var(--workspace);position:relative}
+.goya-root .theme-dark.layout-tablet,.goya-root .layout-tablet:not(.theme-light){--float-shadow:0 1px 2px #0006,0 12px 32px #0008}
+.goya-root .layout-tablet .status-bar{display:none}
+
+/* Barra superior: una cápsula flotante */
+.goya-root .layout-tablet .app-header{height:58px;flex:0 0 58px;margin:10px 12px 10px;padding:0 7px;gap:2px;border:1px solid var(--float-border);border-radius:18px;
+  background:var(--glass);backdrop-filter:blur(20px) saturate(1.5);-webkit-backdrop-filter:blur(20px) saturate(1.5);box-shadow:var(--float-shadow)}
+.goya-root .layout-tablet .app-header button{transition:background .15s,color .15s,transform .1s}
+.goya-root .layout-tablet .app-header button:active{transform:scale(.94)}
+.goya-root .layout-tablet .brand{order:0;height:44px;width:44px;min-width:44px;padding:0;justify-content:center;border-radius:12px}
+.goya-root .layout-tablet .brand>.brand-mark{display:grid;width:34px;height:34px;border-radius:10px;box-shadow:inset 0 -2px 0 rgb(0 0 0/.12)}
+.goya-root .layout-tablet .brand>.brand-mark svg{width:18px;height:18px}
+.goya-root .layout-tablet .brand>span:last-child{display:none}
+.goya-root .layout-tablet .tablet-documents-button{order:1;height:44px;max-width:240px;padding:0 10px 0 8px;gap:5px;border-radius:12px;color:var(--muted)}
+.goya-root .layout-tablet .tablet-documents-button svg:first-child{display:none}
+.goya-root .layout-tablet .tablet-documents-button span{font-size:15px;font-weight:600;letter-spacing:-.01em;color:var(--text)}
+.goya-root .layout-tablet .menu-bar{order:2;height:44px}
+.goya-root .layout-tablet .app-header>.grow{order:3}
+.goya-root .layout-tablet .tablet-actions{order:4;gap:2px}
+.goya-root .layout-tablet .layout-picker{order:5}
+.goya-root .layout-tablet .export-button{order:6}
+.goya-root .layout-tablet .tablet-menu-button,.goya-root .layout-tablet .tablet-actions>button,.goya-root .layout-tablet .layout-picker{
+  width:44px;min-width:44px;height:44px;padding:0;border-radius:12px;color:var(--muted);flex-direction:row;justify-content:center;align-items:center;margin:0}
+.goya-root .layout-tablet .tablet-menu-button:hover,.goya-root .layout-tablet .tablet-actions>button:hover,.goya-root .layout-tablet .tablet-documents-button:hover,.goya-root .layout-tablet .layout-picker:hover{background:var(--hover);color:var(--text)}
+.goya-root .layout-tablet .tablet-actions>button>span:not(.tablet-colour-chip){display:none}
+.goya-root .layout-tablet .tablet-actions>button:nth-child(3){margin-inline-start:0}
+.goya-root .layout-tablet .tablet-actions>button[aria-pressed=true],.goya-root .layout-tablet .tablet-actions>button[aria-expanded=true],
+.goya-root .layout-tablet .tablet-menu-button[aria-expanded=true],.goya-root .layout-tablet .tablet-documents-button[aria-expanded=true]{
+  background:var(--accent);color:var(--accent-ink);box-shadow:0 2px 6px color-mix(in srgb,var(--accent) 40%,transparent)}
+.goya-root .layout-tablet .tablet-documents-button[aria-expanded=true] span{color:inherit}
+.goya-root .layout-tablet .tablet-actions>button:has(.tablet-colour-chip)[aria-expanded=true]{background:var(--active);box-shadow:none}
+.goya-root .layout-tablet .tablet-actions .tablet-colour-chip{width:30px;height:30px;border:3px solid var(--title);box-shadow:0 0 0 1.5px color-mix(in srgb,var(--text) 35%,transparent),0 2px 5px rgb(0 0 0/.18)}
+.goya-root .layout-tablet .tablet-divider{width:1px;height:26px;margin:0 7px;background:var(--border);flex-shrink:0}
+.goya-root .layout-tablet .layout-picker select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;min-height:0}
+.goya-root .layout-tablet .export-button{height:44px;min-height:44px;margin-left:6px;padding:0 16px 0 13px;gap:7px;border-radius:12px;border:0;
+  background:var(--accent);color:var(--accent-ink);font-weight:600;font-size:13.5px;box-shadow:0 2px 8px color-mix(in srgb,var(--accent) 35%,transparent)}
+.goya-root .layout-tablet .export-button:not(:disabled):hover{background:color-mix(in srgb,var(--accent) 88%,#000);color:var(--accent-ink)}
+
+/* Menú de la aplicación: tarjeta con categorías e iconos */
+.goya-root .layout-tablet .menu-bar.expanded .menu-categories{inset:calc(100% + 14px) auto auto -2px;width:min(340px,calc(100vw - 24px));padding:8px;border-radius:18px;
+  border:1px solid var(--float-border);background:var(--panel);box-shadow:var(--float-shadow);max-height:calc(100dvh - 100px)}
+.goya-root .layout-tablet .menu-item>button{display:flex;align-items:center;gap:12px;min-height:46px;padding:0 10px;border-radius:11px;font-size:14px;font-weight:500;color:var(--text)}
+.goya-root .layout-tablet .menu-item>button:hover{background:var(--hover)}
+.goya-root .layout-tablet .menu-item>button.menu-open{background:var(--active);color:var(--accent)}
+.goya-root .layout-tablet .menu-category-icon{color:var(--accent);flex-shrink:0}
+.goya-root .layout-tablet .menu-category-chevron{margin-left:auto;color:var(--dim);transition:transform .2s}
+.goya-root .layout-tablet .menu-item>button.menu-open .menu-category-chevron{transform:rotate(90deg);color:var(--accent)}
+.goya-root .layout-tablet .dropdown{position:static;min-width:0;margin:2px 0 6px 20px;padding:2px 0 2px 10px;border:0;border-left:2px solid var(--border);border-radius:0;background:none;box-shadow:none}
+.goya-root .layout-tablet .dropdown button{min-height:42px;font-size:13.5px;border-radius:10px}
+
+/* Barra lateral: dos deslizadores gruesos, deshacer y rehacer */
+.goya-root .layout-tablet .tablet-thumb-controls{position:absolute;z-index:6;left:12px;top:50%;transform:translateY(-50%);width:58px;flex:none;max-height:calc(100% - 24px);
+  padding:12px 0 8px;gap:10px;border:1px solid var(--float-border);border-radius:20px;background:var(--glass);
+  backdrop-filter:blur(20px) saturate(1.5);-webkit-backdrop-filter:blur(20px) saturate(1.5);box-shadow:var(--float-shadow)}
+.goya-root .layout-tablet.tablet-controls-right .tablet-thumb-controls{left:auto;right:12px;border-left:1px solid var(--float-border)}
+.goya-root .layout-tablet .tablet-sliders{gap:14px}
+.goya-root .layout-tablet .tablet-sliders .range-field{position:relative;gap:6px}
+.goya-root .layout-tablet .tablet-sliders .range-field>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.goya-root .layout-tablet .tablet-sliders .range-icon{display:grid;place-items:center;color:var(--muted)}
+.goya-root .layout-tablet .tablet-sliders .range-field input{-webkit-appearance:none;appearance:none;writing-mode:vertical-lr;direction:rtl;margin:0;width:32px;
+  height:clamp(84px,calc((100dvh - 380px)/2),176px);border-radius:16px;cursor:pointer;touch-action:none;
+  background:linear-gradient(to top,color-mix(in srgb,var(--accent) 80%,transparent) var(--fill,50%),var(--raised) var(--fill,50%));
+  box-shadow:inset 0 0 0 1px var(--border),inset 0 1px 3px rgb(0 0 0/.06)}
+.goya-root .layout-tablet .tablet-sliders .range-field input::-webkit-slider-runnable-track{background:transparent;border:0}
+.goya-root .layout-tablet .tablet-sliders .range-field input::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:32px;height:18px;border-radius:9px;background:#fff;
+  box-shadow:0 0 0 1px rgb(0 0 0/.08),0 2px 6px rgb(0 0 0/.25)}
+.goya-root .layout-tablet .tablet-sliders .range-field input::-moz-range-track{background:transparent;border:0}
+.goya-root .layout-tablet .tablet-sliders .range-field input::-moz-range-thumb{width:32px;height:18px;border:0;border-radius:9px;background:#fff;box-shadow:0 0 0 1px rgb(0 0 0/.08),0 2px 6px rgb(0 0 0/.25)}
+.goya-root .layout-tablet .tablet-sliders .range-field b{font:600 10.5px Inter,sans-serif;font-variant-numeric:tabular-nums;color:var(--muted);letter-spacing:-.01em}
+.goya-root .layout-tablet .tablet-history{gap:2px;padding-top:8px;border-top:1px solid var(--border);width:38px}
+.goya-root .layout-tablet .tablet-history .icon-button{width:44px;height:42px;border-radius:12px;color:var(--text)}
+.goya-root .layout-tablet .tablet-history .icon-button:disabled{color:var(--dim);opacity:.5}
+.goya-root .layout-tablet .tablet-history .icon-button:not(:disabled):hover{background:var(--hover)}
+.goya-root .layout-tablet.zen .tablet-thumb-controls{width:54px;padding:5px 0;background:var(--glass)}
+.goya-root .layout-tablet.zen .tablet-history{border:0;padding:0}
+
+/* Bandejas y paneles: tarjetas flotantes */
+.goya-root .layout-tablet .document-bar:not([hidden]),.goya-root .layout-tablet .options-bar:not([hidden]),
+.goya-root .layout-tablet .tool-rail:not([hidden]),.goya-root .layout-tablet .dock.mobile-open{
+  border:1px solid var(--float-border);border-radius:18px;background:var(--panel);box-shadow:var(--float-shadow)}
+.goya-root .layout-tablet .document-bar:not([hidden]){top:var(--tablet-header);left:12px;height:56px;padding:0 10px 0 6px;gap:6px}
+.goya-root .layout-tablet .doc-tab{border-radius:12px;height:42px;border:0;background:none}
+.goya-root .layout-tablet .doc-tab.active{background:var(--active)}
+.goya-root .layout-tablet .doc-tab.active .tab-title{color:var(--accent);font-weight:600}
+.goya-root .layout-tablet .document-bar .icon-button{width:42px;height:42px;border-radius:12px}
+.goya-root .layout-tablet .options-bar:not([hidden]){top:var(--tablet-header);right:12px;min-height:58px;padding:9px 12px;gap:8px;align-items:center}
+.goya-root .layout-tablet .options-bar .tool-label{gap:8px;font-weight:600;font-size:13.5px;color:var(--text);padding-right:6px;margin-right:2px;border-right:1px solid var(--border);min-height:36px}
+.goya-root .layout-tablet .options-bar .tool-label svg{color:var(--accent)}
+.goya-root .layout-tablet .options-bar .brush-select,.goya-root .layout-tablet .options-bar .option-action,.goya-root .layout-tablet .options-bar .pressure{border-radius:11px;min-height:40px}
+.goya-root .layout-tablet .options-bar .brush-select select{min-height:40px;border-radius:11px;padding-inline:12px 28px;font-size:13px}
+.goya-root .layout-tablet .tool-rail:not([hidden]){top:0;right:12px;width:min(372px,calc(100% - 24px));padding:10px;gap:6px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.goya-root .layout-tablet .tool-rail>div>button:not(.icon-button){flex-direction:column;justify-content:center;gap:6px;min-height:72px;padding:8px 4px;border-radius:14px;color:var(--text);background:var(--raised)}
+.goya-root .layout-tablet .tool-rail>div>button:not(.icon-button) svg{width:22px;height:22px;color:var(--muted)}
+.goya-root .layout-tablet .tool-rail>div>button:not(.icon-button):hover{background:var(--hover)}
+.goya-root .layout-tablet .tool-rail>div>button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);box-shadow:0 3px 10px color-mix(in srgb,var(--accent) 35%,transparent)}
+.goya-root .layout-tablet .tool-rail>div>button[aria-pressed=true] svg{color:var(--accent-ink)}
+.goya-root .layout-tablet .tool-rail button span{text-align:center;font-size:11.5px;font-weight:500;line-height:1.15}
+.goya-root .layout-tablet .tablet-guide-shortcut{min-height:46px;margin-top:4px;padding:0 12px;gap:9px;border-radius:12px;border:0;justify-content:center;background:var(--active);font-weight:600}
+.goya-root .layout-tablet .dock.mobile-open{top:0;right:12px;max-height:calc(100% - 12px);width:min(360px,calc(100% - 24px))}
+.goya-root .layout-tablet .overlay-dock-header{min-height:54px;padding:0 6px 0 16px;font-size:15px;font-weight:650;letter-spacing:-.01em}
+.goya-root .layout-tablet .overlay-dock-header button{border-radius:12px}
+
+/* Zoom: píldora pequeña y discreta */
+.goya-root .layout-tablet .view-float{bottom:14px;padding:4px;gap:2px;border-radius:16px;border:1px solid var(--float-border);background:var(--glass);
+  backdrop-filter:blur(20px) saturate(1.5);-webkit-backdrop-filter:blur(20px) saturate(1.5);box-shadow:var(--float-shadow)}
+.goya-root .layout-tablet .view-float button{min-width:38px;height:36px;border-radius:11px}
+.goya-root .layout-tablet .view-float button:hover{background:var(--hover);color:var(--text)}
+.goya-root .layout-tablet .view-float .zoom-readout{font:600 12px Inter,sans-serif;font-variant-numeric:tabular-nums}
+
+@media(max-width:900px){
+  .goya-root .layout-tablet .export-button span{display:none}
+  .goya-root .layout-tablet .export-button{width:44px;padding:0;justify-content:center}
+}
+@media(max-width:630px){
+  .goya-root .layout-tablet{--tablet-header:132px}
+  .goya-root .layout-tablet .app-header{height:auto;flex-basis:auto;flex-wrap:wrap;margin:8px 8px 8px;padding:5px;row-gap:4px}
+  .goya-root .layout-tablet .tablet-actions{order:7;width:100%;justify-content:space-between;padding-top:4px;border-top:1px solid var(--border)}
+  .goya-root .layout-tablet .tablet-divider{display:none}
+  .goya-root .layout-tablet .tablet-documents-button{max-width:clamp(44px,calc(100vw - 230px),185px)}
+  .goya-root .layout-tablet .tablet-documents-button span{font-size:14px}
+  .goya-root .layout-tablet .tablet-thumb-controls{left:8px;width:52px}
+  .goya-root .layout-tablet.tablet-controls-right .tablet-thumb-controls{right:8px}
+  .goya-root .layout-tablet .tablet-sliders .range-field input{width:28px}
+  .goya-root .layout-tablet .tablet-sliders .range-field input::-webkit-slider-thumb{width:28px}
+  .goya-root .layout-tablet .document-bar:not([hidden]),.goya-root .layout-tablet .options-bar:not([hidden]){left:8px;right:8px;width:auto}
+}
+
+/* ═══════════ Escritorio: cabecera hermana de Gaudí ═══════════ */
+.goya-root .layout-desktop .app-header{height:52px;flex-basis:52px;gap:8px;padding:0 10px 0 6px;background:var(--title)}
+.goya-root .layout-desktop .goya-gremio{color:var(--text);background:none;border:0;cursor:pointer}
+.goya-root .layout-desktop .goya-gremio:hover{background:var(--hover)}
+.goya-root .layout-desktop .goya-gremio .st-home-grid{color:var(--muted)}
+.goya-root .layout-desktop .st-home-sep{background:var(--border)}
+.goya-root .layout-desktop .brand{min-width:0;padding:0;margin:0;border:0;border-radius:8px}
+.goya-root .layout-desktop .brand>span:last-child{display:none}
+.goya-root .layout-desktop .brand .brand-mark{width:32px;height:32px;border-radius:8px}
+.goya-root .layout-desktop .brand .brand-mark svg{width:17px;height:17px}
+.goya-root .layout-desktop .brand:hover .brand-mark{box-shadow:0 0 0 3px var(--active)}
+.goya-root .goya-header-main{display:flex;flex-direction:column;justify-content:center;min-width:0;flex:0 1 auto}
+.goya-root .layout-tablet .goya-header-main{display:contents}
+.goya-root .goya-title-row{display:flex;align-items:center;gap:6px;height:20px;padding-left:9px;min-width:0;font-size:13px}
+.goya-root .goya-title-row .st-app-name{font-family:var(--font-brand);font-weight:700;font-size:14px;letter-spacing:-.02em;color:var(--text)}
+.goya-root .goya-title-sep{color:var(--dim)}
+.goya-root .goya-doc-title{color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:280px}
+.goya-root .goya-save{display:inline-flex;align-items:center;gap:4px;margin-left:6px;color:var(--dim);font-size:11.5px;white-space:nowrap}
+.goya-root .goya-save i{width:6px;height:6px;border-radius:50%;background:var(--accent)}
+.goya-root .layout-desktop .menu-bar{height:24px}
+.goya-root .layout-desktop .menu-item>button{padding:3px 9px;font-size:12.5px;color:var(--text);font-weight:450}
+.goya-root .layout-desktop .dropdown{top:27px}
+.goya-root .layout-desktop .layout-picker{gap:6px;height:32px;padding:0 4px 0 10px;border:1px solid var(--border);border-radius:8px;background:var(--input);color:var(--muted)}
+.goya-root .layout-desktop .layout-picker select{border:0;background:transparent;padding:0 2px;height:30px;font-size:12.5px;color:var(--text);cursor:pointer}
+.goya-root .layout-desktop .layout-picker:hover{border-color:color-mix(in srgb,var(--accent) 45%,var(--border))}
+.goya-root .layout-desktop .workspace-switch{height:32px;border-radius:8px;padding:0 10px;gap:6px}
+.goya-root .layout-desktop .workspace-switch:hover{background:var(--hover)}
+.goya-root .layout-desktop .export-button{height:32px;border-radius:8px;padding:0 14px 0 11px;gap:7px;font-weight:600;font-size:13px;
+  background:var(--accent);color:var(--accent-ink);border:0;box-shadow:0 1px 2px color-mix(in srgb,var(--accent) 35%,transparent)}
+.goya-root .layout-desktop .export-button:not(:disabled):hover{background:color-mix(in srgb,var(--accent) 88%,#000)}
+
+/* Pestañas, barra de opciones y carril de herramientas */
+.goya-root .layout-desktop .document-bar{height:38px;flex-basis:38px;padding:0 12px 0 8px;gap:4px}
+.goya-root .layout-desktop .doc-tab{height:28px;border-radius:8px;border:0;margin:0}
+.goya-root .layout-desktop .doc-tab.active{background:var(--panel);box-shadow:0 0 0 1px var(--border),0 1px 2px rgb(0 0 0/.05)}
+.goya-root .layout-desktop .doc-tab .tab-title{font-size:12.5px}
+.goya-root .layout-desktop .doc-tab.active .tab-title{font-weight:600}
+.goya-root .layout-desktop .options-bar{min-height:44px;gap:12px;padding:0 12px}
+.goya-root .layout-desktop .options-bar .tool-label{font-weight:600;gap:8px;padding-right:12px;border-right:1px solid var(--border);height:24px}
+.goya-root .layout-desktop .options-bar .tool-label svg{color:var(--accent)}
+.goya-root .layout-desktop .options-bar .brush-select select,.goya-root .layout-desktop .options-bar .pressure,.goya-root .layout-desktop .options-bar .option-action{border-radius:7px;height:30px}
+.goya-root .layout-desktop .range-field b{border-radius:6px}
+.goya-root .layout-desktop .range-field input{accent-color:var(--accent)}
+.goya-root .layout-desktop .tool-rail{width:46px;flex-basis:46px;padding:8px 5px;gap:2px}
+.goya-root .layout-desktop .tool-rail>div>button:not(.icon-button){width:34px;height:32px;border-radius:8px}
+.goya-root .layout-desktop .tool-rail>div>button:not(.icon-button):hover{background:var(--hover);color:var(--text)}
+.goya-root .layout-desktop .tool-rail>div>button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);box-shadow:0 1px 3px color-mix(in srgb,var(--accent) 40%,transparent)}
+.goya-root .layout-desktop .tool-rail .rail-colors .foreground-color,.goya-root .layout-desktop .tool-rail .rail-colors .background-color{border-radius:6px}
+
+/* Panel derecho: cabeceras en versalitas como las secciones de Gaudí */
+.goya-root .layout-desktop .panel-tabs button,.goya-root .layout-desktop .panel-tabs .panel-title{text-transform:uppercase;font-size:11px;letter-spacing:.06em;font-weight:600}
+.goya-root .layout-desktop .panel-tabs{background:var(--title)}
+.goya-root .layout-desktop .brush-dock-link{font-weight:500}
+.goya-root .layout-desktop .view-float{border-radius:12px;padding:4px;box-shadow:0 1px 2px rgb(30 24 18/.07),0 8px 22px rgb(30 24 18/.12)}
+.goya-root .layout-desktop .view-float button{border-radius:8px}
+.goya-root .layout-desktop .status-bar{font-size:11px}
+
+/* Tableta: el pincel queda marcado cuando es la herramienta activa */
+.goya-root .layout-tablet .tablet-actions>button[data-active]:not([aria-expanded=true]){background:var(--active);color:var(--accent)}
+@media(max-width:630px){
+  .goya-root .layout-tablet .tablet-sliders .range-field input{height:clamp(64px,calc((100dvh - 560px)/2),130px)}
+  .goya-root .layout-tablet .view-float{left:calc(50% + 30px)}
+}
+.goya-root .layout-desktop .dropdown{min-width:300px}
+.goya-root .layout-desktop .tool-rail{width:52px;flex-basis:52px}
+.goya-root .layout-desktop .tool-rail>div>button:not(.icon-button){width:36px}
