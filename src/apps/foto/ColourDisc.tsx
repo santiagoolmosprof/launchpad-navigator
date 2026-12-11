@@ -14,7 +14,7 @@ export function ColourDisc({h,s,v,colour,onPick}:{h:number;s:number;v:number;col
   const [diameter,setDiameter]=useState(256)
   useEffect(()=>{
     const node=canvas.current!
-    const resize=()=>setDiameter(Math.max(1,Math.min(1536,Math.ceil(node.getBoundingClientRect().width*(window.devicePixelRatio||1)))))
+    const resize=()=>setDiameter(Math.max(1,Math.min(1536,Math.ceil((node.offsetWidth||node.getBoundingClientRect().width)*(window.devicePixelRatio||1)))))
     const observer=new ResizeObserver(resize)
     observer.observe(node);window.addEventListener('resize',resize);resize()
     return ()=>{observer.disconnect();window.removeEventListener('resize',resize)}

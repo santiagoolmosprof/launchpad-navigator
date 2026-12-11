@@ -31,7 +31,7 @@ type State={
   open:(doc:PaintDocument)=>void; close:(id:string)=>void
 }
 export const useWorkspace=create<State>((set)=>({
-  docs:[],id:'',tool:'brush',gradientStyle:'linear',gradientStops:'background',smoothing:0,flow:1,foreground:'#9acbbb',background:'#ffffff',selectionMode:'replace',tolerance:24,symmetry:'none',radialCopies:6,size:36,opacity:1,brush:0,zen:false,stylus:false,theme:typeof document!=='undefined'&&document.documentElement.classList.contains('dark')?'dark':'light',layout:readInterfaceLayout(),shapeKind:'rectangle',shapeStyle:'fill',
+  docs:[],id:'',tool:'brush',gradientStyle:'linear',gradientStops:'background',smoothing:.35,flow:1,foreground:'#9acbbb',background:'#ffffff',selectionMode:'replace',tolerance:24,symmetry:'none',radialCopies:6,size:36,opacity:1,brush:0,zen:false,stylus:false,theme:typeof document!=='undefined'&&document.documentElement.classList.contains('dark')?'dark':'light',layout:readInterfaceLayout(),shapeKind:'rectangle',shapeStyle:'fill',
   open:doc=>set(state=>({docs:state.docs.some(d=>d.id===doc.id)?state.docs:[...state.docs,doc],id:doc.id})),
   close:id=>set(state=>{
     const docs=state.docs.filter(doc=>doc.id!==id)

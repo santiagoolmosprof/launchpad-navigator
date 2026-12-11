@@ -34,11 +34,17 @@ function readPalettes():SavedPalette[]{
   return []
 }
 export function ColorPanel(){
-  const color=useWorkspace(s=>s.foreground), [typed,setTyped]=useState(color),[tab,setTab]=useState<typeof colourTabs[number][0]>('Disc')
+  const color=useWorkspace(s=>s.foreground),secondary=useWorkspace(s=>s.background), [typed,setTyped]=useState(color)
+  const [tab,setTabState]=useState<typeof colourTabs[number][0]>(()=>{
+    try{const saved=localStorage.getItem('gremio-colour-tab');if(colourTabs.some(([name])=>name===saved))return saved as typeof colourTabs[number][0]}catch{/* Use the default view. */}
+    return 'Disc'
+  })
+  const setTab=(next:typeof colourTabs[number][0])=>{setTabState(next);try{localStorage.setItem('gremio-colour-tab',next)}catch{/* Keep the in-session view. */}}
   const [swatches,setSwatches]=useState(()=>localColours('gremio-swatches')??DEFAULT_SWATCHES)
   const [history,setHistory]=useState(()=>localColours('gremio-colour-history')??[])
   const [library,setLibrary]=useState(readPalettes)
-  const [paletteDisplay,setPaletteDisplay]=useState<'compact'|'cards'>('compact')
+  const [paletteDisplay,setPaletteDisplayState]=useState<'compact'|'cards'>(()=>{try{return localStorage.getItem('gremio-palette-display')==='cards'?'cards':'compact'}catch{return 'compact'}})
+  const setPaletteDisplay=(next:'compact'|'cards')=>{setPaletteDisplayState(next);try{localStorage.setItem('gremio-palette-display',next)}catch{/* Keep the in-session layout. */}}
   const [importing,setImporting]=useState(false),[paletteError,setPaletteError]=useState('')
   const [palette,setPalette]=useState<PaletteSlot[]>(()=>{
     try{
@@ -94,7 +100,15 @@ export function ColorPanel(){
     try{localStorage.setItem('gremio-palette-generator',JSON.stringify(next))}catch{/* Keep the in-session palette. */}
   }
   return <section className="dock-section color-panel" aria-label="Colour panel">
-    <div className="colour-panel-content">
+    <header className="colour-panel-header">
+      <strong>Colours</strong>
+      <div className="colour-pair">
+        <button type="button" className="colour-pair-secondary" aria-label="Swap foreground and background" title={secondary}
+          style={{background:secondary}} onClick={()=>settings({foreground:secondary,background:color})}/>
+        <span className="colour-pair-primary" style={{background:color}} title={color}/>
+      </div>
+    </header>
+    <div className="colour-panel-content" data-view={tab}>
     {tab!=='Palettes'?<>
       {tab==='Disc'&&
       <div className="wheel-wrap">
@@ -115,12 +129,12 @@ export function ColorPanel(){
         }} onBlur={()=>setTyped(color)}/></label>
       </div>
       <div className="colour-history">
-        <header><span>Recent colours</span><button type="button" disabled={!history.length} onClick={()=>setHistory([])}>Clear history</button></header>
+        <header><span>History</span><button type="button" aria-label="Clear history" disabled={!history.length} onClick={()=>setHistory([])}>Clear</button></header>
         <div className="history-colour-strip">{history.map(item=><button key={item} aria-label={`Recent colour ${item}`}
           title={item} style={{background:item}} onClick={()=>select(item)}/>)}</div>
       </div>
-      <div className="colour-swatch-heading"><span>Swatches</span><IconButton label="Add foreground to swatches" onClick={()=>saveSwatches([color])}><Plus size={15}/></IconButton></div>
-      <div className="swatch-strip">{swatches.slice(0,16).map(item=><button key={item} aria-label={`Swatch ${item}`} title={item} style={{background:item}} onClick={()=>select(item)}/>)}</div>
+      <div className="colour-swatch-heading"><span>{library[0]?.name??'Swatches'}</span><IconButton label="Add foreground to swatches" onClick={()=>saveSwatches([color])}><Plus size={15}/></IconButton></div>
+      <div className="swatch-strip">{(library[0]?.colours??swatches).slice(0,30).map((item,i)=><button key={i} aria-label={`Swatch ${item}`} title={item} style={{background:item}} onClick={()=>select(item)}/>)}</div>
     </>:<div className="palette-workspace">
       <div className="palette-strip" aria-label="Generated palette">
         {palette.map((slot,i)=><div className="palette-slot" key={i}>
@@ -212,13 +226,15 @@ function MaskThumb({doc,layer,revision}:{doc:PaintDocument;layer:Layer;revision:
   },[doc,layer,revision])
   return <canvas ref={ref} width={30} height={26}/>
 }
+const SWIPE_PICK=44,SWIPE_ACTIONS=192
 export function LayerPanel({doc,revision,onEditAdjustment}:{doc:PaintDocument;revision:number;onEditAdjustment:(layer:Layer)=>void}){
   const [tab,setTab]=useState('Layers'),[renaming,setRenaming]=useState(''),[name,setName]=useState(''),[collapsed,setCollapsed]=useState(false)
   const [dragging,setDragging]=useState(''),[target,setTarget]=useState<{id:string;placement:'above'|'below'|'inside'}|null>(null)
   const [closed,setClosed]=useState(new Set<string>())
   // Selección múltiple como en Procreate: desliza una capa hacia la derecha para añadirla o quitarla.
   const [picked,setPicked]=useState(new Set<string>())
-  const press=useRef<{id:string;pointer:number;x:number;y:number;mode:'pending'|'drag'|'done';timer:number}|null>(null)
+  const press=useRef<{id:string;pointer:number;x:number;y:number;mode:'pending'|'drag'|'swipe'|'done';timer:number;offset:number}|null>(null)
+  const [revealed,setRevealed]=useState('')
   const [ghost,setGhost]=useState<{name:string;x:number;y:number}|null>(null)
   const list=useRef<HTMLDivElement>(null)
   const dropRef=useRef(target);dropRef.current=target
@@ -249,7 +265,8 @@ export function LayerPanel({doc,revision,onEditAdjustment}:{doc:PaintDocument;re
   function rowDown(event:PointerEvent<HTMLDivElement>,layer:Layer){
     if(event.pointerType==='mouse'||renaming||press.current)return
     const pointer=event.pointerId,x=event.clientX,y=event.clientY,row=event.currentTarget
-    press.current={id:layer.id,pointer,x,y,mode:'pending',timer:window.setTimeout(()=>{
+    if(revealed&&revealed!==layer.id)setRevealed('')
+    press.current={id:layer.id,pointer,x,y,mode:'pending',offset:revealed===layer.id?-SWIPE_ACTIONS:0,timer:window.setTimeout(()=>{
       const current=press.current
       if(!current||current.mode!=='pending')return
       current.mode='drag';row.setPointerCapture(pointer)
@@ -262,9 +279,23 @@ export function LayerPanel({doc,revision,onEditAdjustment}:{doc:PaintDocument;re
     if(!current||current.pointer!==event.pointerId)return
     const dx=event.clientX-current.x,dy=event.clientY-current.y
     if(current.mode==='pending'){
-      if(Math.abs(dx)>34&&Math.abs(dx)>Math.abs(dy)*1.6){clearTimeout(current.timer);current.mode='done';togglePick(layer.id);navigator.vibrate?.(5)}
-      else if(Math.abs(dy)>10){clearTimeout(current.timer);press.current=null}
-      else if(Math.abs(dx)>8)clearTimeout(current.timer)
+      if(Math.abs(dx)>8&&Math.abs(dx)>Math.abs(dy)*1.4){
+        clearTimeout(current.timer);current.mode='swipe'
+        try{event.currentTarget.setPointerCapture(event.pointerId)}catch{/* Keep following without capture. */}
+        event.currentTarget.classList.add('is-swiping')
+      }
+      else if(Math.abs(dy)>10){clearTimeout(current.timer);press.current=null;return}
+      else return
+    }
+    if(current.mode==='swipe'){
+      // La fila sigue al dedo con resistencia en los extremos, como en Procreate.
+      const raw=current.offset+dx
+      const limit=raw>0?SWIPE_PICK*1.6:SWIPE_ACTIONS*1.15
+      const shift=Math.abs(raw)<=limit?raw:Math.sign(raw)*(limit+(Math.abs(raw)-limit)*.25)
+      const row=event.currentTarget
+      row.style.transform=`translate3d(${shift}px,0,0)`
+      row.classList.toggle('swipe-pick',shift>SWIPE_PICK)
+      row.parentElement?.classList.toggle('swipe-open',shift<-12)
       return
     }
     if(current.mode!=='drag')return
@@ -277,6 +308,17 @@ export function LayerPanel({doc,revision,onEditAdjustment}:{doc:PaintDocument;re
     const current=press.current
     if(!current||current.pointer!==event.pointerId)return
     clearTimeout(current.timer);press.current=null
+    if(current.mode==='pending'&&revealed===current.id){setRevealed('');return}
+    if(current.mode==='swipe'){
+      const row=event.currentTarget,dx=cancel?0:event.clientX-current.x,shift=current.offset+dx
+      row.classList.remove('is-swiping','swipe-pick')
+      row.style.transform=''
+      if(shift>SWIPE_PICK){togglePick(current.id);navigator.vibrate?.(5)}
+      const open=shift<-SWIPE_ACTIONS/2
+      setRevealed(open?current.id:'')
+      if(!open)row.parentElement?.classList.remove('swipe-open')
+      return
+    }
     if(current.mode==='drag'){
       if(!cancel&&dropRef.current)drop(current.id,dropRef.current)
       setDragging('');setTarget(null);setGhost(null)
@@ -298,7 +340,13 @@ export function LayerPanel({doc,revision,onEditAdjustment}:{doc:PaintDocument;re
         <label className="layer-opacity">Opacity <input key={`${layer?.id}:${layer?.opacity}`} aria-label="Layer opacity" type="number" min={0} max={100} disabled={!layer} defaultValue={Math.round((layer?.opacity??1)*100)} onBlur={e=>{const value=Math.max(0,Math.min(100,Number(e.target.value)));e.target.value=String(value);changeOpacity(value/100)}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}}/><span>%</span></label>
       </div>
       <div className="layer-list" ref={list}>
-        {doc.rows(closed).map(({layer:l,depth})=><div key={l.id} data-layer-id={l.id} data-depth={depth} style={{paddingInlineStart:Math.min(depth,5)*11+7}} className={`layer-row ${l.id===doc.active?'active':''} ${picked.has(l.id)?'picked':''} ${dragging===l.id?'is-dragging':''} ${target?.id===l.id?'drop-'+target.placement+(target.placement==='inside'&&!l.group?' drop-folder':''):''}`} draggable={!renaming}
+        {doc.rows(closed).map(({layer:l,depth})=><div key={l.id} className={`layer-slot ${revealed===l.id?'swipe-open':''}`}>
+          <div className="layer-swipe-actions" aria-hidden={revealed!==l.id}>
+            <button type="button" tabIndex={revealed===l.id?0:-1} className="swipe-lock" onClick={()=>{doc.props(l,{locked:!l.locked},'Lock layer');setRevealed('')}}>{l.locked?<Unlock size={15}/>:<Lock size={15}/>}<span>{l.locked?'Unlock':'Lock'}</span></button>
+            <button type="button" tabIndex={revealed===l.id?0:-1} className="swipe-duplicate" onClick={()=>{doc.focus(l.id);doc.duplicate();setRevealed('')}}><Copy size={15}/><span>Duplicate</span></button>
+            <button type="button" tabIndex={revealed===l.id?0:-1} className="swipe-delete" onClick={()=>{doc.focus(l.id);doc.removeLayer();setRevealed('')}}><Trash2 size={15}/><span>Delete</span></button>
+          </div>
+          <div data-layer-id={l.id} data-depth={depth} style={{paddingInlineStart:Math.min(depth,5)*11+7}} className={`layer-row ${l.id===doc.active?'active':''} ${picked.has(l.id)?'picked':''} ${dragging===l.id?'is-dragging':''} ${target?.id===l.id?'drop-'+target.placement+(target.placement==='inside'&&!l.group?' drop-folder':''):''}`} draggable={!renaming}
           onPointerDown={e=>rowDown(e,l)} onPointerMove={e=>rowMove(e,l)} onPointerUp={e=>rowUp(e)} onPointerCancel={e=>rowUp(e,true)}
           onClickCapture={e=>{if(e.metaKey||e.ctrlKey){e.preventDefault();e.stopPropagation();togglePick(l.id)}}} onDragStart={e=>{
           setDragging(l.id);e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',l.id)
@@ -318,7 +366,7 @@ export function LayerPanel({doc,revision,onEditAdjustment}:{doc:PaintDocument;re
           {renaming===l.id?<input className="rename" autoFocus aria-label="Layer name" value={name} onChange={e=>setName(e.target.value)} onBlur={()=>rename(l)} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();if(e.key==='Escape'){setName(l.name);setRenaming('')}}}/>:
           <button className="layer-name" title="Double-click to rename" onClick={()=>doc.focus(l.id)} onDoubleClick={()=>{setName(l.name);setRenaming(l.id)}}>{l.clip?'↳ ':''}{l.name}<small>{l.group?'Layer group':l.adjustment?nm('Adjustment layer'):l.alphaLocked?'Alpha locked':'Raster layer'}</small></button>}
           <span className="layer-lock"><IconButton label={`${l.locked?'Unlock':'Lock'} ${l.name}`} onClick={()=>doc.props(l,{locked:!l.locked},'Lock layer')}>{l.locked?<Lock size={12}/>:<Unlock size={12}/>}</IconButton></span>
-        </div>)}
+        </div></div>)}
         {!doc.layers.length&&<p className="empty-panel">Add a layer to start painting.</p>}
       </div>
       {ghost&&<div className="layer-drag-ghost" style={{left:ghost.x,top:ghost.y}} aria-hidden="true"><Layers2 size={14}/>{ghost.name}</div>}
@@ -378,7 +426,7 @@ export function BrushesPanel({onClose,onTest}:{onClose:()=>void;onTest:()=>void}
     </div>
     <div className="brush-dynamics">
       <label>Flow<input aria-label="Brush flow" type="range" min={0} max={100} value={Math.round(flow*100)} onChange={e=>settings({flow:Number(e.target.value)/100})}/><span>{Math.round(flow*100)}%</span></label>
-      <label>Smoothing<input aria-label="Stroke smoothing" type="range" min={0} max={100} value={Math.round(smoothing*100)} onChange={e=>settings({smoothing:Number(e.target.value)/100})}/><span>{Math.round(smoothing*100)}%</span></label>
+      <label>StreamLine<input aria-label="Stroke smoothing" type="range" min={0} max={100} value={Math.round(smoothing*100)} onChange={e=>settings({smoothing:Number(e.target.value)/100})}/><span>{Math.round(smoothing*100)}%</span></label>
     </div>
     <div className="brush-list">{visible.length?visible.map(({brush,index})=><div className="brush-list-row" key={brush.name}>
       <button className={index===current?'selected':''} onClick={()=>settings({brush:index,tool:'brush'})}><Preview brush={brush}/><span>{brush.name}<small>{brush.category}</small></span></button>

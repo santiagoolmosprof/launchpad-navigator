@@ -118,11 +118,14 @@ export function PerspectiveGuide({doc,camera,width,height,tablet,editing,onClose
           className={handle?`perspective-handle ${active?'selected':''}`:''} onPointerDown={handle?down:undefined}
           style={{'--point-color':color} as React.CSSProperties}>
           {handle&&<circle cx={p.x} cy={p.y} r={handleRadius} className="perspective-hit"/>}
-          <circle cx={p.x} cy={p.y} r={handle?(active?9:6):2.5} className={handle?'perspective-point':''}
-            fill={active?color:handle?'#192123':color} stroke={handle?color:'none'}
-            strokeDasharray={handle&&projectedPoints[i].offscreen?'3 2':undefined}/>
-          {editing&&<text x={p.x+(p.x>width-75?-13:13)} y={p.y-9}
-            textAnchor={p.x>width-75?'end':'start'} fill={color}>{fisheye?fisheyeLabels[index]:parallel?(index===0?'Ruler origin':'Angle'):ellipse?['Ellipse centre','Width and angle','Height'][index]:grid?'Grid origin':`VP ${index+1}`}</text>}
+          {handle?<g className={`perspective-knob${projectedPoints[i].offscreen?' offscreen':''}`} transform={`translate(${p.x} ${p.y})`}>
+            {active&&<circle r={22} className="perspective-halo"/>}
+            <circle r={active?13:10} className="perspective-ring"/>
+            <circle r={active?13:10} className="perspective-point"/>
+            <circle r={active?4.5:3.5} className="perspective-core"/>
+          </g>:<circle cx={p.x} cy={p.y} r={3} className="perspective-marker" fill={color}/>}
+          {editing&&<text className="perspective-label" x={p.x+(p.x>width-90?-20:20)} y={p.y+4}
+            textAnchor={p.x>width-90?'end':'start'}>{fisheye?fisheyeLabels[index]:parallel?(index===0?'Ruler origin':'Angle'):ellipse?['Ellipse centre','Width and angle','Height'][index]:grid?'Grid origin':`VP ${index+1}`}</text>}
         </g>
       })}
       {placingPoint&&<rect className="perspective-placement" width={width} height={height} onPointerDown={place}/>}

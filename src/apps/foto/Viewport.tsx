@@ -5,7 +5,7 @@ import {PerspectiveGuide} from './PerspectiveGuide'
 import {guideConstraint} from './engine/perspective-guide'
 import {TransformOverlay,type CanvasTransformControls} from './TransformOverlay'
 import {contiguousSelection,mergeSelection,selectionPath,shapeSelection,type SelectionMode} from './engine/selection'
-import {paintRegion} from './engine/adjustments'
+import {FillSampler,paintFill} from './engine/fill'
 import {constrainShape,paintShape,shapePath} from './engine/shapes'
 import {GuidesOverlay} from './GuidesOverlay'
 import {CanvasResize} from './CanvasResize'
@@ -77,7 +77,7 @@ export function Viewport({doc,action,onView,onDiagnostics,onError,space,alt,tran
       renderer.current.draw(previewRef.current??doc,cameraRef.current,w,h)
       const now=performance.now()
       if(queuedAt.current!==null){lastInk.current=now-queuedAt.current;queuedAt.current=null}
-      if(!drag.current?.stroke||now-lastDiagnostics.current>=300){
+      if(!drag.current&&now-lastDiagnostics.current>=1000){
         lastDiagnostics.current=now
         onDiagnostics({backend:renderer.current.backend,ms:now-start,tiles:doc.composites.size,inkMs:lastInk.current})
       }
@@ -133,27 +133,37 @@ export function Viewport({doc,action,onView,onDiagnostics,onError,space,alt,tran
       const element=node.getBoundingClientRect(), delta=event.deltaY*(event.deltaMode===1?16:1)
       zoomAt(Math.exp(-delta*.0016),{x:event.clientX-element.x,y:event.clientY-element.y})
     }
+    // iPadOS: sin esto, Scribble y la lupa de selección cancelan el Apple Pencil a mitad de trazo.
+    const touch=(event:TouchEvent)=>{
+      const target=event.target as Element|null
+      if(target===node||target instanceof HTMLCanvasElement||target?.classList.contains('artboard-shadow'))event.preventDefault()
+    }
     node.addEventListener('wheel',wheel,{passive:false})
-    return()=>node.removeEventListener('wheel',wheel)
+    node.addEventListener('touchstart',touch,{passive:false})
+    node.addEventListener('touchmove',touch,{passive:false})
+    return()=>{node.removeEventListener('wheel',wheel);node.removeEventListener('touchstart',touch);node.removeEventListener('touchmove',touch)}
   },[zoomAt])
   // ColorDrop: arrastrar el color desde la barra y soltarlo rellena la zona; mantener y deslizar ajusta el umbral.
   useEffect(()=>{
-    let running=false,next:ColorDrop|null=null,previewed=false
+    let running=false,next:ColorDrop|null=null,previewed:ColorDrop|null=null,sampler:FillSampler|null=null
     const run=async(drop:ColorDrop)=>{
       running=true
       try{
         const bounds=body.current?.getBoundingClientRect()
         if(!bounds)return
         const point=cameraMatrix(cameraRef.current,doc).inverse().transformPoint(new DOMPoint(drop.clientX-bounds.x,drop.clientY-bounds.y))
-        if(previewed){doc.undo();previewed=false}
-        if(point.x<0||point.y<0||point.x>=doc.width||point.y>=doc.height)return
-        const result=await contiguousSelection(doc,point,drop.tolerance,new AbortController().signal)
-        if(!result)return
-        const before=doc.cursor
-        paintRegion(doc,useWorkspace.getState().foreground,result)
-        if(drop.phase==='preview'&&doc.cursor>before)previewed=true
+        const inside=point.x>=0&&point.y>=0&&point.x<doc.width&&point.y<doc.height
+        // Al soltar con el mismo umbral que la vista previa, el relleno ya está hecho.
+        if(drop.phase==='end'&&previewed&&inside&&previewed.tolerance===drop.tolerance&&previewed.clientX===drop.clientX&&previewed.clientY===drop.clientY){previewed=null;sampler=null;return}
+        if(previewed){doc.undo();previewed=null}
+        if(!inside)return
+        if(!doc.canEdit(doc.layer)){onError(Error('Select an unlocked raster layer to fill.'));return}
+        sampler??=new FillSampler(doc)
+        const region=await sampler.region(point,drop.tolerance)
+        if(region&&paintFill(doc,useWorkspace.getState().foreground,region)&&drop.phase==='preview')previewed=drop
       }catch(error){onError(error)}
       finally{
+        if(drop.phase==='end')sampler=null
         running=false
         if(next){const queued=next;next=null;void run(queued)}
       }
@@ -195,7 +205,7 @@ export function Viewport({doc,action,onView,onDiagnostics,onError,space,alt,tran
     return samples.map(item=>{
       const x=item.clientX-bounds.x,y=item.clientY-bounds.y
       if(item.pressure>0)lastPressure=item.pressure
-      return {x:inv.a*x+inv.c*y+inv.e,y:inv.b*x+inv.d*y+inv.f,
+      return {x:inv.a*x+inv.c*y+inv.e,y:inv.b*x+inv.d*y+inv.f,t:item.timeStamp,
         pressure:item.pointerType==='pen'?lastPressure:1,
         angle:item.pointerType==='pen'?Math.atan2(item.tiltY,item.tiltX):0}
     })
@@ -224,10 +234,16 @@ export function Viewport({doc,action,onView,onDiagnostics,onError,space,alt,tran
     wand.current?.abort()
     const controller=new AbortController()
     wand.current=controller
-    void contiguousSelection(doc,start,config.tolerance,controller.signal).then(result=>{
-      if(!result||controller.signal.aborted)return
-      if(tool==='wand')mergeSelection(doc,result,shift?'add':config.selectionMode)
-      else paintRegion(doc,config.foreground,result)
+    if(tool==='wand'){
+      void contiguousSelection(doc,start,config.tolerance,controller.signal).then(result=>{
+        if(result&&!controller.signal.aborted)mergeSelection(doc,result,shift?'add':config.selectionMode)
+      }).catch(error=>{if(!controller.signal.aborted)onError(error)})
+      return
+    }
+    if(start.x<0||start.y<0||start.x>=doc.width||start.y>=doc.height)return
+    if(!doc.canEdit(doc.layer)){onError(Error('Select an unlocked raster layer to fill.'));return}
+    void new FillSampler(doc).region(start,config.tolerance,controller.signal).then(region=>{
+      if(region&&!controller.signal.aborted)paintFill(doc,config.foreground,region)
     }).catch(error=>{if(!controller.signal.aborted)onError(error)})
   }
   function down(event:ReactPointerEvent<HTMLDivElement>){
@@ -268,8 +284,8 @@ export function Viewport({doc,action,onView,onDiagnostics,onError,space,alt,tran
     const origin=kind==='select'||kind==='ellipse'||kind==='gradient'||kind==='shape'?snap(start):start
     drag.current={id:event.pointerId,start:origin,view:p,camera:current,kind}
     if(kind==='stroke'){
-      if(start.x<0||start.y<0||start.x>=doc.width||start.y>=doc.height){drag.current=null;return}
-      const stroke=new Stroke(doc,activeBrush(),config.size,config.opacity,config.foreground,tool==='eraser',config.symmetry,config.smoothing,config.flow,config.radialCopies)
+      // Como en Procreate, el trazo puede empezar fuera del lienzo y pinta al entrar en él.
+      const stroke=new Stroke(doc,activeBrush(),config.size,config.opacity,config.foreground,tool==='eraser',config.symmetry,doc.guide?.visible&&doc.guide.assist?0:config.smoothing,config.flow,config.radialCopies,{taper:!(doc.guide?.visible&&doc.guide.assist),paperGrain:true})
       drag.current.stroke=stroke
       if(doc.guide?.visible&&doc.guide.assist)drag.current.constrain=guideConstraint<BrushPoint>(doc.guide,start,current.zoom)
       const samples=points(event.nativeEvent)
@@ -337,6 +353,14 @@ export function Viewport({doc,action,onView,onDiagnostics,onError,space,alt,tran
     if(active.kind==='hand')update({...active.camera,x:active.camera.x+p.x-active.view.x,y:active.camera.y+p.y-active.view.y})
     if(active.kind==='rotate')update({...active.camera,angle:active.camera.angle+(p.x-active.view.x)*.5})
   }
+  /** Si el navegador suelta la captura con el lápiz aún apoyado, se recupera en vez de cortar el trazo. */
+  function lostCapture(event:ReactPointerEvent<HTMLDivElement>){
+    const active=drag.current
+    if(active?.id===event.pointerId&&active.kind==='stroke'&&event.buttons){
+      try{event.currentTarget.setPointerCapture(event.pointerId);return}catch{/* The pointer is gone: finish the stroke. */}
+    }
+    end(event,true)
+  }
   function end(event:ReactPointerEvent<HTMLDivElement>,cancel=false){
     if(touches.current.delete(event.pointerId)&&!touches.current.size){
       clearHold()
@@ -357,7 +381,8 @@ export function Viewport({doc,action,onView,onDiagnostics,onError,space,alt,tran
     pendingPoints.current=[]
     const previousInput=lastInput.current
     lastInput.current=null
-    if(cancel){queuedAt.current=null;active.stroke?.cancel();return}
+    // Safari puede cancelar el puntero (Scribble, gestos del sistema): el trazo hecho se conserva.
+    if(cancel&&active.kind!=='stroke'){queuedAt.current=null;active.stroke?.cancel();return}
     const exact=pixel(local(event)),p=active.kind==='select'||active.kind==='ellipse'||active.kind==='gradient'?snap(exact):exact
     if(active.kind==='shape'&&active.shapeEnd){
       const a=active.start,b=active.shapeEnd,config=useWorkspace.getState()
@@ -367,8 +392,8 @@ export function Viewport({doc,action,onView,onDiagnostics,onError,space,alt,tran
     }
     if(active.kind==='stroke'&&active.stroke){
       active.stroke.add(remaining)
-      if(previousInput){
-        const ending={...previousInput,...exact}
+      if(previousInput&&!cancel){
+        const ending={...previousInput,...exact,t:performance.now()}
         const samples=active.constrain?active.constrain(ending,true):[ending]
         active.stroke.add(samples,true)
       }
@@ -409,7 +434,7 @@ export function Viewport({doc,action,onView,onDiagnostics,onError,space,alt,tran
   const marquee=draftOutline||(rect?selectionPath(rect):''), brush=['brush','pencil','eraser'].includes(tool)&&!space&&!alt
   return <section className="viewport" aria-label="Painting workspace">
     <div ref={body} className={`paint-surface tool-${space?'hand':alt?'sample':tool} ${moving?'moving':''}`} data-testid="painting-surface"
-      onPointerDown={down} onPointerMove={move} onPointerUp={e=>end(e)} onPointerCancel={e=>end(e,true)} onLostPointerCapture={e=>end(e,true)} onPointerLeave={()=>showCursor(null)} onContextMenu={e=>e.preventDefault()}>
+      onPointerDown={down} onPointerMove={move} onPointerUp={e=>end(e)} onPointerCancel={e=>end(e,true)} onLostPointerCapture={lostCapture} onPointerLeave={()=>showCursor(null)} onContextMenu={e=>e.preventDefault()}>
       <div className="artboard-shadow" style={{width:doc.width,height:doc.height,transform}} data-testid="artboard" />
       <canvas ref={fallback} className="viewport-canvas" /><canvas ref={gpu} className="viewport-canvas" aria-label="Raster artwork"/>
       {marquee&&!transformControls&&!liquify&&<svg className="marquee" aria-label="Selection outline"><g transform={transform}><path d={marquee}/><path className="ants" d={marquee}/></g></svg>}

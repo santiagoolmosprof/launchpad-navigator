@@ -493,7 +493,17 @@ function App({intent,onHome,onGremio}:{intent?:GoyaIntent;onHome?:()=>void;onGre
     window.addEventListener('keydown',keyDown);window.addEventListener('keyup',keyUp);window.addEventListener('blur',reset)
     return()=>{window.removeEventListener('keydown',keyDown);window.removeEventListener('keyup',keyUp);window.removeEventListener('blur',reset)}
   })
-  const onView=useCallback((camera:{zoom:number;angle:number})=>setView({zoom:camera.zoom,angle:camera.angle}),[])
+  // El zoom de la barra se actualiza como mucho cada 120 ms: pellizcar no debe redibujar todo el editor en cada fotograma.
+  const viewTimer=useRef(0),pendingView=useRef({zoom:1,angle:0})
+  const onView=useCallback((camera:{zoom:number;angle:number})=>{
+    pendingView.current={zoom:camera.zoom,angle:camera.angle}
+    if(viewTimer.current)return
+    viewTimer.current=window.setTimeout(()=>{
+      viewTimer.current=0
+      const next=pendingView.current
+      setView(current=>Math.round(current.zoom*1000)===Math.round(next.zoom*1000)&&Math.round(current.angle*10)===Math.round(next.angle*10)?current:next)
+    },120)
+  },[])
   const onDiagnostics=useCallback((data:typeof diag)=>setDiag(data),[])
   const brushTool=tool==='brush'||tool==='pencil'||tool==='eraser'
   const overlayDock=tablet||window.matchMedia('(max-width: 630px)').matches
@@ -522,7 +532,7 @@ function App({intent,onHome,onGremio}:{intent?:GoyaIntent;onHome?:()=>void;onGre
     if(!drag.dragging&&Math.hypot(x-drag.x,y-drag.y)>10){drag.dragging=true;setTabletTray(null)}
     if(!drag.dragging)return
     if(drag.point){
-      drag.value=Math.round(Math.max(0,Math.min(255,drag.base+(x-drag.x)*.8)))
+      drag.value=Math.round(Math.max(0,Math.min(255,drag.base+(x-drag.x)*.65)))
       setDropBall({x:drag.point.x,y:drag.point.y,threshold:drag.value})
       sendDrop('preview',drag.point.x,drag.point.y,drag.value)
       return
@@ -534,7 +544,8 @@ function App({intent,onHome,onGremio}:{intent?:GoyaIntent;onHome?:()=>void;onGre
       drag.point={x,y};drag.x=x;drag.base=drag.value
       setDropBall({x,y,threshold:drag.value})
       sendDrop('preview',x,y,drag.value)
-    },650)
+      navigator.vibrate?.(8)
+    },420)
   }
   function colourUp(event:PointerEvent<HTMLButtonElement>,cancel=false){
     const drag=colourDrag.current
@@ -614,8 +625,13 @@ function App({intent,onHome,onGremio}:{intent?:GoyaIntent;onHome?:()=>void;onGre
       </>}
       {!tablet&&<button className="export-button" aria-label="Export" title="Export" disabled={!doc} onClick={()=>{setExportError('');setModal('export')}}><ArrowDownToLine size={15}/><span>Export</span></button>}
     </header>
+    {dropBall?.threshold!==undefined&&<div className="colordrop-bar" role="status" aria-label="ColorDrop threshold">
+      <span className="colordrop-bar-label">ColorDrop threshold</span>
+      <span className="colordrop-bar-track"><i style={{width:`${dropBall.threshold/255*100}%`}}/></span>
+      <span className="colordrop-bar-value">{`${Math.round(dropBall.threshold/255*100)} %`}</span>
+    </div>}
     {dropBall&&<div className={`colour-drop-ball ${dropBall.threshold!==undefined?'is-threshold':''}`} style={{left:dropBall.x,top:dropBall.y,'--drop':foreground} as React.CSSProperties} aria-hidden="true">
-      {dropBall.threshold!==undefined&&<span>Threshold {Math.round(dropBall.threshold/255*100)} %</span>}
+
     </div>}
     <div className="document-bar" data-tablet-tray hidden={tablet&&tabletTray!=='documents'}>
       <div className="doc-tabs">{docs.map(document=><div key={document.id} className={`doc-tab ${document===doc?'active':''}`} draggable onDragStart={event=>{draggedTab.current=document.id;event.dataTransfer.setData('text/plain',document.id)}} onDragOver={event=>{if(draggedTab.current)event.preventDefault()}} onDragEnd={()=>{draggedTab.current=''}} onDrop={event=>{

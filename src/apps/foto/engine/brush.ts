@@ -1,25 +1,25 @@
 import {selectionTile,type Selection} from './selection'
 import {TILE,context,coords,surface,tileKeys,type PaintDocument,type Tiles} from './document'
-export type Brush = {name:string; category:string; hardness:number; spacing:number; flow:number; shape:number; grain:number; tip?:'round'|'chisel'|'square'|'spray'; angle?:number; pressureSize?:number; pressureFlow?:number; scatter?:number}
+export type Brush = {name:string; category:string; hardness:number; spacing:number; flow:number; shape:number; grain:number; tip?:'round'|'chisel'|'square'|'spray'; angle?:number; pressureSize?:number; pressureFlow?:number; scatter?:number; taper?:number}
 export const BRUSHES:Brush[]=[
   {name:'Studio Pen',category:'Inking',hardness:1,spacing:.075,flow:1,shape:1,grain:0},
-  {name:'Soft Round',category:'Airbrush',hardness:.08,spacing:.08,flow:.14,shape:1,grain:0,pressureFlow:1},
+  {name:'Soft Round',category:'Airbrush',hardness:.08,spacing:.08,flow:.14,shape:1,grain:0,pressureFlow:1,taper:.5},
   {name:'Graphite Pencil',category:'Sketching',hardness:.75,spacing:.14,flow:.8,shape:.65,grain:.72,pressureFlow:.85,scatter:.08},
   {name:'Dry Gouache',category:'Painting',hardness:.7,spacing:.18,flow:.62,shape:.65,grain:.43,scatter:.17},
   {name:'Flat Bristle',category:'Painting',hardness:.86,spacing:.11,flow:.83,shape:.3,grain:.35,angle:-.3,scatter:.09},
-  {name:'Technical Pen',category:'Inking',hardness:1,spacing:.08,flow:1,shape:1,grain:0,pressureSize:0},
-  {name:'Chisel Marker',category:'Markers',hardness:1,spacing:.035,flow:1,shape:.38,grain:0,tip:'chisel',angle:-.7,pressureSize:.35},
+  {name:'Technical Pen',category:'Inking',hardness:1,spacing:.08,flow:1,shape:1,grain:0,pressureSize:0,taper:.35},
+  {name:'Chisel Marker',category:'Markers',hardness:1,spacing:.035,flow:1,shape:.38,grain:0,tip:'chisel',angle:-.7,pressureSize:.35,taper:.3},
   {name:'Pastel Chalk',category:'Dry Media',hardness:.76,spacing:.15,flow:.56,shape:.82,grain:.8,tip:'chisel',angle:.28,scatter:.3,pressureFlow:.65},
   {name:'Watercolour Wash',category:'Painting',hardness:.34,spacing:.09,flow:.095,shape:.86,grain:.22,scatter:.16,pressureFlow:.85},
-  {name:'Spray Paint',category:'Effects',hardness:1,spacing:.065,flow:.2,shape:1,grain:0,tip:'spray',scatter:.12,pressureFlow:.45},
-  {name:'Pixel Block',category:'Pixel Art',hardness:1,spacing:.07,flow:1,shape:1,grain:0,tip:'square',pressureSize:0}
+  {name:'Spray Paint',category:'Effects',hardness:1,spacing:.065,flow:.2,shape:1,grain:0,tip:'spray',scatter:.12,pressureFlow:.45,taper:.25},
+  {name:'Pixel Block',category:'Pixel Art',hardness:1,spacing:.07,flow:1,shape:1,grain:0,tip:'square',pressureSize:0,taper:0}
 ]
 export type Symmetry='none'|'vertical'|'horizontal'|'both'|'radial'
-export type Point={x:number;y:number;pressure:number;angle?:number}
+export type Point={x:number;y:number;pressure:number;angle?:number;t?:number}
 const TIP_SIZE=192
 const tips=new WeakMap<Brush,Map<string,HTMLCanvasElement>>()
-function brushTip(brush:Brush,color:string,variant=0){
-  const key=color+':'+variant
+function brushTip(brush:Brush,color:string,variant=0,grainScale=1){
+  const key=color+':'+variant+':'+grainScale
   let palette=tips.get(brush)
   if(!palette){palette=new Map();tips.set(brush,palette)}
   const cached=palette.get(key)
@@ -57,7 +57,7 @@ function brushTip(brush:Brush,color:string,variant=0){
       for(let i=0;i<count;i++){
         const angle=i*2.399963,distance=radius*Math.sqrt((i+.5)/count)
         const size=1.1+(i*17%11)*.38
-        ctx.globalAlpha=brush.grain*(.25+(i*11%13)/18)
+        ctx.globalAlpha=brush.grain*grainScale*(.25+(i*11%13)/18)
         ctx.fillRect(Math.cos(angle)*distance,Math.sin(angle)*distance,size,size*.8)
       }
     }
@@ -105,6 +105,38 @@ function ellipseSweep(ctx:CanvasRenderingContext2D,a:Point,b:Point,r1:number,r2:
   }
   ctx.fill()
 }
+/** Opciones de dinámica que usa la interfaz: afinado de las puntas y textura de papel fija en el lienzo. */
+export type StrokeDynamics={taper?:boolean;paperGrain?:boolean}
+type PathPoint=Point&{t?:number}
+const grains=new Map<number,HTMLCanvasElement>()
+/** Textura de papel de 512 px que se repite sin costuras, fija en el lienzo como el grano de Procreate. */
+function paperGrain(strength:number){
+  const level=Math.round(strength*20)/20
+  const cached=grains.get(level)
+  if(cached)return cached
+  const size=512,canvas=surface(size,size),ctx=context(canvas),image=ctx.createImageData(size,size)
+  const field=new Float32Array(size*size)
+  let seed=0x9e3779b1
+  const random=()=>{seed=(Math.imul(seed^seed>>>15,0x2c1b3c6d)+0x6d2b79f5)>>>0;return seed/4294967296}
+  for(const [cell,weight] of [[32,.1],[16,.16],[8,.24],[4,.28],[2,.22]] as const){
+    const n=size/cell,lattice=Float32Array.from({length:n*n},random)
+    for(let y=0;y<size;y++){
+      const gy=y/cell,y0=Math.floor(gy),fy=gy-y0,sy=fy*fy*(3-2*fy),r0=(y0%n)*n,r1=((y0+1)%n)*n
+      for(let x=0;x<size;x++){
+        const gx=x/cell,x0=Math.floor(gx),fx=gx-x0,sx=fx*fx*(3-2*fx),c0=x0%n,c1=(x0+1)%n
+        const top=lattice[r0+c0]+(lattice[r0+c1]-lattice[r0+c0])*sx,bottom=lattice[r1+c0]+(lattice[r1+c1]-lattice[r1+c0])*sx
+        field[y*size+x]+=(top+(bottom-top)*sy)*weight
+      }
+    }
+  }
+  for(let i=0;i<field.length;i++){
+    const tooth=Math.min(1,Math.max(0,(field[i]-.34)/.3))
+    image.data[i*4+3]=Math.round(255*(1-level*(1-tooth*tooth*(3-2*tooth))))
+  }
+  ctx.putImageData(image,0,0)
+  grains.set(level,canvas)
+  return canvas
+}
 export class Stroke {
   private before=new Map<string,HTMLCanvasElement|undefined>()
   private marks:Tiles=new Map()
@@ -123,7 +155,15 @@ export class Stroke {
   private maskedMarks:HTMLCanvasElement|undefined
   private maskValue:number|null=null
   private readonly rotations:{angle:number;cos:number;sin:number}[]
-  constructor(private doc:PaintDocument,private brush:Brush,private size:number,private opacity:number,private color:string,private erase:boolean,private symmetry:Symmetry='none',private smoothing=0,private flow=1,radialCopies=6){
+  /** Recorrido ya filtrado; se vuelve a pintar entero al levantar para afinar el final. */
+  private path:PathPoint[]=[]
+  private rendered=0
+  private travelled=0
+  private endLength:number|null=null
+  private spring:{x:number;y:number;vx:number;vy:number;t:number}|null=null
+  private raw:PathPoint|null=null
+  private pen=false
+  constructor(private doc:PaintDocument,private brush:Brush,private size:number,private opacity:number,private color:string,private erase:boolean,private symmetry:Symmetry='none',private smoothing=0,private flow=1,radialCopies=6,private dynamics:StrokeDynamics={}){
     const copies=Math.max(2,Math.min(12,Math.round(radialCopies)))
     this.rotations=symmetry==='radial'?Array.from({length:copies-1},(_,index)=>{
       const angle=(index+1)*Math.PI*2/copies
@@ -139,13 +179,62 @@ export class Stroke {
       this.maskValue=erase?0:(rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722)/255
       this.color='#ffffff'
     }
-    this.tip=hardRound(brush)?null:brushTip(brush,this.color)
+    const grain=this.grainOnPaper()
+    this.tip=hardRound(brush)?null:brushTip(brush,this.color,0,grain?.35:1)
     this.continuous=!this.tip&&brush.flow===1&&!brush.pressureFlow
     if(brush.tip==='spray')this.sprayTips=Array.from({length:8},(_,index)=>brushTip(brush,this.color,index))
   }
+  private grainOnPaper(){return Boolean(this.dynamics.paperGrain&&this.brush.grain&&this.brush.tip!=='square')}
   add(points:Point[],settle=false){
     if(!this.tiles||this.flow===0||this.opacity===0)return
+    this.path.push(...this.filter(points,settle))
     const changed=new Set<string>()
+    this.render(changed)
+    this.rebuild(changed)
+    if(changed.size)this.doc.paintUpdate(changed)
+  }
+  /**
+   * StreamLine: la punta sigue al lápiz como una masa unida por un muelle con amortiguación crítica.
+   * Da inercia y curvas limpias sin rebotes; al levantar, la punta alcanza al lápiz siguiendo su impulso.
+   */
+  private filter(points:Point[],settle:boolean){
+    const out:PathPoint[]=[],amount=Math.max(0,Math.min(1,this.smoothing))
+    for(const input of points as PathPoint[]){
+      if(input.pressure<1)this.pen=true
+      const time=input.t??(this.raw?.t??0)+1000/120
+      const previous=this.raw
+      this.raw={...input,t:time}
+      if(!this.spring){this.spring={x:input.x,y:input.y,vx:0,vy:0,t:time};out.push({...input,t:time});continue}
+      if(amount<.01){this.spring.x=input.x;this.spring.y=input.y;this.spring.t=time;out.push({...input,t:time});continue}
+      const dt=Math.max(1,Math.min(48,time-this.spring.t))
+      const speed=previous?Math.hypot(input.x-previous.x,input.y-previous.y)/dt:0
+      this.integrate(this.raw,dt,amount,speed,out)
+      this.spring.t=time
+    }
+    if(settle&&this.spring&&this.raw&&amount>=.01){
+      const target=this.raw
+      for(let i=0;i<160;i++){
+        this.integrate(target,6,amount,0,out)
+        const s=this.spring
+        if(Math.hypot(target.x-s.x,target.y-s.y)<.4&&Math.hypot(s.vx,s.vy)<.02)break
+      }
+      out.push({...target})
+    }
+    return out
+  }
+  private integrate(target:PathPoint,dt:number,amount:number,speed:number,out:PathPoint[]){
+    const s=this.spring!
+    // Más StreamLine baja la frecuencia del muelle; la velocidad la sube para que los trazos rápidos no se retrasen.
+    const hz=3.2+30*(1-amount)**2+Math.min(14,speed*5),omega=Math.PI*2*hz
+    const steps=Math.ceil(dt/4),h=dt/steps/1000
+    for(let i=0;i<steps;i++){
+      const ax=omega*omega*(target.x-s.x)-2*omega*s.vx,ay=omega*omega*(target.y-s.y)-2*omega*s.vy
+      s.vx+=ax*h;s.vy+=ay*h
+      s.x+=s.vx*h;s.y+=s.vy*h
+    }
+    out.push({...target,x:s.x,y:s.y})
+  }
+  private render(changed:Set<string>){
     const paint=(bounds:{x:number;y:number;w:number;h:number},alpha:number,draw:(ctx:CanvasRenderingContext2D,x:number,y:number)=>void,intersects?:(x:number,y:number)=>boolean)=>{
       if(alpha<=0)return
       for(const key of tileKeys(bounds,this.doc.width,this.doc.height)){
@@ -169,8 +258,8 @@ export class Stroke {
         changed.add(key)
       }
     }
-    const deposit=(point:Point)=>{
-      const diameter=this.diameter(point.pressure),seed=++this.count
+    const deposit=(point:Point&{d?:number})=>{
+      const diameter=this.diameter(point.pressure,point.d??this.travelled),seed=++this.count
       const scatter=this.brush.scatter??0
       const noise=(n:number)=>((Math.imul(seed,n)>>>8)%127)/126-.5
       const px=point.x+noise(73243)*diameter*scatter,py=point.y+noise(15667)*diameter*scatter
@@ -182,13 +271,13 @@ export class Stroke {
       const tip=this.sprayTips?.[(seed*13+(seed>>>3))%8]??this.tip
       paint({x:px-half,y:py-half,w:half*2,h:half*2},laid,(ctx,x,y)=>drawTip(ctx,tip,px-x,py-y,diameter,angle))
     }
-    const symmetries=(a:Point,b:Point,draw:(a:Point,b:Point)=>void)=>{
+    const symmetries=<P extends Point>(a:P,b:P,draw:(a:P,b:P)=>void)=>{
       draw(a,b)
       if(this.rotations.length){
         const cx=this.doc.width/2,cy=this.doc.height/2
         if(Math.hypot(a.x-cx,a.y-cy)<.005&&Math.hypot(b.x-cx,b.y-cy)<.005)return
         for(const {angle,cos,sin} of this.rotations){
-          const rotate=(p:Point)=>({...p,x:cx+(p.x-cx)*cos-(p.y-cy)*sin,
+          const rotate=(p:P):P=>({...p,x:cx+(p.x-cx)*cos-(p.y-cy)*sin,
             y:cy+(p.x-cx)*sin+(p.y-cy)*cos,angle:(p.angle??0)+angle})
           draw(rotate(a),rotate(b))
         }
@@ -196,14 +285,14 @@ export class Stroke {
       }
       const vertical=(this.symmetry==='vertical'||this.symmetry==='both')&&(Math.abs(this.doc.width-a.x*2)>.01||Math.abs(this.doc.width-b.x*2)>.01)
       const horizontal=(this.symmetry==='horizontal'||this.symmetry==='both')&&(Math.abs(this.doc.height-a.y*2)>.01||Math.abs(this.doc.height-b.y*2)>.01)
-      const mirror=(p:Point,x:boolean,y:boolean)=>({...p,x:x?this.doc.width-p.x:p.x,y:y?this.doc.height-p.y:p.y,angle:(x?Math.PI:0)+(x!==y?-1:1)*(p.angle??0)})
+      const mirror=(p:P,x:boolean,y:boolean):P=>({...p,x:x?this.doc.width-p.x:p.x,y:y?this.doc.height-p.y:p.y,angle:(x?Math.PI:0)+(x!==y?-1:1)*(p.angle??0)})
       if(vertical)draw(mirror(a,true,false),mirror(b,true,false))
       if(horizontal)draw(mirror(a,false,true),mirror(b,false,true))
       if(vertical&&horizontal)draw(mirror(a,true,true),mirror(b,true,true))
     }
-    const mark=(point:Point)=>symmetries(point,point,deposit)
-    const sweep=(a:Point,b:Point)=>symmetries(a,b,(p,q)=>{
-      const r1=this.diameter(p.pressure)/2,r2=this.diameter(q.pressure)/2
+    const mark=(point:Point&{d:number})=>symmetries(point,point,deposit)
+    const sweep=(a:Point&{d:number},b:Point&{d:number})=>symmetries(a,b,(p,q)=>{
+      const r1=this.diameter(p.pressure,p.d)/2,r2=this.diameter(q.pressure,q.d)/2
       const x=Math.min(p.x-r1,q.x-r2)-.5,y=Math.min(p.y-r1,q.y-r2)-.5
       const w=Math.max(p.x+r1,q.x+r2)+.5-x,h=Math.max(p.y+r1,q.y+r2)+.5-y
       const dx=q.x-p.x,dy=q.y-p.y,lengthSquared=dx*dx+dy*dy
@@ -217,24 +306,26 @@ export class Stroke {
     const segment=(a:Point,b:Point)=>{
       const distance=Math.hypot(b.x-a.x,b.y-a.y)
       if(!distance)return
-      if(this.continuous){sweep(a,b);return}
+      const start=this.travelled
+      this.travelled+=distance
+      if(this.continuous){sweep({...a,d:start},{...b,d:start+distance});return}
       let offset=this.untilNext
       const rotation=((b.angle??0)-(a.angle??0)+Math.PI*3)%(Math.PI*2)-Math.PI
       while(offset<=distance){
         const t=offset/distance,pressure=a.pressure+(b.pressure-a.pressure)*t
-        mark({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,pressure,angle:(a.angle??0)+rotation*t})
-        offset+=this.spacing(pressure)
+        mark({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,pressure,angle:(a.angle??0)+rotation*t,d:start+offset})
+        offset+=this.spacing(pressure,start+offset)
       }
       this.untilNext=offset-distance
     }
-    for(const input of points){
+    for(;this.rendered<this.path.length;this.rendered++){
+      const input=this.path[this.rendered]
       const previous=this.last
       if(!previous){
-        this.last=input;mark(input);this.untilNext=this.spacing(input.pressure)
+        this.last=input;mark({...input,d:0});this.untilNext=this.spacing(input.pressure,0)
         continue
       }
-      const weight=settle?1:1-this.smoothing*.8
-      const point={...input,x:previous.x+(input.x-previous.x)*weight,y:previous.y+(input.y-previous.y)*weight}
+      const point={...input}
       const dx=point.x-previous.x,dy=point.y-previous.y,length=Math.hypot(dx,dy)
       if(length<.0001)continue
       if(this.brush.tip!=='square'&&input.pressure!==previous.pressure){
@@ -265,20 +356,30 @@ export class Stroke {
       this.tangent=next
       this.last=point
     }
+  }
+  private rebuild(changed:Iterable<string>){
+    const tiles=this.tiles!,grain=this.grainOnPaper()?paperGrain(this.brush.grain):null
     for(const key of changed){
-      const next=context(this.tiles.get(key)!),before=this.before.get(key)
+      const next=context(tiles.get(key)!),before=this.before.get(key)
       next.clearRect(0,0,TILE,TILE)
       if(before)next.drawImage(before,0,0)
       else if(this.maskTarget){next.fillStyle='#fff';next.fillRect(0,0,TILE,TILE)}
       let marks=this.marks.get(key)!
-      if(this.selection&&'mask' in this.selection){
+      const complex=this.selection&&'mask' in this.selection
+      if(complex||grain){
         const masked=this.maskedMarks??=surface(),ctx=context(masked)
         ctx.clearRect(0,0,TILE,TILE);ctx.drawImage(marks,0,0)
         ctx.globalCompositeOperation='destination-in'
-        let coverage=this.coverage.get(key)
-        if(!coverage){coverage=selectionTile(this.selection,key);if(coverage)this.coverage.set(key,coverage)}
-        if(coverage)ctx.drawImage(coverage,0,0)
-        else ctx.clearRect(0,0,TILE,TILE)
+        if(complex){
+          let coverage=this.coverage.get(key)
+          if(!coverage){coverage=selectionTile(this.selection!,key);if(coverage)this.coverage.set(key,coverage)}
+          if(coverage)ctx.drawImage(coverage,0,0)
+          else ctx.clearRect(0,0,TILE,TILE)
+        }
+        if(grain){
+          const [tx,ty]=coords(key)
+          ctx.drawImage(grain,-(tx&1)*TILE,-(ty&1)*TILE)
+        }
         ctx.globalCompositeOperation='source-over'
         marks=masked
       }
@@ -292,23 +393,46 @@ export class Stroke {
       }
       next.globalAlpha=1;next.globalCompositeOperation='source-over'
     }
-    if(changed.size)this.doc.paintUpdate(changed)
   }
-  private diameter(pressure:number){
-    return Math.max(1,this.size*(1-(this.brush.pressureSize??.82)*(1-pressure)))
+  /** Afinado de inicio y final: el trazo nace y muere en punta, como con presión en Procreate. */
+  private taper(distance:number){
+    const strength=this.dynamics.taper?this.brush.taper??.85:0
+    if(!strength||this.brush.tip==='square')return 1
+    let span=Math.max(10,Math.min(220,this.size*1.7))
+    if(this.endLength!==null){
+      if(this.endLength<3)return 1
+      span=Math.min(span,this.endLength*.45)
+    }
+    const ease=(x:number)=>{const v=Math.max(0,Math.min(1,x));return v*(2-v)}
+    let k=ease(distance/span)
+    if(this.endLength!==null)k=Math.min(k,ease((this.endLength-distance)/span))
+    const floor=this.pen?.55:.1
+    return 1-strength*(1-(floor+(1-floor)*k))
+  }
+  private diameter(pressure:number,distance=0){
+    return Math.max(1,this.size*(1-(this.brush.pressureSize??.82)*(1-pressure))*this.taper(distance))
   }
   private spacingRatio(){
     if(this.brush.tip==='spray')return .65
     if(this.brush.grain||this.brush.hardness<1)return .72
     return 1
   }
-  private spacing(pressure:number){
-    const distance=this.diameter(pressure)*this.brush.spacing*this.spacingRatio()
-    if(this.brush.tip==='chisel'&&!this.brush.grain)return Math.max(.23,Math.min(1,distance))
-    return Math.max(this.tip?.width===1?.4:.23,distance)
+  private spacing(pressure:number,distance=0){
+    const space=this.diameter(pressure,distance)*this.brush.spacing*this.spacingRatio()
+    if(this.brush.tip==='chisel'&&!this.brush.grain)return Math.max(.23,Math.min(1,space))
+    return Math.max(this.tip?.width===1?.4:.23,space)
   }
   finish(){
     if(!this.tiles || !this.before.size)return
+    // Al levantar se repinta el recorrido sabiendo su longitud, para afinar también el final.
+    if(this.dynamics.taper&&(this.brush.taper??.85)>0&&this.brush.tip!=='square'&&this.path.length>1){
+      this.endLength=this.travelled
+      for(const marks of this.marks.values())context(marks).clearRect(0,0,TILE,TILE)
+      this.last=null;this.tangent=null;this.untilNext=0;this.count=0;this.travelled=0;this.rendered=0
+      const changed=new Set<string>(this.marks.keys())
+      this.render(changed)
+      this.rebuild(changed)
+    }
     const tiles=this.tiles, before=this.before
     const after=new Map([...before.keys()].map(key=>[key,tiles.get(key)!]))
     const apply=(source:Map<string,HTMLCanvasElement|undefined>)=>{

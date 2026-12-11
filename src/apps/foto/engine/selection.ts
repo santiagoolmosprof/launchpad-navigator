@@ -1,3 +1,4 @@
+import {FillSampler,regionMask} from './fill'
 import {TILE,context,coords,surface,tileKeys,type PaintDocument,type Rect,type Tiles} from './document'
 
 export type MaskSelection=Rect&{mask:Tiles; outline:string;inverted?:true;inverseOf?:Selection}
@@ -139,67 +140,7 @@ export function mergeSelection(doc:PaintDocument,next:Selection,mode:SelectionMo
 }
 
 export async function contiguousSelection(doc:PaintDocument,start:Point,tolerance:number,signal?:AbortSignal):Promise<MaskSelection|null>{
-  const {width,height}=doc
-  const x=Math.floor(start.x),y=Math.floor(start.y)
-  if(x<0||x>=width||y<0||y>=height)return null
-  const keys=doc.keys(), cache=new Map<number,Uint8ClampedArray>(), selected=new Map<number,Uint8Array>()
-  const stride=Math.ceil(width/TILE)
-  const tileId=(x:number,y:number)=>Math.floor(y/TILE)*stride+Math.floor(x/TILE)
-  const offset=(x:number,y:number)=>(y%TILE)*TILE+x%TILE
-  const data=(id:number)=>{
-    const existing=cache.get(id)
-    if(existing)return existing
-    const key=`${id%stride},${Math.floor(id/stride)}`
-    if(!keys.has(key))return
-    const pixels=context(doc.composite(key)).getImageData(0,0,TILE,TILE).data
-    cache.set(id,pixels)
-    if(cache.size>96)cache.delete(cache.keys().next().value!)
-    return pixels
-  }
-  const seed=data(tileId(x,y))?.slice(offset(x,y)*4,offset(x,y)*4+4)??new Uint8Array(4)
-  const limit=Math.max(0,Math.min(255,tolerance))
-  function matches(x:number,y:number){
-    const id=tileId(x,y),i=offset(x,y)
-    if(selected.get(id)?.[i])return false
-    const pixels=data(id),index=i*4,alpha=pixels?.[index+3]??0
-    if(Math.abs(alpha-seed[3])>limit)return false
-    if(alpha===0&&seed[3]===0)return true
-    for(let c=0;c<3;c++)if(Math.abs((pixels?.[index+c]??0)-seed[c])>limit)return false
-    return true
-  }
-  const stack=[y*width+x],revision=doc.revision
-  let count=0,yieldAt=50_000
-  while(stack.length){
-    const index=stack.pop()!,row=Math.floor(index/width),column=index%width
-    if(!matches(column,row))continue
-    let l=column,r=column
-    while(l>0&&matches(l-1,row))l--
-    while(r+1<width&&matches(r+1,row))r++
-    let above=false,below=false
-    for(let i=l;i<=r;i++){
-      const id=tileId(i,row)
-      let tile=selected.get(id)
-      if(!tile){tile=new Uint8Array(TILE*TILE);selected.set(id,tile)}
-      tile[offset(i,row)]=255
-      const up=row>0&&matches(i,row-1),down=row+1<height&&matches(i,row+1)
-      if(up&&!above)stack.push((row-1)*width+i)
-      if(down&&!below)stack.push((row+1)*width+i)
-      above=up;below=down
-    }
-    count+=r-l+1
-    if(count>8_388_608)throw Error('The contiguous region exceeds the wand’s 8.4 million pixel limit.')
-    if(count>=yieldAt){
-      yieldAt=count+50_000
-      await new Promise<void>(resolve=>setTimeout(resolve,0))
-      if(signal?.aborted||doc.revision!==revision)return null
-    }
-  }
-  const mask:Tiles=new Map()
-  for(const [id,values] of selected){
-    const tile=surface(),ctx=context(tile),pixels=ctx.createImageData(TILE,TILE)
-    for(let i=0;i<values.length;i++)pixels.data[i*4+3]=values[i]
-    ctx.putImageData(pixels,0,0)
-    mask.set(`${id%stride},${Math.floor(id/stride)}`,tile)
-  }
-  return selectionFromTiles(mask)
+  const region=await new FillSampler(doc).region(start,tolerance,signal)
+  if(!region||!region.inside.size)return null
+  return selectionFromTiles(regionMask(region))
 }

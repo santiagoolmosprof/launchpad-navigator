@@ -1,5 +1,10 @@
 /** Interfaz de Goya en español (el código del paquete original está escrito en inglés). */
 export const ES: Record<string, string> = {
+  'Colours':'Colores','Clear':'Borrar',
+  'Duplicate':'Duplicar',
+  'ColorDrop threshold':'Umbral de ColorDrop',
+  'Select an unlocked raster layer to fill.':'Selecciona una capa de píxeles desbloqueada para rellenar.',
+  'StreamLine':'StreamLine',
   'Shapes':'Formas',
   'Rectangle':'Rectángulo',
   'Ellipse':'Elipse',
