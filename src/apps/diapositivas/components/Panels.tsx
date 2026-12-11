@@ -6,6 +6,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { tt } from "@/suite/i18n";
+import { openPath } from "@/suite/storage/registry";
+import { linkAlive, refreshEl } from "../lib/links";
 import { DEFAULT_FRAME, MAIN_MASTER, MAX_SIDE, MIN_SIDE, UNITS_PER_IN, clampSide, cloneEls, elId, getMaster, sizeDims, type FitMode, FONTS, LAYOUTS, SH, SIZES, SW, THEMES, THEME_COLORS, color, frameOf, layoutEls, layoutBg, newSlide, resizeDeck, resizeEls, type AnimKind, type OutKind, type EmphKind, type FxStart, type Fx, type EnterFx, type Dir, type Border, type Section, type ChartEl, type El, type Grad, type Merge, type ShapeEl, type Frame, type LayoutId, type SizeId, type Slide, type TableEl, type TextStyle, type Theme, type ThemeId, type TransKind, type Deck } from "../lib/model";
 import { SlideStage, tableCells } from "./SlideView";
 import { nextOrder, reorder, sequence, timeline } from "../lib/anim";
@@ -499,6 +501,7 @@ function ChartEditor({ el, set }: { el: ChartEl; set: (f: (e: ChartEl) => ChartE
         {([["bar", tt("Columnas")], ["line", tt("Líneas")], ["pie", tt("Anillo")]] as const).map(([v, l]) => <button key={v} type="button" className={el.chart === v ? "is-on" : ""} onClick={() => set((e) => ({ ...e, chart: v }))}>{l}</button>)}
       </div>
       <label className="cl-field"><span>{tt("Título")}</span><input className="st-input" value={el.title ?? ""} onChange={(e) => set((x) => ({ ...x, title: e.target.value || undefined }))} /></label>
+      {!el.source && <>
       <div className="cl-grid-edit" style={{ gridTemplateColumns: `minmax(80px, 1.2fr) repeat(${el.series.length}, minmax(60px, 1fr))` }} onPaste={paste}>
         <span className="cl-grid-corner" />
         {el.series.map((s, j) => <input key={`h${j}`} className="is-head" value={s.name} aria-label={tt("Serie {0}", j + 1)} onChange={(e) => set((x) => ({ ...x, series: x.series.map((y, b) => (b === j ? { ...y, name: e.target.value } : y)) }))} />)}
@@ -513,8 +516,10 @@ function ChartEditor({ el, set }: { el: ChartEl; set: (f: (e: ChartEl) => ChartE
         <button type="button" className="cl-small" disabled={el.chart === "pie"} onClick={() => set((e) => ({ ...e, series: [...e.series, { name: tt("Serie {0}", e.series.length + 1), values: e.labels.map(() => 0) }] }))}><Plus size={12} /> {tt("Serie")}</button>
         <button type="button" className="cl-small" disabled={el.series.length < 2} onClick={() => set((e) => ({ ...e, series: e.series.slice(0, -1) }))}><Minus size={12} /> {tt("Serie")}</button>
       </div>
+      </>}
       <label className="cl-check"><input type="checkbox" checked={el.legend !== false} onChange={(e) => set((x) => ({ ...x, legend: e.target.checked }))} /> {tt("Leyenda")}</label>
-      <p className="cl-hint">{tt("Pega un rango de Cajal o de Excel con las categorías en la primera columna y las series en la primera fila.")}</p>
+      {el.source ? <p className="cl-hint">{tt("Los datos vienen de Cajal: cámbialos en el libro y se actualizarán aquí.")}</p> :
+      <p className="cl-hint">{tt("Pega un rango de Cajal o de Excel con las categorías en la primera columna y las series en la primera fila.")}</p>}
     </Section>
   );
 }
@@ -655,6 +660,7 @@ function FormatPanel({ deck, sel, theme, editEls, arrange, align, remove, duplic
     )}
     {one && <LinkSection deck={deck} link={one.link} set={(l) => editEls((e) => ({ ...e, link: l }))} />}
     {one?.kind === "table" && <TableEditor el={one} set={(f) => editEls((e) => (e.kind === "table" ? f(e) : e))} />}
+    {one && (one.kind === "embed" || (one.kind === "chart" && one.source)) && <LiveLinkSection el={one} editEls={editEls} />}
     {one?.kind === "chart" && <ChartEditor el={one} set={(f) => editEls((e) => (e.kind === "chart" ? f(e) : e))} />}
   </>;
 }
@@ -714,6 +720,42 @@ function CropEditor({ crop, set }: { crop?: Crop; set: (c: Crop) => void }) {
 }
 
 /** Enlace del elemento al presentar: a una web o a otra diapositiva. */
+/** Elemento vinculado a Cajal, Gaudí o Lope: estado, actualizar, fijar y abrir el original. */
+function LiveLinkSection({ el, editEls }: { el: El; editEls: Props["editEls"] }) {
+  const [alive, setAlive] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  const src = el.kind === "chart" ? el.source : null;
+  const app = el.kind === "embed" ? el.app : "hojas";
+  const doc = el.kind === "embed" ? el.doc : src?.doc;
+  const pinned = el.kind === "embed" ? el.pinned : src?.pinned;
+  const at = el.kind === "embed" ? el.updatedAt : src?.updatedAt;
+  useEffect(() => { let ok = true; void linkAlive(el).then((v) => { if (ok) setAlive(v); }); return () => { ok = false; }; }, [el]);
+  if (!doc) return null;
+  const name = app === "hojas" ? "Cajal" : app === "vector" ? "Gaudí" : "Lope";
+  const from = el.kind === "embed" ? el.title : src?.title ?? "";
+  const update = async () => {
+    setBusy(true);
+    const n = await refreshEl(el, true);
+    setBusy(false);
+    if (!n) { setAlive(false); return; }
+    editEls((e) => (e.id === el.id ? { ...n, x: e.x, y: e.y, w: e.w, h: e.h } : e));
+  };
+  const pin = (v: boolean) => editEls((e) => (e.id !== el.id ? e : e.kind === "embed" ? { ...e, pinned: v || undefined } : e.kind === "chart" && e.source ? { ...e, source: { ...e.source, pinned: v || undefined } } : e));
+  const unlink = () => editEls((e) => (e.id === el.id && e.kind === "chart" ? { ...e, source: undefined } : e));
+  return (
+    <Section title={tt("Vínculo con {0}", name)}>
+      <p className="cl-hint">{from}{at ? ` · ${tt("versión del {0}", new Date(at).toLocaleString(document.documentElement.lang || undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }))}` : ""}</p>
+      {alive === false && <p className="cl-hint is-warn">{tt("El original ya no está en este navegador. Se conserva la última copia.")}</p>}
+      <label className="cl-check"><input type="checkbox" checked={!!pinned} onChange={(e) => pin(e.target.checked)} /> {tt("Fijar (no actualizar al guardar el original)")}</label>
+      <div className="cl-row">
+        <button type="button" className="st-action" disabled={busy || alive === false} onClick={() => void update()}>{busy ? tt("Actualizando…") : tt("Actualizar ahora")}</button>
+        {alive !== false && <a className="st-action" href={openPath(app as "hojas", doc)} target="_blank" rel="noreferrer">{tt("Abrir el original")}</a>}
+      </div>
+      {el.kind === "chart" && <button type="button" className="st-action" onClick={unlink}>{tt("Desvincular (editar los datos aquí)")}</button>}
+    </Section>
+  );
+}
+
 function LinkSection({ deck, link, set }: { deck: Deck; link?: string; set: (l: string | undefined) => void }) {
   const toSlide = link?.startsWith("#slide:");
   return (

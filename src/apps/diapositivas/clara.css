@@ -491,3 +491,13 @@
 .cl-rv-order ol { margin: 6px 0; padding-left: 20px; display: flex; flex-direction: column; gap: 2px; }
 .cl-rv-order li span { display: inline-block; width: calc(100% - 56px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
 .cl-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Contenido vivo de Gremio */
+.cl-link-dlg { width: min(560px, 94vw); }
+.cl-link-list { display: flex; flex-direction: column; gap: 4px; max-height: min(52vh, 420px); overflow: auto; margin: 10px 0; }
+.cl-link-row { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 9px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--card, transparent); text-align: left; }
+.cl-link-row:hover:not(:disabled) { border-color: var(--brand, var(--app-color)); }
+.cl-link-row strong { font-size: 13px; font-weight: 600; }
+.cl-link-row span { font-size: 11.5px; color: var(--muted-foreground); }
+.cl-link-back { align-self: flex-start; font-size: 12px; color: var(--muted-foreground); padding: 2px 0 6px; }
+.cl-hint.is-warn { color: #B4541B; }

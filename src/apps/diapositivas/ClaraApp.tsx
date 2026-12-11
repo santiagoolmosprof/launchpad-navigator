@@ -31,6 +31,8 @@ import { Audience, Show } from "./components/Show";
 import { SlideStage } from "./components/SlideView";
 import { fontChoices, missingFonts, registerFonts } from "./lib/fonts";
 import { shapePath } from "./lib/geom";
+import { LinkPicker } from "./components/LinkPicker";
+import { refreshDeck } from "./lib/links";
 import "./clara.css";
 
 const ACCEPT = ".pptx,.gremio,.atelier";
@@ -152,6 +154,7 @@ function ClaraEditor() {
   const [drawing, setDrawing] = useState(false);
   const [review, setReview] = useState<ReviewTab | null>(null);
   const [iconsOpen, setIconsOpen] = useState(false);
+  const [linkOpen, setLinkOpen] = useState<"cajal" | "vector" | "guion" | null>(null);
   const [masterMode, setMasterMode] = useState<string | false>(false);
   const masterRef = useRef<string | false>(false);
   masterRef.current = masterMode;
@@ -201,6 +204,23 @@ function ClaraEditor() {
 
   const refresh = useCallback(() => { void store.list().then(setItems); }, []);
   useEffect(() => { refresh(); return onRegistryChange(refresh); }, [refresh]);
+  // Vínculos vivos: al guardar el original en Cajal, Gaudí o Lope (también en otra pestaña)
+  const linking = useRef(false);
+  const syncLinks = useCallback(() => {
+    const d = deckRef.current;
+    if (!d || linking.current || !d.slides.some((s) => s.els.some((e) => e.kind === "embed" || (e.kind === "chart" && e.source)))) return;
+    linking.current = true;
+    void refreshDeck(d).then((next) => {
+      linking.current = false;
+      const cur = deckRef.current;
+      if (!next || !cur || cur.id !== d.id) return;
+      // Solo se copian los elementos vinculados, por si hubo cambios mientras tanto
+      const byId = new Map(next.slides.flatMap((s) => s.els).map((e) => [e.id, e] as const));
+      commit({ ...cur, slides: cur.slides.map((s) => ({ ...s, els: s.els.map((e) => ((e.kind === "embed" || (e.kind === "chart" && e.source)) && byId.get(e.id)) || e) })) }, false);
+    }, () => { linking.current = false; });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => onRegistryChange(syncLinks), [syncLinks]);
+  useEffect(() => { syncLinks(); }, [deck?.id, syncLinks]);
 
   const open = useCallback((d: Deck) => {
     hist.current = { past: [], future: [] };
@@ -415,6 +435,14 @@ function ClaraEditor() {
   };
   const addText = () => insert({ id: elId(), kind: "text", x: 560, y: 470, w: 800, h: 120, html: "<p></p>", style: { font: "@body", size: 44, color: "@ink" } }, true);
   const addShape = (shape: (typeof SHAPES)[number]["id"]) => insert({ id: elId(), kind: "shape", shape, x: 760, y: 340, w: shape === "arrow" || shape === "pill" ? 520 : 400, h: shape === "arrow" || shape === "pill" ? 220 : 400, fill: "@a1", flip: shape === "quarter" ? 0 : undefined });
+  const addLinked = (o: Parameters<Parameters<typeof LinkPicker>[0]["onPick"]>[0]) => {
+    if (o.kind === "chart") { insert({ ...o, id: elId(), x: 360, y: 280, w: 1200, h: 640 } as ChartEl); return; }
+    const { ratio, ...rest } = o;
+    const maxW = frame.w * 0.7, maxH = frame.h * 0.8;
+    let w = maxW, h = w / ratio;
+    if (h > maxH) { h = maxH; w = h * ratio; }
+    insert({ ...rest, id: elId(), x: Math.round((frame.w - w) / 2), y: Math.round((frame.h - h) / 2), w: Math.round(w), h: Math.round(h) } as El);
+  };
   const addIcon = (icon: string, name: string) => insert({ id: elId(), kind: "shape", shape: "rect", x: 860, y: 440, w: 200, h: 200, fill: "@a1", strokeW: 2, icon, name } as El);
   const addFree = (raw: { x: number; y: number }[]) => {
     setDrawing(false);
@@ -744,6 +772,9 @@ function ClaraEditor() {
       { label: tt("Flecha"), run: () => addLine(true) },
       { label: tt("Forma libre"), run: () => { setSel([]); setDrawing(true); } },
       { label: tt("Icono…"), run: () => setIconsOpen(true) },
+      { label: tt("Gráfico de Cajal…"), run: () => setLinkOpen("cajal") },
+      { label: tt("Dibujo de Gaudí…"), run: () => setLinkOpen("vector") },
+      { label: tt("Guion o escena de Lope…"), run: () => setLinkOpen("guion") },
       { label: tt("Imagen…"), run: () => imgRef.current?.click() },
       { label: tt("Vídeo o audio…"), run: () => mediaRef.current?.click() },
       { label: tt("Tabla"), run: addTable },
@@ -1054,6 +1085,7 @@ function ClaraEditor() {
           )))}
         </div>
       )}
+      {linkOpen && <LinkPicker initial={linkOpen} onClose={() => setLinkOpen(null)} onPick={(o) => { setLinkOpen(null); addLinked(o); }} />}
       {iconsOpen && <IconPicker onClose={() => setIconsOpen(false)} onPick={(nodes, name) => { setIconsOpen(false); addIcon(nodes, name); }} />}
       {findOpen && <FindPanel deck={deck} onClose={() => setFindOpen(false)} onChange={(d) => commit(d)}
         onGo={(h) => { setSorter(false); setCur(h.si); setEditing(null); setSel(h.el ? [h.el] : []); if (h.notes) setNotesOpen(true); if (h.el) setTab("format"); }} />}
