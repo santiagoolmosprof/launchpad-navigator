@@ -32,6 +32,8 @@ import { SlideStage } from "./components/SlideView";
 import { fontChoices, missingFonts, registerFonts } from "./lib/fonts";
 import { shapePath } from "./lib/geom";
 import { LinkPicker } from "./components/LinkPicker";
+import { NarrationDialog, VideoDialog } from "./components/Recording";
+import { exportPdf } from "./lib/export";
 import { refreshDeck } from "./lib/links";
 import "./clara.css";
 
@@ -154,6 +156,8 @@ function ClaraEditor() {
   const [drawing, setDrawing] = useState(false);
   const [review, setReview] = useState<ReviewTab | null>(null);
   const [iconsOpen, setIconsOpen] = useState(false);
+  const [videoOpen, setVideoOpen] = useState(false);
+  const [narrOpen, setNarrOpen] = useState(false);
   const [linkOpen, setLinkOpen] = useState<"cajal" | "vector" | "guion" | null>(null);
   const [masterMode, setMasterMode] = useState<string | false>(false);
   const masterRef = useRef<string | false>(false);
@@ -366,12 +370,16 @@ function ClaraEditor() {
     }
   };
 
-  const exportAs = async (type: "pptx" | "gremio" | "png") => {
+  const exportAs = async (type: "pptx" | "gremio" | "png" | "pdf") => {
     if (!deck || !slide) return;
     const name = fileSlug(deck.title || "presentacion");
     try {
       if (type === "pptx") { const id = toast.loading(tt("Preparando el PowerPoint…")); download(await exportPptx(deck), `${name}.pptx`); toast.dismiss(id); }
       else if (type === "gremio") downloadAtelier(toAtelier(deck));
+      else if (type === "pdf") {
+        const id = toast.loading(tt("Preparando el PDF…"));
+        try { download(await exportPdf(deck, (a, b) => toast.loading(tt("Preparando el PDF… {0} de {1}", a, b), { id })), `${name}.pdf`); } finally { toast.dismiss(id); }
+      }
       else { const cv = await renderSlide(slide, theme, frame.w, deck.footer ? { f: deck.footer, n: ci + 1 } : undefined, masterMode ? { ...frame, master: undefined, masters: undefined } : frame); cv.toBlob((b) => b && download(b, `${name}-${ci + 1}.png`), "image/png"); }
     } catch (e) { toast.error(`${tt("No se pudo exportar:")} ${(e as Error).message}`); }
   };
@@ -738,6 +746,8 @@ function ClaraEditor() {
       "-",
       { sub: tt("Descargar"), items: [
         { label: tt("PowerPoint (.pptx)"), run: () => void exportAs("pptx") },
+        { label: tt("PDF (.pdf)"), run: () => void exportAs("pdf") },
+        { label: tt("Vídeo (.mp4 o .webm)…"), run: () => setVideoOpen(true) },
         { label: tt("Gremio (.gremio)"), run: () => void exportAs("gremio") },
         { label: tt("Esta diapositiva como imagen (.png)"), run: () => void exportAs("png") },
       ] },
@@ -831,6 +841,8 @@ function ClaraEditor() {
       { label: tt("Vista del orador"), run: () => present(true, true) },
       "-",
       { label: tt("Ensayar los tiempos"), run: () => setShow({ start: 0, presenter: false, rehearse: true }) },
+      { label: tt("Grabar narración…"), run: () => setNarrOpen(true) },
+      { label: tt("Quitar las narraciones"), disabled: !deck?.slides.some((x) => x.narration), run: () => editDeck((d) => ({ ...d, slides: d.slides.map((x) => ({ ...x, narration: undefined })) })) },
       { label: tt("Quitar los tiempos"), disabled: !deck?.slides.some((x) => x.auto), run: () => editDeck((d) => ({ ...d, slides: d.slides.map((x) => ({ ...x, auto: undefined })) })) },
     ] },
   ];
@@ -1085,6 +1097,8 @@ function ClaraEditor() {
           )))}
         </div>
       )}
+      {videoOpen && deck && <VideoDialog deck={deck} onClose={() => setVideoOpen(false)} onDone={(b, ext) => { setVideoOpen(false); download(b, `${fileSlug(deck.title || "presentacion")}.${ext}`); toast.success(tt("Vídeo listo")); }} />}
+      {narrOpen && deck && <NarrationDialog deck={deck} theme={theme} start={ci} onClose={() => setNarrOpen(false)} onSave={(id, n) => editDeck((d) => ({ ...d, slides: d.slides.map((s) => (s.id === id ? { ...s, narration: n } : s)) }))} />}
       {linkOpen && <LinkPicker initial={linkOpen} onClose={() => setLinkOpen(null)} onPick={(o) => { setLinkOpen(null); addLinked(o); }} />}
       {iconsOpen && <IconPicker onClose={() => setIconsOpen(false)} onPick={(nodes, name) => { setIconsOpen(false); addIcon(nodes, name); }} />}
       {findOpen && <FindPanel deck={deck} onClose={() => setFindOpen(false)} onChange={(d) => commit(d)}

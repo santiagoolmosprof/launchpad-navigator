@@ -501,3 +501,16 @@
 .cl-link-row span { font-size: 11.5px; color: var(--muted-foreground); }
 .cl-link-back { align-self: flex-start; font-size: 12px; color: var(--muted-foreground); padding: 2px 0 6px; }
 .cl-hint.is-warn { color: #B4541B; }
+
+/* Vídeo y narración */
+.cl-video-dlg { width: min(460px, 94vw); display: flex; flex-direction: column; gap: 10px; }
+.cl-progress { height: 6px; border-radius: 3px; background: var(--muted); overflow: hidden; }
+.cl-progress span { display: block; height: 100%; background: var(--brand, var(--app-color)); transition: width 0.2s linear; }
+.cl-narr-dlg { width: min(880px, 96vw); display: flex; flex-direction: column; gap: 10px; }
+.cl-narr-body { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; }
+.cl-narr-stage { position: relative; overflow: hidden; border-radius: 6px; box-shadow: 0 0 0 1px var(--border); flex: none; }
+.cl-narr-side { flex: 1 1 220px; min-width: 200px; display: flex; flex-direction: column; gap: 6px; }
+.cl-narr-notes { white-space: pre-wrap; font-size: 14px; line-height: 1.5; max-height: 280px; overflow: auto; padding: 10px 12px; border-radius: 8px; background: var(--muted); }
+.cl-narr-bar { flex-wrap: wrap; gap: 6px; }
+.cl-narr-rec { color: #C6413A; font-weight: 600; font-variant-numeric: tabular-nums; animation: cl-blink 1.2s steps(2) infinite; }
+@keyframes cl-blink { 50% { opacity: 0.45; } }

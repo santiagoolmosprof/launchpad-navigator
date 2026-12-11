@@ -217,13 +217,30 @@ export function Show({ deck, start, presenter, onExit, rehearse, onRehearsed }: 
   useEffect(() => { if (lastI.current !== pos.i) { lap(slides[lastI.current]?.id); lastI.current = pos.i; setSlideClock(0); } }, [pos.i, slides, lap]);
   useEffect(() => { if (!rehearse || review) return; const t = window.setInterval(() => setSlideClock((performance.now() - since.current) / 1000), 250); return () => window.clearInterval(t); }, [rehearse, review, pos.i]);
 
-  // Avance automático: las animaciones pendientes entran seguidas y luego se espera el tiempo fijado
+  // Narración grabada: suena al entrar en la diapositiva (no al ensayar)
+  const [narrEnd, setNarrEnd] = useState<string | null>(null);
+  const narrSlide = slides[pos.i];
+  useEffect(() => {
+    const n = narrSlide?.narration;
+    if (!n || done || rehearse) return;
+    const a = new Audio(n.src);
+    const id = narrSlide.id;
+    a.onended = () => setNarrEnd(id);
+    void a.play().catch(() => setNarrEnd(id));
+    return () => { a.pause(); };
+  }, [narrSlide, done, rehearse]);
+  // Avance automático: las animaciones pendientes entran seguidas y luego se espera el tiempo fijado.
+  // Con narración y sin tiempo propio, se avanza al acabar de hablar.
   useEffect(() => {
     const s = slides[pos.i];
-    if (!s?.auto || done || rehearse) return;
-    const t = window.setTimeout(next, pos.step < buildSteps(s) ? 800 : s.auto * 1000);
+    if (!s || done || rehearse) return;
+    const narrated = !!s.narration && !s.auto;
+    if (!s.auto && !narrated) return;
+    if (narrated && narrEnd !== s.id) return;
+    const t = window.setTimeout(next, pos.step < buildSteps(s) ? 800 : narrated ? 600 : s.auto! * 1000);
     return () => window.clearTimeout(t);
-  }, [pos, slides, next, done]);
+  }, [pos, slides, next, done, narrEnd, rehearse]);
+  useEffect(() => { setNarrEnd(null); }, [pos.i]);
   useEffect(() => { chan.current?.postMessage({ type: "ink", ink } satisfies Msg); }, [ink]);
   useEffect(() => { chan.current?.postMessage({ type: "laser", p: laser } satisfies Msg); }, [laser]);
   useEffect(() => { chan.current?.postMessage({ type: "done", on: done } satisfies Msg); }, [done]);
